@@ -284,6 +284,33 @@ export function formatKWithDec(n, sym = '', sign = '') {
   return `${sign}${sym}${kStr}K`;
 }
 
+/**
+ * Compact stack shorthand for player tags: full number under 1K, one-decimal K
+ * up to 100K, whole K up to 1M, one-decimal M up to 10M, then whole M.
+ */
+export function approxChips(val) {
+  const abs = Math.abs(Number(val) || 0);
+  if (abs < 1000) return abs.toLocaleString('en-US');
+  if (abs < 100000) {
+    const k = Math.round((abs / 1000) * 10) / 10;
+    return `${k % 1 === 0 ? k.toFixed(0) : k.toFixed(1)}K`;
+  }
+  if (abs < 1000000) {
+    const k = Math.round(abs / 1000);
+    return k >= 1000 ? '1M' : `${k}K`;
+  }
+  if (abs < 10000000) {
+    const m = Math.round((abs / 1000000) * 10) / 10;
+    return `${m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)}M`;
+  }
+  if (abs < 1000000000) {
+    const m = Math.round(abs / 1000000);
+    return m >= 1000 ? '1B' : `${m}M`;
+  }
+  const b = Math.round((abs / 1000000000) * 10) / 10;
+  return `${b % 1 === 0 ? b.toFixed(0) : b.toFixed(1)}B`;
+}
+
 export function formatKM(val) {
   if (val == null || val === '') return '';
   const n = typeof val === 'number' ? val : (parseAmount(val) ?? Number(val));
