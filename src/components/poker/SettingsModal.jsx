@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Settings, X, KeyRound, ShieldCheck, Timer, Eye, Lock } from 'lucide-react';
+import React from 'react';
+import { Settings, X, ShieldCheck } from 'lucide-react';
 
 const shell = 'fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4';
 const card = 'bg-[#181d24] border border-slate-700/80 rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl animate-fade-in';
@@ -43,36 +43,11 @@ function ModalFrame({ title, onClose, children }) {
 
 /**
  * GO-mode settings are per player: the acting player picks how their own screen looks.
- * Defaults when a game starts: chips, 2-color deck, PIN off.
+ * Defaults when a game starts: chips, 2-color deck.
  */
-function GoPlayerSettings({ onClose, goPlayerName, goPlayerPrefs = {}, takenPins = [], onUpdateGoPlayerPrefs }) {
+function GoPlayerSettings({ onClose, goPlayerName, goPlayerPrefs = {}, onUpdateGoPlayerPrefs }) {
   const unit = goPlayerPrefs.displayUnit || 'chips';
   const colors = goPlayerPrefs.suitColors || 2;
-  const pin = String(goPlayerPrefs.pin || '');
-  const cardTimeout = Number(goPlayerPrefs.cardTimeout ?? 10);
-  const idleLock = Number(goPlayerPrefs.idleLockSec ?? 60);
-  const peekMode = goPlayerPrefs.peekMode === 'hold' ? 'hold' : 'tap';
-  const [pinDraft, setPinDraft] = useState('');
-  const [pinMsg, setPinMsg] = useState('');
-
-  useEffect(() => {
-    setPinDraft('');
-    setPinMsg('');
-  }, [goPlayerName]);
-
-  const savePin = () => {
-    if (!/^\d{3}$/.test(pinDraft)) {
-      setPinMsg('Enter exactly 3 digits');
-      return;
-    }
-    if (takenPins.includes(pinDraft)) {
-      setPinMsg('That PIN belongs to another player');
-      return;
-    }
-    onUpdateGoPlayerPrefs({ pin: pinDraft });
-    setPinDraft('');
-    setPinMsg('');
-  };
 
   return (
     <ModalFrame title={`Player Settings${goPlayerName ? ` · ${goPlayerName}` : ''}`} onClose={onClose}>
@@ -81,17 +56,18 @@ function GoPlayerSettings({ onClose, goPlayerName, goPlayerPrefs = {}, takenPins
           These settings apply to <span className="font-bold">{goPlayerName || 'this player'}</span> only. Everyone else keeps their own.
         </div>
 
-        <div>
-          <div className="font-bold text-white">Show Stack In</div>
-          <div className="text-[11px] text-slate-400 mb-1.5">Chips or big blinds</div>
-          <div className="flex gap-2">
-            <button type="button" onClick={() => onUpdateGoPlayerPrefs({ displayUnit: 'chips' })} className={toggleClass(unit === 'chips')}>
-              Chips
-            </button>
-            <button type="button" onClick={() => onUpdateGoPlayerPrefs({ displayUnit: 'bb' })} className={toggleClass(unit === 'bb')}>
-              Big Blinds
-            </button>
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="font-bold text-white">Show Stack In</div>
+            <div className="text-[11px] text-slate-400">Chips or big blinds</div>
           </div>
+          <button
+            type="button"
+            onClick={() => onUpdateGoPlayerPrefs({ displayUnit: unit === 'bb' ? 'chips' : 'bb' })}
+            className={toggleClass(unit === 'bb')}
+          >
+            {unit === 'bb' ? 'Big Blinds' : 'Chips'}
+          </button>
         </div>
 
         <div className={rowBorder}>
@@ -104,106 +80,9 @@ function GoPlayerSettings({ onClose, goPlayerName, goPlayerPrefs = {}, takenPins
           </button>
         </div>
 
-        <div className={rowBorder}>
-          <div>
-            <div className="font-bold text-white flex items-center gap-1.5">
-              <Timer size={13} className="text-amber-400" />
-              Hide Cards After
-            </div>
-            <div className="text-[11px] text-slate-400">Cards re-hide on their own so they are not left face up</div>
-          </div>
-          <select
-            value={cardTimeout}
-            onChange={(e) => onUpdateGoPlayerPrefs({ cardTimeout: Number(e.target.value) })}
-            className="bg-[#181d24] border border-slate-700 rounded-lg px-2 py-1.5 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-amber-400"
-          >
-            <option value={5}>5 sec</option>
-            <option value={10}>10 sec</option>
-            <option value={30}>30 sec</option>
-            <option value={0}>Never</option>
-          </select>
-        </div>
-
-        <div className={rowBorder}>
-          <div>
-            <div className="font-bold text-white flex items-center gap-1.5">
-              <Eye size={13} className="text-amber-400" />
-              Peek Style
-            </div>
-            <div className="text-[11px] text-slate-400">Tap keeps cards up; Hold shows them only while the button is pressed</div>
-          </div>
-          <button type="button" onClick={() => onUpdateGoPlayerPrefs({ peekMode: peekMode === 'hold' ? 'tap' : 'hold' })} className={toggleClass(peekMode === 'hold')}>
-            {peekMode === 'hold' ? 'Hold' : 'Tap'}
-          </button>
-        </div>
-
-        <div className={rowBorder}>
-          <div>
-            <div className="font-bold text-white flex items-center gap-1.5">
-              <Lock size={13} className="text-amber-400" />
-              Auto-Lock Turn
-            </div>
-            <div className="text-[11px] text-slate-400">An open turn re-locks behind the hold screen after this long with no taps</div>
-          </div>
-          <select
-            value={idleLock}
-            onChange={(e) => onUpdateGoPlayerPrefs({ idleLockSec: Number(e.target.value) })}
-            className="bg-[#181d24] border border-slate-700 rounded-lg px-2 py-1.5 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-amber-400"
-          >
-            <option value={30}>30 sec</option>
-            <option value={60}>60 sec</option>
-            <option value={120}>2 min</option>
-            <option value={0}>Never</option>
-          </select>
-        </div>
-
-        <div className={rowBorder}>
-          <div>
-            <div className="font-bold text-white flex items-center gap-1.5">
-              <KeyRound size={13} className="text-amber-400" />
-              Hole Card PIN
-            </div>
-            <div className="text-[11px] text-slate-400">3 digits. Only your hole cards stay hidden until you enter it.</div>
-          </div>
-          <button type="button" onClick={() => onUpdateGoPlayerPrefs({ pin: pin ? '' : 'SET' })} className={toggleClass(Boolean(pin))}>
-            {pin ? 'On' : 'Off'}
-          </button>
-        </div>
-
-        {Boolean(pin) && (
-          <div className="rounded-xl bg-[#12161c] border border-slate-700 p-3 space-y-2">
-            <div className="text-[11px] text-slate-400">
-              {pin === 'SET' ? 'Pick a 3-digit PIN.' : 'Current PIN:'} {pin !== 'SET' && <span className="font-mono font-bold text-amber-300">{pin}</span>}
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={3}
-                value={pinDraft}
-                onChange={(e) => {
-                  setPinDraft(e.target.value.replace(/\D/g, '').slice(0, 3));
-                  setPinMsg('');
-                }}
-                className="w-20 bg-[#181d24] border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-mono font-bold tracking-widest text-center focus:outline-none focus:border-amber-400"
-              />
-              <button type="button" onClick={savePin} className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold cursor-pointer">
-                Save PIN
-              </button>
-            </div>
-            {pinMsg && <div className="text-[11px] font-bold text-rose-400">{pinMsg}</div>}
-          </div>
-        )}
-
-        {!pin && (
-          <div className="text-[11px] text-slate-500 leading-relaxed">
-            PIN off: hole cards are still hidden at the start of a turn, you just tap Show Cards. You can turn the PIN on at any time.
-          </div>
-        )}
-
         <div className="flex items-start gap-2 rounded-xl bg-[#12161c] border border-slate-800 px-3 py-2 text-[11px] text-slate-400 leading-relaxed">
           <ShieldCheck size={14} className="text-emerald-400 shrink-0 mt-0.5" />
-          Every turn starts behind a hold-to-open screen, so a stray tap cannot see or act for you. An open turn re-locks itself when it is left alone, cards hide on their own, and three wrong PINs lock the keypad for 30 seconds and reshuffle the digits.
+          Every turn starts behind a hold-to-open screen, so a stray tap cannot see or act for you. Hole cards stay hidden unless you hold to show them.
         </div>
       </div>
     </ModalFrame>
@@ -218,7 +97,6 @@ export default function SettingsModal({
   isGoMode,
   goPlayerName = '',
   goPlayerPrefs = {},
-  takenPins = [],
   onUpdateGoPlayerPrefs,
 }) {
   if (!isOpen) return null;
@@ -229,7 +107,6 @@ export default function SettingsModal({
         onClose={onClose}
         goPlayerName={goPlayerName}
         goPlayerPrefs={goPlayerPrefs}
-        takenPins={takenPins}
         onUpdateGoPlayerPrefs={onUpdateGoPlayerPrefs || (() => {})}
       />
     );

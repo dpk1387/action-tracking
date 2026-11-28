@@ -1,4 +1,5 @@
 import { decideBotAction as decideFromRanges } from '@/lib/botStrategy';
+import { minChipForBlinds } from '@/lib/tableRules';
 
 export const BOT_DIFFICULTIES = [
   { id: 'easy', label: 'Easy', desc: 'Ignores position and pot odds, overvalues weak pairs, erratic sizing.' },
@@ -17,6 +18,8 @@ export const BOT_STYLES = [
   { id: 'rock', label: 'Rock', desc: 'Tight passive: waits for big hands' },
   { id: 'maniac', label: 'Maniac', desc: 'Raises constantly with a very wide range' },
   { id: 'sss', label: 'Short stack specialist', desc: 'Shoves or folds below 20 BB, avoids postflop spots' },
+  { id: 'deep_stack', label: 'Deep-stack specialist', desc: 'Thrives 120+ bb deep with concealed nuts & overbets; plays Shark below 80 bb' },
+  { id: 'donkey', label: 'Donkey', desc: 'Open-limps monsters, min-clicks air, donk-bets wildly & cannot fold pairs or Ace-high' },
 ];
 
 // Short badges used when playstyles are shown at the table.
@@ -29,6 +32,8 @@ export const STYLE_SHORT = {
   shark: 'SHARK',
   maniac: 'MANIAC',
   sss: 'SSS',
+  deep_stack: 'DSS',
+  donkey: 'DNK',
   random: 'MIX',
 };
 
@@ -135,25 +140,29 @@ const STYLE_PROFILES = {
   rock: { openPct: 0.12, limpPct: 0.14, threeBetPct: 0.025, coldCallPct: 0.16, fourBetPct: 0.012, callVs3Bet: 0.065, betLine: 0.6, raiseGuard: 0.4, bluff: 0.02, size: 0.45, callBonus: 0.02, aggro: 0.2, maxRaises: 1, reRaiseStep: 0.18 },
   maniac: { openPct: 0.60, limpPct: 0.06, threeBetPct: 0.26, coldCallPct: 0.35, fourBetPct: 0.10, callVs3Bet: 0.20, betLine: 0.38, raiseGuard: 0, bluff: 0.3, size: 0.95, callBonus: 0.02, extraNoise: 0.06, aggro: 0.92, maxRaises: 4, reRaiseStep: 0.05 },
   sss: { openPct: 0.25, limpPct: 0.01, threeBetPct: 0.09, coldCallPct: 0.09, fourBetPct: 0.035, callVs3Bet: 0.075, betLine: 0.6, raiseGuard: 0.15, bluff: 0.05, size: 0.9, callBonus: -0.02, aggro: 0.7, maxRaises: 2, reRaiseStep: 0.08, shortStack: true },
+  deep_stack: { openPct: 0.31, limpPct: 0.02, threeBetPct: 0.105, coldCallPct: 0.21, fourBetPct: 0.045, callVs3Bet: 0.125, betLine: 0.50, raiseGuard: 0.14, bluff: 0.18, size: 0.85, callBonus: 0.02, aggro: 0.72, maxRaises: 3, reRaiseStep: 0.09, deepStack: true },
+  donkey: { openPct: 0.24, limpPct: 0.62, threeBetPct: 0.075, coldCallPct: 0.56, fourBetPct: 0.025, callVs3Bet: 0.24, betLine: 0.52, raiseGuard: 0.12, bluff: 0.22, size: 0.9, callBonus: 0.22, extraNoise: 0.07, aggro: 0.52, maxRaises: 3, reRaiseStep: 0.06, donkey: true },
 };
 
-// Each playstyle ships 13 profiles with neutral names and slightly different
-// frequencies, so two nits at the same table do not play identically.
-export const BOT_PROFILE_COUNT = 13;
+// Each playstyle ships 12 profiles (6 male + 6 female from BabyCenter 2026 top
+// 60 boy/girl names = 120 unique bots across all 10 archetypes).
+export const BOT_PROFILE_COUNT = 12;
 
 const STYLE_NAMES = {
-  nit: ['Elijah', 'Amelia', 'Elias', 'Penelope', 'Benjamin', 'Lainey', 'Liam', 'Camila', 'Maverick', 'Evelyn', 'Grayson', 'Nora', 'Asher'],
-  tag: ['Levi', 'Aurora', 'James', 'Eliana', 'Julian', 'Mila', 'Cooper', 'Aria', 'Samuel', 'Ellie', 'Alexander', 'Luna', 'Nova'],
-  lag: ['Theo', 'Emma', 'Leo', 'Lily', 'Lucas', 'Ivy', 'Muhammad', 'Scarlett', 'Hudson', 'Harper', 'Mateo', 'Gianna', 'Luke'],
-  shark: ['Wyatt', 'Delilah', 'Oliver', 'Olivia', 'Noah', 'Stella', 'Waylon', 'Violet', 'Santiago', 'Avery', 'Luca', 'Willow', 'Elena'],
-  calling_station: ['Weston', 'Ella', 'Carter', 'Sophia', 'Mason', 'Paisley', 'Sebastian', 'Iris', 'Josiah', 'Valentina', 'Isaiah', 'Layla', 'Daniel'],
-  rock: ['Ezra', 'Ayla', 'Owen', 'Zoe', 'Ethan', 'Mia', 'Theodore', 'Sofia', 'Silas', 'Eleanor', 'Rowan', 'Elizabeth', 'Charlotte'],
-  maniac: ['Gabriel', 'Isabella', 'Michael', 'Lucy', 'Jack', 'Amara', 'Bennett', 'Sadie', 'Ezekiel', 'Ava', 'Joseph', 'Abigail', 'Henry'],
-  sss: ['Atlas', 'Isla', 'William', 'Chloe', 'Thomas', 'Hazel', 'Enzo', 'Riley', 'David', 'Zoey', 'Isaac', 'Emilia', 'Naomi'],
+  nit: ['Maverick', 'Camila', 'Liam', 'Nora', 'Elijah', 'Amelia', 'Grayson', 'Evelyn', 'Benjamin', 'Penelope', 'Elias', 'Lainey'],
+  tag: ['Julian', 'Aria', 'Cooper', 'Nova', 'Asher', 'Aurora', 'Samuel', 'Luna', 'Levi', 'Eliana', 'James', 'Mila'],
+  lag: ['Hudson', 'Scarlett', 'Theo', 'Harper', 'Alexander', 'Emma', 'Mateo', 'Ivy', 'Leo', 'Lily', 'Muhammad', 'Gianna'],
+  shark: ['Oliver', 'Willow', 'Wyatt', 'Delilah', 'Lucas', 'Olivia', 'Noah', 'Violet', 'Luke', 'Stella', 'Waylon', 'Avery'],
+  calling_station: ['Mason', 'Paisley', 'Santiago', 'Elena', 'Weston', 'Ella', 'Sebastian', 'Iris', 'Luca', 'Sophia', 'Carter', 'Valentina'],
+  rock: ['Owen', 'Mia', 'Josiah', 'Layla', 'Daniel', 'Ayla', 'Ethan', 'Sofia', 'Isaiah', 'Zoe', 'Ezra', 'Eleanor'],
+  maniac: ['Gabriel', 'Elizabeth', 'Silas', 'Isabella', 'Theodore', 'Charlotte', 'Jack', 'Amara', 'Rowan', 'Lucy', 'Michael', 'Sadie'],
+  sss: ['Bennett', 'Chloe', 'Joseph', 'Ava', 'Ezekiel', 'Abigail', 'Atlas', 'Hazel', 'Henry', 'Isla', 'William', 'Riley'],
+  deep_stack: ['Enzo', 'Naomi', 'Thomas', 'Zoey', 'Isaac', 'Emilia', 'Caleb', 'Claire', 'David', 'Maya', 'Jackson', 'Alice'],
+  donkey: ['Kai', 'Grace', 'Nathan', 'Clara', 'Beau', 'Hannah', 'Miles', 'Madison', 'Jeremiah', 'Brooklyn', 'Logan', 'Ellie'],
 };
 
 // Multiplicative offsets that shape one profile out of its style baseline.
-const PROFILE_JITTER = [0, 0.05, -0.05, 0.09, -0.09, 0.13, -0.13, 0.03, -0.03, 0.07, -0.07, 0.11, -0.11];
+const PROFILE_JITTER = [0, 0.05, -0.05, 0.09, -0.09, 0.13, -0.13, 0.03, -0.03, 0.07, -0.07, 0.11];
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
@@ -170,7 +179,7 @@ function buildProfile(base, m) {
   };
 }
 
-/** All 13 profiles for one playstyle: stable ids, short single names, varied stats. */
+/** All 12 profiles for one playstyle: stable ids, short single names, varied stats. */
 export function botProfilesForStyle(styleId) {
   const baseId = STYLE_PROFILES[styleId] ? styleId : 'tag';
   const base = STYLE_PROFILES[baseId];
@@ -183,6 +192,11 @@ export function botProfilesForStyle(styleId) {
   }));
 }
 
+/** All 120 named bot profiles across every archetype. */
+export function allBotProfiles() {
+  return Object.keys(STYLE_PROFILES).flatMap((id) => botProfilesForStyle(id));
+}
+
 export function findBotProfile(profileId) {
   if (!profileId) return null;
   const styleId = String(profileId).replace(/-\d+$/, '');
@@ -191,7 +205,7 @@ export function findBotProfile(profileId) {
 
 /**
  * Pick a distinct profile for every bot. Bots sharing a style get different
- * profiles from that style's 13 before any profile is reused.
+ * profiles from that style's 12 before any profile is reused.
  */
 export function assignProfiles(styleIds, rng = Math.random) {
   const used = {};
@@ -337,6 +351,33 @@ export function styleProfile(styleId) {
 export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficulty, profile, hud = null, live = false, rng = Math.random }) {
   const tuning = difficultyTuning(difficulty);
   let resolved = profile || styleProfile(resolveStyle(styleId, rng));
+  const bb = hand?.bigBlind || 1;
+  const cp = hand?.players?.[playerIndex];
+  const cpStart = cp ? (cp.initialStack != null ? cp.initialStack : (cp.stack || 0) + (cp.totalBet || 0)) : 0;
+  const activeOpps = (hand?.players || []).filter((p, idx) => idx !== playerIndex && p.status !== 'folded');
+  const maxOppStart = activeOpps.length
+    ? Math.max(...activeOpps.map((p) => (p.initialStack != null ? p.initialStack : (p.stack || 0) + (p.totalBet || 0))))
+    : cpStart;
+  const effStackBB = Math.min(cpStart, maxOppStart) / bb;
+  let activeStyleId = styleId;
+  // Deep-stack specialist transitions into Shark below 80 BB so it stays effective late.
+  if (resolved?.deepStack && effStackBB < 80) {
+    resolved = STYLE_PROFILES.shark;
+    activeStyleId = 'shark';
+  }
+  const minChip = live ? minChipForBlinds(bb) : 1;
   if (live) resolved = liveTuning(resolved);
-  return decideFromRanges({ hand, playerIndex, holeCards, profile: resolved, tuning, hud, rng });
+  return decideFromRanges({
+    hand,
+    playerIndex,
+    holeCards,
+    styleId: activeStyleId,
+    difficulty: difficulty || 'medium',
+    effStackBB,
+    profile: resolved,
+    tuning,
+    hud,
+    minChip,
+    rng,
+  });
 }

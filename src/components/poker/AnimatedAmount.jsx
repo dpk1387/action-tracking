@@ -42,8 +42,8 @@ export default function AnimatedAmount({ value, currency, animate, className, fo
       clearInterval(timerRef.current);
     }
 
-    // Typewriter animation lasting ~400ms total (min 15ms per char)
-    const charDelay = Math.max(15, Math.round(400 / Math.max(1, len)));
+    // Typewriter animation lasting ~500ms (0.5s) total (min 15ms per char)
+    const charDelay = Math.max(15, Math.round(500 / Math.max(1, len)));
     let i = 1;
     timerRef.current = setInterval(() => {
       i++;

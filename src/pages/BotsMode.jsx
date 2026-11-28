@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { BarChart3, Download, ExternalLink, FileSpreadsheet, History, Layers, ListTree, Loader2, LogOut, Settings, SkipForward, Trophy } from 'lucide-react';
-import { applyAction, awardPots, bbaPotOpts, calcEquity, computePots, dealNextStreet, fillBoard, POS, positionForSeat, raiseLabel, refundUncontestedPots, startHand, tryAutoWinners } from '@/lib/poker';
+import { applyAction, awardPots, bbaPotOpts, calcEquity, computePots, dealNextStreet, fillBoard, getDisplayLastAction, getDisplayStreetBet, POS, positionForSeat, potTotal as getContestedPotTotal, raiseLabel, refundUncontestedPots, startHand, tryAutoWinners } from '@/lib/poker';
 import { exportHandsToCSV, exportHandsToGoogleSheet } from '@/lib/googleSheetsExport';
 import { downloadPokerStarsTxt } from '@/lib/pokerStarsExport';
 import { generateGoDeck } from '@/lib/goMode';
@@ -19,6 +19,7 @@ import {
   BOT_SPEEDS,
   BOT_STYLES,
   STYLE_SHORT,
+  allBotProfiles,
   blindLevelsForSpeed,
   decideBotAction,
   formatBlindLevel,
@@ -201,8 +202,16 @@ function buildHandRecord(hand, awarded, holes, levelLabel, live = false, pots = 
       player: a.player,
       playerId: a.playerId,
       action: live && /^\d+-bet$/.test(a.action || '') ? 'Raise' : a.action,
+      rawAction: a.rawAction,
+      rawType: a.rawType,
+      rawRaiseLevel: a.rawRaiseLevel,
+      rawWentAllIn: a.rawWentAllIn,
+      rawAmount: a.rawAmount,
+      rawBetTo: a.rawBetTo,
+      rawChips: a.rawChips,
       chips: a.chips,
       betTo: a.betTo,
+      facingBet: a.facingBet,
       isAggressive: a.isAggressive != null ? a.isAggressive : isAggressiveAction(a),
       raiseLevel: a.raiseLevel,
     })),
@@ -467,9 +476,10 @@ export default function BotsMode() {
       g.buttonSeat,
       g.handNumber + 1,
     );
-    const initialHand = next.currentPlayer === -1 && next.players.filter((p) => p.status !== 'folded').some((p) => p.status === 'allin')
-      ? refundUncontestedPots(next)
-      : next;
+    const initialHand = {
+      ...next,
+      isLive: g.gameType === 'live',
+    };
     setHoles(dealtHoles);
     setHand(initialHand);
     setRaiseTo('');
@@ -599,10 +609,6 @@ export default function BotsMode() {
       const t = setTimeout(() => finishHand(hand), 700);
       return () => clearTimeout(t);
     }
-    if (hand.currentPlayer === -1 && !hand._refundsApplied && nonFolded.some((p) => p.status === 'allin')) {
-      setHand(refundUncontestedPots(hand));
-      return undefined;
-    }
     // Fill the street straight away; rendering drops hidden placeholders, so
     // the new cards appear once with their deal-in animation instead of a
     // blank frame followed by a second, sudden render.
@@ -660,18 +666,19 @@ export default function BotsMode() {
         const maxTo = active.currentBet + active.stack;
         amount = Math.min(maxTo, Math.max(roundUpTo(minTo, chip), roundToNearest(amount, chip)));
       }
-      let res = applyAction(hand, hand.currentPlayer, action.type, amount);
-      if (res && res.error) res = applyAction(hand, hand.currentPlayer, action.type === 'raise' ? 'call' : 'check');
-      if (res && res.error) res = applyAction(hand, hand.currentPlayer, 'fold');
+      const actOpts = { live: game.gameType === 'live', hideAmounts: false };
+      let res = applyAction(hand, hand.currentPlayer, action.type, amount, actOpts);
+      if (res && res.error) res = applyAction(hand, hand.currentPlayer, action.type === 'raise' ? 'call' : 'check', undefined, actOpts);
+      if (res && res.error) res = applyAction(hand, hand.currentPlayer, 'fold', undefined, actOpts);
       if (res && !res.error) setHand(res);
-    }, thinkDelay(game.speed));
+    }, thinkDelay());
     return () => clearTimeout(t);
   }, [hand, game, holes]);
 
   const heroIndex = hand ? hand.players.findIndex((p) => (game?.seats.find((s) => s.isHero)?.seat === p.seat)) : -1;
   const hero = heroIndex >= 0 ? hand.players[heroIndex] : null;
   const isHeroTurn = !!hand && hand.phase === 'playing' && hand.currentPlayer === heroIndex;
-  const pot = hand ? hand.players.reduce((s, p) => s + (p.totalBet || 0), 0) : 0;
+  const pot = hand ? getContestedPotTotal(hand) : 0;
   const toCall = hero ? Math.max(0, (hand.currentBet || 0) - (hero.currentBet || 0)) : 0;
   const minRaiseTo = hand ? (hand.currentBet || 0) + Math.max(hand.lastRaiseAmount || hand.bigBlind, hand.bigBlind) : 0;
   const maxRaiseTo = hero ? hero.currentBet + hero.stack : 0;
@@ -683,10 +690,11 @@ export default function BotsMode() {
   const isLive = gameType === 'live';
   const minChip = minChipForBlinds(bigBlind);
   const roundBet = useCallback((v) => {
-    const n = Math.round(Number(v) || 0);
-    if (!isLive) return n;
-    // Bets must be payable in real chips and never below the legal raise.
-    return Math.max(roundUpTo(minRaiseTo, minChip), roundToNearest(n, minChip));
+    const num = Number(v) || 0;
+    if (!isLive) return Math.round(num);
+    // Bets must be rounded first before clamping to the legal raise floor.
+    const rounded = roundToNearest(num, minChip);
+    return Math.max(roundUpTo(minRaiseTo, minChip), rounded);
   }, [isLive, minChip, minRaiseTo]);
   const betLabel = useCallback((v) => displayBet({ value: v, unit, bb: bigBlind }), [unit, bigBlind]);
   const stackLabel = useCallback((p, seat) => displayStack({
@@ -734,28 +742,30 @@ export default function BotsMode() {
     return () => clearTimeout(t);
   }, [hand, holes, allInSpot]);
 
-  // Each bot's baseline is simulated once (300 hands) and then real hands are
-  // appended, so stats drift with the way you actually play against them.
+  // Each bot's baseline is simulated once (250 hands) and real hands are appended
+  // (pushed out after 600 played hands). Seed all 120 profiles asynchronously
+  // in the background so none ever show missing stats, prioritizing seated bots.
   useEffect(() => subscribeBotProfiles(() => setStatsVersion((v) => v + 1)), []);
 
   useEffect(() => {
-    if (!game) return undefined;
-    const bots = game.seats.filter((s) => !s.isHero && s.profileId);
+    const seatedIds = new Set((game?.seats || []).filter((s) => !s.isHero && s.profileId).map((s) => s.profileId));
+    const all = allBotProfiles();
+    const ordered = [
+      ...all.filter((p) => seatedIds.has(p.id)),
+      ...all.filter((p) => !seatedIds.has(p.id)),
+    ];
     let cancelled = false;
     let timer = null;
     const seed = (i) => {
-      if (cancelled || i >= bots.length) return;
-      const profile = findBotProfile(bots[i].profileId);
-      if (profile) {
-        ensureProfileBaseline(profile, {
-          seats: game.seats.length,
-          difficulty: game.difficulty,
-          live: game.gameType === 'live',
-        });
-      }
-      timer = setTimeout(() => seed(i + 1), 40);
+      if (cancelled || i >= ordered.length) return;
+      ensureProfileBaseline(ordered[i], {
+        seats: game?.seats?.length || setupDraft?.seats || 6,
+        difficulty: game?.difficulty || setupDraft?.difficulty || 'medium',
+        live: (game?.gameType || setupDraft?.gameType) === 'live',
+      });
+      timer = setTimeout(() => seed(i + 1), 25);
     };
-    timer = setTimeout(() => seed(0), 250);
+    timer = setTimeout(() => seed(0), 200);
     return () => { cancelled = true; if (timer) clearTimeout(timer); };
   }, [game?.seats?.length, game?.difficulty, game?.gameType]);
 
@@ -783,12 +793,12 @@ export default function BotsMode() {
     if (!checkFold || !isHeroTurn || !hand || !hero || hero.status !== 'active') return undefined;
     const t = setTimeout(() => {
       const actionType = toCall > 0 ? 'fold' : 'check';
-      const res = applyAction(hand, heroIndex, actionType);
+      const res = applyAction(hand, heroIndex, actionType, undefined, { live: game?.gameType === 'live', hideAmounts: false });
       if (res && !res.error) {
         setHand(res);
         setRaiseTo('');
       }
-    }, thinkDelay(game?.speed));
+    }, thinkDelay());
     return () => clearTimeout(t);
   }, [checkFold, isHeroTurn, hand, hero, heroIndex, toCall, game?.speed]);
 
@@ -827,7 +837,7 @@ export default function BotsMode() {
 
   const act = (type, amount) => {
     if (!hand || !isHeroTurn) return;
-    const res = applyAction(hand, heroIndex, type, amount);
+    const res = applyAction(hand, heroIndex, type, amount, { live: game?.gameType === 'live', hideAmounts: false });
     if (res && !res.error) {
       setHand(res);
       setRaiseTo('');
@@ -870,10 +880,13 @@ export default function BotsMode() {
       }
       if (typing && /^[+\-=]$/.test(e.key)) {
         e.preventDefault();
-        const step = Math.max(1, Math.round(hand.bigBlind / 2));
-        const base = Number(e.target.value) || minRaiseTo;
+        const step = isLive
+          ? Math.max(minChip, roundToNearest(hand.bigBlind / 2, minChip))
+          : Math.max(1, Math.round(hand.bigBlind / 2));
+        const base = Number(e.target.value) || (isLive ? roundUpTo(minRaiseTo, minChip) : minRaiseTo);
         const next = e.key === '-' ? base - step : base + step;
-        setRaiseTo(String(Math.min(Math.max(next, minRaiseTo), maxRaiseTo)));
+        const floor = isLive ? roundUpTo(minRaiseTo, minChip) : minRaiseTo;
+        setRaiseTo(String(Math.min(Math.max(next, floor), maxRaiseTo)));
         return;
       }
       // The raise box is a number field, so letter shortcuts still work while it
@@ -882,6 +895,7 @@ export default function BotsMode() {
       if (typing) e.target.blur();
       const key = e.key.toLowerCase();
       if (key === 'f') {
+        if (toCall <= 0) return;
         e.preventDefault();
         act('fold');
       } else if (key === 'c') {
@@ -889,24 +903,33 @@ export default function BotsMode() {
         act(toCall > 0 ? 'call' : 'check');
       } else if (key === 'r') {
         e.preventDefault();
-        setRaiseTo(String(Math.min(Math.max(Math.round((hand.currentBet || 0) + Math.max(pot * 0.5, minRaiseTo - (hand.currentBet || 0))), minRaiseTo), maxRaiseTo)));
+        const halfPotBet = isLive ? roundToNearest(pot * 0.5, minChip) : Math.round(pot * 0.5);
+        const rawTarget = (hand.currentBet || 0) + Math.max(halfPotBet, minRaiseTo - (hand.currentBet || 0));
+        const roundedTarget = isLive
+          ? Math.min(Math.max(roundUpTo(minRaiseTo, minChip), roundToNearest(rawTarget, minChip)), maxRaiseTo)
+          : Math.min(Math.max(rawTarget, minRaiseTo), maxRaiseTo);
+        setRaiseTo(String(roundedTarget));
         raiseInputRef.current?.focus();
         raiseInputRef.current?.select();
       } else if (key === 'm') {
         e.preventDefault();
-        setRaiseTo(String(Math.min(minRaiseTo, maxRaiseTo)));
+        const minTarget = isLive ? Math.min(roundUpTo(minRaiseTo, minChip), maxRaiseTo) : Math.min(minRaiseTo, maxRaiseTo);
+        setRaiseTo(String(minTarget));
         raiseInputRef.current?.focus();
       } else if (key === '+' || key === '=' || key === '-') {
         e.preventDefault();
-        const step = Math.max(1, Math.round(hand.bigBlind / 2));
-        const base = Number(raiseTo) || minRaiseTo;
+        const step = isLive
+          ? Math.max(minChip, roundToNearest(hand.bigBlind / 2, minChip))
+          : Math.max(1, Math.round(hand.bigBlind / 2));
+        const base = Number(raiseTo) || (isLive ? roundUpTo(minRaiseTo, minChip) : minRaiseTo);
         const next = key === '-' ? base - step : base + step;
-        setRaiseTo(String(Math.min(Math.max(next, minRaiseTo), maxRaiseTo)));
+        const floor = isLive ? roundUpTo(minRaiseTo, minChip) : minRaiseTo;
+        setRaiseTo(String(Math.min(Math.max(next, floor), maxRaiseTo)));
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [hand, hero?.status, isHeroTurn, checkFold, toCall, pot, minRaiseTo, maxRaiseTo, raiseTo, showSettings, showStats, showHistory, showStructure, showLevels, showEnd]);
+  }, [hand, hero?.status, isHeroTurn, checkFold, toCall, pot, minRaiseTo, maxRaiseTo, raiseTo, isLive, minChip, showSettings, showStats, showHistory, showStructure, showLevels, showEnd]);
 
   const handleExportCSV = useCallback(() => {
     if (!handRecords.length) {
@@ -1086,12 +1109,14 @@ export default function BotsMode() {
                     onClick={() => setSetupDraft((s2) => ({ ...s2, gameType: gt.id }))}
                     className={`px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer text-left ${(setupDraft.gameType || 'online') === gt.id ? 'bg-emerald-600/20 border-emerald-500 text-emerald-200' : 'bg-[#1d2430] border-slate-700/60 text-slate-200 hover:bg-[#283244]'}`}
                   >
-                    <div>{gt.label}</div>
-                    <div className="text-[10px] font-normal text-slate-400 leading-tight mt-0.5">{gt.desc}</div>
+                    {gt.label}
                   </button>
                 ))}
               </div>
-              <p className="text-[11px] text-slate-500 mt-2">Live hides the pot, rounds stacks and bets to real chips, and starts bets at the level’s smallest chip.</p>
+              <div className="mt-2 space-y-0.5 text-[11px] text-slate-500">
+                <p><span className="font-semibold text-slate-400">Online:</span> Exact stacks, pot size shown.</p>
+                <p><span className="font-semibold text-slate-400">Live:</span> Hides the pot, rounds stacks and bets to real chips, and starts bets at the level’s smallest chip.</p>
+              </div>
             </div>
 
             <div className="bg-[#151921] border border-slate-800 rounded-2xl p-4 shadow-xl sm:col-span-2">
@@ -1174,7 +1199,7 @@ export default function BotsMode() {
 
             <div className="bg-[#151921] border border-slate-800 rounded-2xl p-4 shadow-xl sm:col-span-2">
               <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400 mb-2">Bot playstyles</div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                 {STYLE_CHOICES.map((st) => (
                   <label key={st.id} title={st.desc} className="flex items-center justify-between gap-2 rounded-xl bg-[#19202b] border border-slate-700/70 px-2.5 py-1.5">
                     <span className="text-[11px] font-semibold text-slate-300 truncate">{st.label}</span>
@@ -1376,14 +1401,22 @@ export default function BotsMode() {
                         )}
                         <div data-testid={`stack-${p.seat}`} className="text-[11px] font-mono text-emerald-300 leading-tight">{stackLabel(p, seat)}</div>
                         <div className="flex items-center justify-center gap-1 text-[9px] min-h-[12px] whitespace-nowrap">
-                          {p.lastAction?.type ? (
-                            <span className="text-slate-400 truncate">
-                              {seatActionLabel(p.lastAction, isLive)}
-                              {Number(p.lastAction.amount) > 0 && <span className="font-mono text-amber-300"> {betLabel(p.lastAction.amount)}</span>}
-                            </span>
-                          ) : p.currentBet > 0 ? (
-                            <span className="font-mono text-amber-300">{betLabel(p.currentBet)}</span>
-                          ) : null}
+                          {(() => {
+                            const dispLa = getDisplayLastAction(hand, p, { live: isLive });
+                            const dispStreetBet = getDisplayStreetBet(hand, p);
+                            if (dispLa?.type) {
+                              return (
+                                <span className="text-slate-400 truncate">
+                                  {seatActionLabel(dispLa, isLive)}
+                                  {Number(dispLa.amount) > 0 && <span className="font-mono text-amber-300"> {betLabel(dispLa.amount)}</span>}
+                                </span>
+                              );
+                            }
+                            if (dispStreetBet > 0) {
+                              return <span className="font-mono text-amber-300">{betLabel(dispStreetBet)}</span>;
+                            }
+                            return null;
+                          })()}
                           {equity && equity[p.id] != null && <span className="font-mono text-sky-300">{equity[p.id].toFixed(0)}%</span>}
                         </div>
                       </div>
@@ -1548,7 +1581,7 @@ export default function BotsMode() {
               <h3 className="text-sm font-bold text-white">Bot stats</h3>
               <button type="button" onClick={() => setShowStats(false)} className="text-xs text-slate-400 hover:text-white cursor-pointer">Close</button>
             </div>
-            <p className="text-[11px] text-slate-500 mb-3">300 simulated baseline hands per bot, then the last 900 hands you play with them. Live tables hide these stats.</p>
+            <p className="text-[11px] text-slate-500 mb-3">250 simulated baseline hands per bot; pushed out after 600 played hands. Live tables hide these stats.</p>
             {!botStats?.rows?.length ? (
               <p className="text-xs text-slate-400">Simulating…</p>
             ) : (

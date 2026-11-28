@@ -5,7 +5,6 @@ import {
   Users,
   Clock,
   Tv,
-  Eye,
   ArrowLeft,
   Sliders,
   HelpCircle,
@@ -166,16 +165,6 @@ export default function MTTDirector() {
             >
               <Tv size={14} className="text-purple-400" />
               <span>TV View</span>
-            </Link>
-
-            <Link
-              to="/spectator"
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors"
-            >
-              <Eye size={14} className="text-cyan-400" />
-              <span>Spectator View</span>
             </Link>
 
             <button
@@ -352,7 +341,16 @@ export default function MTTDirector() {
                 onClick={async () => {
                   try {
                     ensureSaveCode();
-                    await saveNow({ director: mttStore.get() });
+                    const cur = mttStore.get();
+                    const wasRunning = Boolean(cur?.clock?.isRunning);
+                    if (wasRunning) {
+                      mttStore.pauseTimer();
+                    }
+                    const snapshot = {
+                      ...mttStore.get(),
+                      pausedBySessionSave: wasRunning,
+                    };
+                    await saveNow({ director: snapshot });
                   } catch (e) {}
                   setShowEndSessionModal(false);
                   navigate('/');

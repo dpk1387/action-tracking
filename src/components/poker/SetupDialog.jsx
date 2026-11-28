@@ -144,11 +144,12 @@ export default function SetupDialog({ initial, onSave, onClose }) {
   const [doubleBoard, setDoubleBoard] = useState(initVariant === 'double_board_bomb_pot' ? true : false);
   const [firstButton, setFirstButton] = useState(initial?.firstButton ?? initial?.buttonSeat ?? 'random');
   const [defaultStructureType, setDefaultStructureType] = useState(initial?.defaultStructureType || 'balanced');
+  const [simultaneousEliminationRule, setSimultaneousEliminationRule] = useState(initial?.simultaneousEliminationRule || 'equal');
   const [schedule, setSchedule] = useState(() => {
     if (initial?.blindSchedule?.length) return initial.blindSchedule;
     const denoms = initial?.chipDenominations || chipDenoms;
     const lowest = [...denoms].sort((a, b) => a - b)[0];
-    return initIsBomb ? bombPotScheduleFor(lowest) : defaultScheduleFor(lowest, initial?.defaultStructureType || 'balanced');
+    return initIsBomb ? bombPotScheduleFor(lowest) : defaultScheduleFor(lowest);
   });
   const omahaVariants = ['plo', 'plo5', 'plo6', 'plo8'];
   const degenVariantLabels = {
@@ -204,7 +205,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
         setAnteAmount(CASH_DEFAULT.anteAmount);
       } else {
         setAnteType('bba');
-        const defSched = defaultScheduleFor(lowest, defaultStructureType);
+        const defSched = defaultScheduleFor(lowest);
         setSchedule(defSched);
         setAnteAmount(Number(defSched[0]?.bigBlind) || 50);
       }
@@ -305,6 +306,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
       colorUpBreaksOnly: Boolean(colorUpBreaksOnly),
       generatorSpeed,
       defaultStructureType,
+      simultaneousEliminationRule: isCash ? undefined : simultaneousEliminationRule,
       chipDenoms,
       startingStack: effStartingStack,
       tournamentFormat, maxReEntries, lateRegEnabled, lateRegLevel,
@@ -409,6 +411,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
     if (d.colorUpBreaksOnly != null) setColorUpBreaksOnly(Boolean(d.colorUpBreaksOnly));
     if (d.generatorSpeed) setGeneratorSpeed(d.generatorSpeed);
     if (d.defaultStructureType) setDefaultStructureType(d.defaultStructureType);
+    if (d.simultaneousEliminationRule) setSimultaneousEliminationRule(d.simultaneousEliminationRule);
     if (Array.isArray(d.chipDenominations)) setChipDenoms(d.chipDenominations);
     else if (Array.isArray(d.chipDenoms)) setChipDenoms(d.chipDenoms);
     if (d.tournamentFormat != null) setTournamentFormat(d.tournamentFormat);
@@ -464,7 +467,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
   const isSBHalfAnte = !isBombVariant && anteType === 'sb_half_ante';
   const isThreeBlinds = !isBombVariant && isCash && anteType === 'three_blinds';
   const sym = isCash ? currency || '$' : '';
-  const stackUnit = !isCash && stackInBB && !isBombVariant ? 'bb' : sym;
+  const stackUnit = stackInBB && !isBombVariant ? 'bb' : sym;
   const isLow = false;
   const isShortDeck = variant === 'short_deck';
   const schedFirstAnte = parseAmount(schedule[0]?.ante) ?? Number(schedule[0]?.ante) ?? 0;
@@ -522,6 +525,13 @@ export default function SetupDialog({ initial, onSave, onClose }) {
     const v = parseAmount(bulkStack);
     if (!v || v <= 0) return;
     setPlayers((prev) => prev.map((p) => ({ ...p, stack: bulkStack })));
+  };
+
+  const applyQuickBB = (presetBB) => {
+    const unitBB = effBB || (isCash ? 2 : 50);
+    const nextVal = (!isBombVariant && stackInBB) ? String(presetBB) : String(Math.round(presetBB * unitBB));
+    setBulkStack(nextVal);
+    setPlayers((prev) => prev.map((p) => ({ ...p, stack: nextVal })));
   };
 
   const adjustSeats = (delta) => {
@@ -616,7 +626,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
       let s = parseAmount(val);
       if (s == null) s = Number(val);
       const blank = s == null || isNaN(s) || s <= 0;
-      if (!isCash && !isBombVariant && stackInBB) return (blank ? 100 : s) * bb;
+      if (!isBombVariant && stackInBB) return (blank ? 100 : s) * bb;
       if (isBombVariant) return blank ? (isCash ? 100 * bombLvl1Ante : 200 * smallestChip) : s;
       return blank ? (isShortDeck ? 100 * effAnte : 100 * bb) : s;
     };
@@ -642,7 +652,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
       firstButton: firstButton === 'random' ? 'random' : Number(firstButton),
       gameType: finalGameType,
       currency: sym,
-      stackInBB: !isCash && !isBombVariant && stackInBB,
+      stackInBB: !isBombVariant && stackInBB,
       tableSize: isCash ? occupiedPlayers.length : seatCount,
       players: finalPlayers,
       smallBlind: sb,
@@ -713,6 +723,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
       colorUpBreaksOnly: isCash ? undefined : Boolean(colorUpBreaksOnly),
       generatorSpeed: isCash ? undefined : generatorSpeed,
       defaultStructureType: isCash ? undefined : defaultStructureType,
+      simultaneousEliminationRule: isCash ? undefined : simultaneousEliminationRule,
       blindSchedule: isCash ? [] : strippedSchedule.map((l) => {
         if (l.type === 'break') {
           const hasRace = l.race && (parseAmount(l.race.retired) ?? Number(l.race.retired)) > 0 && (parseAmount(l.race.replacement) ?? Number(l.race.replacement)) > 0;
@@ -779,7 +790,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[#2a2f37] bg-[#1e2227] p-6 shadow-2xl">
+      <div className="w-full max-w-5xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[#2a2f37] bg-[#1e2227] p-6 shadow-2xl">
         <div className="flex items-center justify-between mb-5">
           <div className="flex items-center gap-2">
             <h2 className="text-xl font-semibold text-white">Structure setup</h2>
@@ -906,7 +917,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                 </div>
               </div>
             )}
-            <div className="flex flex-wrap items-center gap-4 mb-4">
+            <div className="flex flex-wrap items-center gap-3 mb-4">
               <div className="flex items-center gap-3">
                 <span className="text-sm text-slate-400">Players</span>
                 <button onClick={() => adjustSeats(-1)} className="rounded-md bg-[#2a2f37] p-1.5 text-white hover:bg-[#363c45] cursor-pointer"><Minus size={16} /></button>
@@ -914,14 +925,58 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                 <button onClick={() => adjustSeats(1)} className="rounded-md bg-[#2a2f37] p-1.5 text-white hover:bg-[#363c45] cursor-pointer"><Plus size={16} /></button>
                 <span className="text-[11px] text-slate-500">active players at table</span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 ml-auto">
                 <span className="text-xs text-slate-400">Set all stacks</span>
                 {stackUnit && <span className="text-xs text-slate-400">{stackUnit}</span>}
-                <input type="text" inputMode="decimal" value={bulkStack} onChange={(e) => setBulkStack(e.target.value)} placeholder={String(isBombVariant ? 100 * effAnteBomb : 200)} className="w-28 rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm text-left" />
-                <button onClick={applyBulk} className="rounded-md bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-3 py-2 cursor-pointer">Apply to all</button>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={bulkStack}
+                  onChange={(e) => setBulkStack(e.target.value)}
+                  placeholder={!isBombVariant && stackInBB ? '100' : String(isBombVariant ? 100 * effAnteBomb : 100 * effBB)}
+                  className="w-24 rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-1.5 text-white text-sm text-left font-mono"
+                />
+                <button onClick={applyBulk} className="rounded-md bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-3 py-1.5 cursor-pointer">Apply to all</button>
+                {!isBombVariant && (
+                  <>
+                    <div className="flex items-center gap-1">
+                      {[25, 50, 100, 150, 200].map((bbPreset) => (
+                        <button
+                          key={bbPreset}
+                          type="button"
+                          onClick={() => applyQuickBB(bbPreset)}
+                          title={`Set all stacks to ${bbPreset} BB`}
+                          className="px-2 py-1.5 rounded-md bg-[#15181d] hover:bg-[#2a2f37] border border-[#2a2f37] text-[11px] font-mono font-semibold text-slate-300 hover:text-white cursor-pointer transition-colors"
+                        >
+                          {bbPreset}BB
+                        </button>
+                      ))}
+                    </div>
+                    <div className="inline-flex rounded-lg bg-[#15181d] p-0.5 border border-[#2a2f37]">
+                      <button
+                        type="button"
+                        onClick={() => setStackInBB(false)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                          !stackInBB ? 'bg-[#4a5a4a] text-white' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Chips
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStackInBB(true)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                          stackInBB ? 'bg-[#4a5a4a] text-white' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        BB
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-5">
               {players.map((p, i) => (
                 <div key={i} className="rounded-lg border p-3 border-[#2a2f37] bg-[#15181d]">
                   <div className="flex items-center justify-between mb-2">
@@ -951,8 +1006,8 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                       inputMode="decimal"
                       value={p.stack}
                       onChange={(e) => updatePlayer(i, 'stack', e.target.value)}
-                      placeholder={String(100 * effBB)}
-                      className="flex-1 rounded-md bg-[#1e2227] border border-[#2a2f37] px-3 py-2 text-white text-sm focus:outline-none focus:border-[#4a5a4a] placeholder:text-slate-500"
+                      placeholder={String(!isBombVariant && stackInBB ? 100 : (100 * effBB))}
+                      className="flex-1 rounded-md bg-[#1e2227] border border-[#2a2f37] px-3 py-2 text-white text-sm focus:outline-none focus:border-[#4a5a4a] placeholder:text-slate-500 font-mono"
                     />
                   </div>
                 </div>
@@ -1244,7 +1299,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
             desiredMinutes: genDesiredUnits,
             colorUpBreaksOnly,
             chipDenominations: chipDenoms,
-            speed: generatorSpeed === 'turbo' ? 'turbo' : 'balanced',
+            speed: generatorSpeed,
             anteType,
             bombPot: isBombVariant,
           });
@@ -1309,7 +1364,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
               breakEveryLevels: 4,
               desiredMinutes: 0,
               chipDenominations: defaultDenomsFor(lowest),
-              speed: 'balanced',
+              speed: 'deep',
               anteType,
               bombPot: false,
             });
@@ -1404,7 +1459,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                 isOpen={openSections.players}
                 onToggle={() => toggleSection('players')}
               >
-                <div className="flex flex-wrap items-center gap-4">
+                <div className="flex flex-wrap items-center gap-3">
                   <div className="flex items-center gap-3">
                     <span className="text-sm text-slate-400">Seats</span>
                     <button type="button" onClick={() => adjustSeats(-1)} className="rounded-md bg-[#2a2f37] p-1.5 text-white hover:bg-[#363c45] cursor-pointer"><Minus size={16} /></button>
@@ -1412,19 +1467,51 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                     <button type="button" onClick={() => adjustSeats(1)} className="rounded-md bg-[#2a2f37] p-1.5 text-white hover:bg-[#363c45] cursor-pointer"><Plus size={16} /></button>
                     <span className="text-[11px] text-slate-500">table size – empty seats stay open</span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 ml-auto">
                     <span className="text-xs text-slate-400">Set all stacks</span>
                     {stackUnit && <span className="text-xs text-slate-400">{stackUnit}</span>}
-                    <input type="text" inputMode="decimal" value={bulkStack} onChange={(e) => setBulkStack(e.target.value)} placeholder={!isBombVariant && stackInBB ? '100' : String(200 * smallestChip)} className="w-28 rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm text-left" />
-                    <button type="button" onClick={applyBulk} className="rounded-md bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-3 py-2 cursor-pointer">Apply to all</button>
+                    <input type="text" inputMode="decimal" value={bulkStack} onChange={(e) => setBulkStack(e.target.value)} placeholder={!isBombVariant && stackInBB ? '100' : String(200 * smallestChip)} className="w-24 rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-1.5 text-white text-sm text-left font-mono" />
+                    <button type="button" onClick={applyBulk} className="rounded-md bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-3 py-1.5 cursor-pointer">Apply to all</button>
+                    {!isBombVariant && (
+                      <>
+                        <div className="flex items-center gap-1">
+                          {[25, 50, 100, 150, 200].map((bbPreset) => (
+                            <button
+                              key={bbPreset}
+                              type="button"
+                              onClick={() => applyQuickBB(bbPreset)}
+                              title={`Set all stacks to ${bbPreset} BB`}
+                              className="px-2 py-1.5 rounded-md bg-[#15181d] hover:bg-[#2a2f37] border border-[#2a2f37] text-[11px] font-mono font-semibold text-slate-300 hover:text-white cursor-pointer transition-colors"
+                            >
+                              {bbPreset}BB
+                            </button>
+                          ))}
+                        </div>
+                        <div className="inline-flex rounded-lg bg-[#15181d] p-0.5 border border-[#2a2f37]">
+                          <button
+                            type="button"
+                            onClick={() => setStackInBB(false)}
+                            className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                              !stackInBB ? 'bg-[#4a5a4a] text-white' : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            Chips
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setStackInBB(true)}
+                            className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                              stackInBB ? 'bg-[#4a5a4a] text-white' : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            BB
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
-                  {!isBombVariant && (
-                    <div className="ml-auto">
-                      <ToggleRow label="Enter stacks in BB" checked={stackInBB} onChange={setStackInBB} />
-                    </div>
-                  )}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {players.map((p, i) => (
                     <div key={i} className={`rounded-lg border p-3 ${p.occupied ? 'border-[#2a2f37] bg-[#15181d]' : 'border-dashed border-[#2a2f37] bg-[#121417] opacity-50'}`}>
                       <div className="flex items-center justify-between mb-2">
@@ -1450,7 +1537,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                               value={p.stack}
                               onChange={(e) => updatePlayer(i, 'stack', e.target.value)}
                               placeholder={String(stackInBB ? 100 : (200 * smallestChip))}
-                              className="flex-1 rounded-md bg-[#1e2227] border border-[#2a2f37] px-3 py-2 text-white text-sm focus:outline-none focus:border-[#4a5a4a] placeholder:text-slate-500"
+                              className="flex-1 rounded-md bg-[#1e2227] border border-[#2a2f37] px-3 py-2 text-white text-sm focus:outline-none focus:border-[#4a5a4a] placeholder:text-slate-500 font-mono"
                             />
                           </div>
                         </>
@@ -2286,6 +2373,47 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                     </div>
                   )}
                 </div>
+
+                {!isCash && (
+                  <div className="rounded-lg border border-[#2a2f37] bg-[#15181d] p-3">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-sm font-semibold text-white">Simultaneous Eliminations</span>
+                      <span className="text-[11px] text-slate-400">
+                        {simultaneousEliminationRule === 'stack' ? 'Rank by stack' : 'Equal rank'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSimultaneousEliminationRule('equal')}
+                        className={`rounded-lg border px-3 py-2 text-left transition-colors cursor-pointer ${
+                          simultaneousEliminationRule === 'equal'
+                            ? 'border-emerald-500/70 bg-emerald-950/50 text-white'
+                            : 'border-[#2a2f37] bg-[#1e2227] text-slate-300 hover:bg-[#252a31]'
+                        }`}
+                      >
+                        <div className="text-xs font-semibold">Equal rank</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          Simultaneous eliminations finish tied with the same place.
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSimultaneousEliminationRule('stack')}
+                        className={`rounded-lg border px-3 py-2 text-left transition-colors cursor-pointer ${
+                          simultaneousEliminationRule === 'stack'
+                            ? 'border-emerald-500/70 bg-emerald-950/50 text-white'
+                            : 'border-[#2a2f37] bg-[#1e2227] text-slate-300 hover:bg-[#252a31]'
+                        }`}
+                      >
+                        <div className="text-xs font-semibold">Rank by stack</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          Higher starting stacks place higher; tied stacks finish with the same place.
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Action Clock System (Calling clock) */}
                 <div className="rounded-lg border border-[#2a2f37] bg-[#15181d] p-3">

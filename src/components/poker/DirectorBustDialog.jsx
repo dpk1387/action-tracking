@@ -120,7 +120,8 @@ export default function DirectorBustDialog({
     return true;
   });
 
-  const [bustMode, setBustMode] = useState(1); // 1, 2, 3, or '4+'
+  /** @type {[number | string, React.Dispatch<React.SetStateAction<number | string>>]} */
+  const [bustMode, setBustMode] = useState(/** @type {number | string} */ (1)); // 1, 2, 3, or '4+'
   const [selectedPlayerId, setSelectedPlayerId] = useState('');
   const [singlePlayerName, setSinglePlayerName] = useState('');
   const [playersList, setPlayersList] = useState([

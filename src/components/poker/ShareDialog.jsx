@@ -4,11 +4,9 @@ import { getShareCode } from '@/lib/liveSync';
 
 export default function ShareDialog({ onClose }) {
   const code = getShareCode();
-  const [copiedLink, setCopiedLink] = useState(false);
   const [copiedTv, setCopiedTv] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
-  const spectatorUrl = `${window.location.origin}/spectator?code=${code || ''}`;
   const tvUrl = `${window.location.origin}/tv?code=${code || ''}`;
 
   const copyToClipboard = async (text, setFn) => {
@@ -56,42 +54,10 @@ export default function ShareDialog({ onClose }) {
         </div>
 
         <p className="text-xs text-slate-400 mb-5 leading-relaxed">
-          Share live read-only table views with spectators on their phones, or put the TV clock display on a big screen.
+          Put the TV display on a projector or wall monitor, or share your session code.
         </p>
 
         <div className="space-y-4">
-          {/* Spectator Link */}
-          <div className="rounded-lg border border-[#2a2f37] bg-[#15181d] p-3.5">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-xs font-semibold text-emerald-300">Spectator Link (Mobile)</span>
-              <a
-                href={spectatorUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[11px] text-slate-400 hover:text-white flex items-center gap-1"
-              >
-                Open <ExternalLink size={12} />
-              </a>
-            </div>
-            <div className="text-[11px] text-slate-400 mb-2">
-              Shows live cards, pot, stacks, and all-in equity to players at the table.
-            </div>
-            <div className="flex gap-2">
-              <input
-                readOnly
-                value={spectatorUrl}
-                className="flex-1 bg-[#1e2227] border border-[#2a2f37] text-slate-300 text-xs px-2.5 py-1.5 rounded truncate select-all"
-              />
-              <button
-                onClick={() => copyToClipboard(spectatorUrl, setCopiedLink)}
-                className="bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-xs px-3 py-1.5 rounded flex items-center gap-1 cursor-pointer"
-              >
-                {copiedLink ? <Check size={14} /> : <Copy size={14} />}
-                {copiedLink ? 'Copied' : 'Copy'}
-              </button>
-            </div>
-          </div>
-
           {/* TV View Link */}
           <div className="rounded-lg border border-[#2a2f37] bg-[#15181d] p-3.5">
             <div className="flex items-center justify-between mb-1.5">

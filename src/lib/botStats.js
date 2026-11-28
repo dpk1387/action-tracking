@@ -351,7 +351,7 @@ export function computePlayerStats(handRecords, playerName) {
  * are preflop-only, so this measures the real decision code without paying for
  * thousands of postflop equity simulations.
  */
-const OPPONENT_MIX = ['tag', 'lag', 'nit', 'calling_station', 'shark', 'rock', 'maniac'];
+const OPPONENT_MIX = ['tag', 'lag', 'nit', 'calling_station', 'shark', 'rock', 'maniac', 'deep_stack', 'donkey'];
 
 /**
  * Simulate preflop hands for one style or one profile. Returns summary stats,

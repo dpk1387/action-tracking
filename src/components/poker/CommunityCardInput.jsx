@@ -367,10 +367,14 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
   const showMultiRunDeal = !showHiddenFill && isMultiRun && activeMultiBoard;
   const showAllInStreet = !showHiddenFill && !showMultiRunDeal && isAllInShowdown && complete && next;
   const showNormalStreet = !showHiddenFill && !showMultiRunDeal && !isAllInShowdown && complete && next;
-  const showRedRiverStatus = !showHiddenFill && !showMultiRunDeal && !showAllInStreet && !showNormalStreet && hand.variant === 'red_river' && (isRiver || cardsALen >= 5);
-  const showAwardAction = !showHiddenFill && !showMultiRunDeal && !showAllInStreet && !showNormalStreet && !showRedRiverStatus && (isFinalStreet || hand.phase === 'ended');
+  const isRedRiverRedCard = hand.variant === 'red_river' && (isRiver || cardsALen >= 5) && (() => {
+    const realCards = (hand.communityCards || []).filter((c) => c && !c.hidden);
+    const last = realCards[realCards.length - 1];
+    return Boolean(last && (last.suit === 'd' || last.suit === 'h' || last.suit === '♦' || last.suit === '♥'));
+  })();
+  const showRedRiverStatus = !showHiddenFill && !showMultiRunDeal && !showAllInStreet && !showNormalStreet && isRedRiverRedCard;
 
-  if (!showHiddenFill && !showMultiRunDeal && !showAllInStreet && !showNormalStreet && !showRedRiverStatus && !showAwardAction) {
+  if (!showHiddenFill && !showMultiRunDeal && !showAllInStreet && !showNormalStreet && !showRedRiverStatus) {
     return null;
   }
 
@@ -658,56 +662,23 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
             {renderRunItButtons()}
           </div>
         </>
-      ) : (
+      ) : showRedRiverStatus ? (
         <div className="flex items-center justify-between gap-3">
           <div className="text-xs text-slate-400">
-            {hand.variant === 'red_river' && (isRiver || cardsALen >= 5) ? (
-              (() => {
-                const realCards = (hand.communityCards || []).filter((c) => c && !c.hidden);
-                const last = realCards[realCards.length - 1];
-                const isRed = last && (last.suit === 'd' || last.suit === 'h' || last.suit === '♦' || last.suit === '♥');
-                if (isRed) return `Red River card is RED (${last.rank}${last.suit === 'd' ? '♦' : '♥'}) — action continues, deal next river card.`;
-                if (last) return `Red River card is BLACK (${last.rank}${last.suit === 's' ? '♠' : '♣'}) — showdown reached.`;
-                return 'Select / deal the river card.';
-              })()
-            ) : (
-              'Showdown reached – hole cards & board entry are optional.'
-            )}
-          </div>
-          {hand.variant === 'red_river' && (isRiver || cardsALen >= 5) ? (
-            (() => {
+            {(() => {
               const realCards = (hand.communityCards || []).filter((c) => c && !c.hidden);
               const last = realCards[realCards.length - 1];
-              const isRed = last && (last.suit === 'd' || last.suit === 'h' || last.suit === '♦' || last.suit === '♥');
-              if (isRed) {
-                return (
-                  <button
-                    onClick={dealHidden}
-                    className="rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-sm px-4 py-2 cursor-pointer font-semibold shadow transition-colors"
-                  >
-                    Deal Next River
-                  </button>
-                );
-              }
-              return (
-                <button
-                  onClick={() => (onEndHand ? onEndHand() : (onRunIt && onRunIt()))}
-                  className="rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-sm px-4 py-2 cursor-pointer font-semibold shadow transition-colors"
-                >
-                  Award Pots / Select Winner
-                </button>
-              );
-            })()
-          ) : (hand.phase === 'ended' || isFinalStreet) ? (
-            <button
-              onClick={() => (onEndHand ? onEndHand() : (onRunIt && onRunIt()))}
-              className="rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-sm px-4 py-2 cursor-pointer font-semibold shadow transition-colors"
-            >
-              Award Pots / Select Winner
-            </button>
-          ) : null}
+              return `Red River card is RED (${last.rank}${last.suit === 'd' ? '♦' : '♥'}) — action continues, deal next river card.`;
+            })()}
+          </div>
+          <button
+            onClick={dealHidden}
+            className="rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-sm px-4 py-2 cursor-pointer font-semibold shadow transition-colors"
+          >
+            Deal Next River
+          </button>
         </div>
-      )}
+      ) : null}
       {error && <div className="text-xs text-rose-400 mt-2">{error}</div>}
     </div>
   );

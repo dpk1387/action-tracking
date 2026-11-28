@@ -22,6 +22,8 @@ import {
   evaluateWinners,
   effectiveHoleSize,
   getLastActionPlayerName,
+  getDisplayLastAction,
+  potTotal as getContestedPotTotal,
 } from '@/lib/poker';
 
 const POSITION_ORDER = {
@@ -102,31 +104,28 @@ function AllInOutCard({ card, suitColors = 2 }) {
   if (!card) return null;
   const suitColor = suitColorClass(card.suit, suitColors);
   const suitSym = SUIT_SYMBOL[card.suit] || card.suit;
-  const isDirty = card.isDirty;
   const isChop = card.isChop;
 
   return (
     <div
-      title={isDirty ? 'Dirty Out: Improves your hand but opponent also upgrades to an even better hand' : isChop ? 'Chop out' : 'Clean out'}
+      title={isChop ? 'Chop out' : 'Clean out'}
       className={`px-1.5 h-5 min-w-[26px] rounded flex items-center justify-center gap-0.5 select-none shadow-sm leading-none shrink-0 border transition-all ${
-        isDirty
-          ? 'bg-amber-950/80 border-amber-500/70 shadow-sm cursor-help opacity-95'
-          : isChop
+        isChop
           ? 'bg-amber-950/80 border-amber-600/80 shadow-sm'
           : 'bg-white border-slate-300'
       }`}
     >
-      <span className={`text-[11px] font-black font-bold ${isDirty ? 'text-amber-300' : isChop ? 'text-amber-300' : suitColor}`}>
+      <span className={`text-[11px] font-black font-bold ${isChop ? 'text-amber-300' : suitColor}`}>
         <strong className="font-bold">{rankDisplay(card.rank)}</strong>
       </span>
-      <span className={`text-[10px] font-bold ${isDirty ? 'text-amber-400' : isChop ? 'text-amber-400' : suitColor}`}>
+      <span className={`text-[10px] font-bold ${isChop ? 'text-amber-400' : suitColor}`}>
         {suitSym}
       </span>
     </div>
   );
 }
 
-function AllInBoardCard({ card, highlight = null, anim = null, delay = 0, style = {}, compact = false, suitColors = 2 }) {
+function AllInBoardCard({ card, highlight = null, delay = 0, compact = false, suitColors = 2 }) {
   if (!card || card.hidden) {
     return (
       <div className={`${compact ? 'w-9 h-11' : 'w-12 h-14'} rounded-lg border-2 border-dashed border-[#2a2f37] bg-[#161a22]/50 flex items-center justify-center text-slate-600 text-xs font-mono font-bold`}>
@@ -140,10 +139,8 @@ function AllInBoardCard({ card, highlight = null, anim = null, delay = 0, style 
 
   return (
     <div
-      style={{ ...style, animationDelay: `${delay}s` }}
+      style={!compact ? { animation: 'lcDealIn 200ms ease-out both', animationDelay: `${delay}ms` } : undefined}
       className={`relative ${compact ? 'w-9 h-11 px-1' : 'w-12 h-14 px-1.5'} rounded-lg border flex flex-row items-center justify-center gap-1 select-none shadow-lg transition-transform ${
-        anim || ''
-      } ${
         isHl
           ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-400 scale-105 z-10'
           : 'bg-white border-slate-300'
@@ -180,44 +177,50 @@ function formatEquity(val, isSecured = false, isMultipleBoards = false) {
 function getPlayerLastActionText(player, currency, hand, hideAmounts = false, activeUnit = 'chips') {
   if (!player) return 'Waiting';
   if (player.status === 'folded') return 'Fold';
-  const isAllInPlayer = player.status === 'allin' || player.stack <= 0 || player.lastAction?.type === 'allin';
+  const la = getDisplayLastAction(hand, player, { hideAmounts });
+  const isAllInPlayer = player.status === 'allin' || player.stack <= 0 || la?.type === 'allin';
   const isSoleDeepest = hand ? hasSoleDeepestStack(hand, player.id) : false;
   const frozen = hand ? bettingFrozen(hand) : false;
   const actionEnded = hand ? (frozen || hand.currentPlayer === -1 || hand.phase === 'ended' || hand.phase === 'awarded') : false;
 
-  // When action ends, remove the all in text and show nothing for the deep stack because they are not at risk
-  if (actionEnded && isSoleDeepest) {
+  // When action ends, suppress spurious "All-in" on the deepest stack while preserving normalized bet/raise/call text
+  if (actionEnded && isSoleDeepest && (!la || la.type === 'allin')) {
     return '';
   }
 
   const isCapped = player._wasCapped || player._allInCapped;
   if (isCapped) return 'All-in';
-  const la = player.lastAction;
   if (!la) {
     if (isAllInPlayer) return 'All-in';
     if (frozen) return isSoleDeepest ? '' : 'All-in';
     return 'Waiting';
   }
+  if (la.displaySuppressed) return '';
+  const numCallAmt = Number(la.callAmount != null ? la.callAmount : la.amount) || 0;
+  const numAmt = Number(la.amount) || 0;
   const callAmt = la.callAmount != null ? formatBetAmount(la.callAmount, currency, hand, activeUnit) : (la.amount != null ? formatBetAmount(la.amount, currency, hand, activeUnit) : '');
   const amt = la.amount != null ? formatBetAmount(la.amount, currency, hand, activeUnit) : '';
   switch (la.type) {
     case 'fold': return 'Fold';
     case 'check': return 'Check';
-    case 'allin': return (amt ? `All in for ${amt}` : 'All-in');
-    case 'call': return (isAllInPlayer && (hideAmounts || !la.isEffective)) ? (amt ? `All in for ${amt}` : 'All-in') : (callAmt ? `Call ${callAmt}` : 'Call');
+    case 'allin': return (!hideAmounts && numAmt <= 0) ? '' : (amt ? `All in for ${amt}` : 'All-in');
+    case 'call': return (isAllInPlayer && hideAmounts)
+      ? (amt ? `All in for ${amt}` : 'All-in')
+      : ((!hideAmounts && numCallAmt <= 0) ? '' : (callAmt ? `Call ${callAmt}` : 'Call'));
     case 'bet':
     case 'raise': {
-      if (isAllInPlayer && (hideAmounts || !la.isEffective)) {
+      if (isAllInPlayer && hideAmounts) {
         return amt ? `All in for ${amt}` : 'All-in';
       }
-      const lbl = raiseLabelLocal(la.raiseLevel);
+      if (!hideAmounts && numAmt <= 0) return '';
+      const lbl = la.action || raiseLabelLocal(la.raiseLevel);
       return amt ? `${lbl} ${amt}` : lbl;
     }
     case 'sb': return amt ? `SB ${amt}` : 'SB';
     case 'bb': return amt ? `BB ${amt}` : 'BB';
     case '3b': return amt ? `3B ${amt}` : '3B';
     case '4b': return amt ? `4B ${amt}` : '4B';
-    case 'straddle': return amt ? `Straddle ${amt}` : 'Straddle';
+    case 'straddle': return (!hideAmounts && numAmt <= 0) ? '' : (amt ? `Straddle ${amt}` : 'Straddle');
     default: return 'Active';
   }
 }
@@ -231,7 +234,6 @@ export default function AllInView({
   positions = [],
   highlightKeys = null,
   winningPlayerIds = new Set(),
-  onToggleClassic,
   hideAmounts = false,
   showPosition = true,
   suitColors = 2,
@@ -245,6 +247,8 @@ export default function AllInView({
   onUseTimeBank = null,
   displayUnit = 'chips',
   matchTableHeight = false,
+  isFullScreen = false,
+  onExitFullScreen = null,
 }) {
   const isTournament = hand?.mode === 'tournament';
   const cur = isTournament ? '' : (hand?.currency || '');
@@ -268,11 +272,21 @@ export default function AllInView({
   const prevTopsRef = useRef({});
   const prevStreetRef = useRef(hand?.street);
   const lockedOrderRef = useRef(null);
+  const timeoutsRef = useRef([]);
+
+  useEffect(() => {
+    return () => {
+      timeoutsRef.current.forEach((id) => clearTimeout(id));
+      timeoutsRef.current = [];
+    };
+  }, []);
 
   // Reset state on new hand
   useEffect(() => {
     if (hand?.handNumber !== handNumRef.current) {
       handNumRef.current = hand?.handNumber;
+      timeoutsRef.current.forEach((id) => clearTimeout(id));
+      timeoutsRef.current = [];
       lockedOrderRef.current = null;
       setPreflopActorOrder([]);
       setFadingFoldIds(new Set());
@@ -352,11 +366,11 @@ export default function AllInView({
       if (shouldAnimateFold) {
         setFadingFoldIds((prev) => new Set([...prev, p.id]));
 
-        setTimeout(() => {
+        timeoutsRef.current.push(setTimeout(() => {
           setCollapsingFoldIds((prev) => new Set([...prev, p.id]));
-        }, 400);
+        }, 400));
 
-        setTimeout(() => {
+        timeoutsRef.current.push(setTimeout(() => {
           setDismissedFoldIds((prev) => new Set([...prev, p.id]));
           if (isPreflop) {
             setPreflopActorOrder((prev) => prev.filter((id) => id !== p.id));
@@ -371,20 +385,20 @@ export default function AllInView({
             next.delete(p.id);
             return next;
           });
-        }, 900);
+        }, 900));
       }
     });
 
     if (currId != null) {
       if (!newlyEnteredIds.has(currId)) {
         setNewlyEnteredIds((n) => new Set([...n, currId]));
-        setTimeout(() => {
+        timeoutsRef.current.push(setTimeout(() => {
           setNewlyEnteredIds((n) => {
             const next = new Set(n);
             next.delete(currId);
             return next;
           });
-        }, 600);
+        }, 600));
       }
 
       if (isPreflop) {
@@ -420,9 +434,7 @@ export default function AllInView({
 
   const frozen = hand ? bettingFrozen(hand) : false;
   const actionEnded = Boolean(
-    isAllIn ||
     frozen ||
-    hand?.currentPlayer === -1 ||
     hand?.phase === 'ended' ||
     hand?.phase === 'awarded'
   );
@@ -487,7 +499,7 @@ export default function AllInView({
 
   const totalPot = useMemo(() => {
     if (pot > 0) return pot;
-    return (hand?.players || []).reduce((s, p) => s + (p.totalBet || 0), 0);
+    return getContestedPotTotal(hand);
   }, [pot, hand]);
 
   const isTriple = (Number(hand?.bombBoards) >= 3) || (hand?.boardC && hand?.boardC.length > 0) || (Number(hand?.runTimes) >= 3);
@@ -642,41 +654,6 @@ export default function AllInView({
     return map;
   }, [allInOuts]);
 
-  // Dealing animations for board cards
-  const seenRef = useRef({});
-  const boardLenRef = useRef(-1);
-  const [animKey, setAnimKey] = useState(0);
-
-  useEffect(() => {
-    seenRef.current = {};
-    boardLenRef.current = -1;
-  }, [hand?.handNumber]);
-
-  useEffect(() => {
-    const total = (hand?.communityCards || []).filter((c) => c && !c.hidden).length +
-      (hand?.doubleBoard ? (hand?.boardB || []).filter((c) => c && !c.hidden).length : 0);
-    if (boardLenRef.current >= 0 && total > boardLenRef.current) {
-      setAnimKey((k) => k + 1);
-    }
-    boardLenRef.current = total;
-  }, [hand?.communityCards, hand?.boardB, hand?.doubleBoard]);
-
-  const animateBoard = (board) => {
-    if (!board) return [];
-    return board.map((c, i) => {
-      const key = c && !c.hidden ? (c.rank + c.suit) : `slot-${i}`;
-      if (!key || seenRef.current[key]) return null;
-      seenRef.current[key] = true;
-      if (i < 3) {
-        const offsets = ['-22%', '0%', '22%'];
-        return { anim: 'deal-flop-full', delay: 0.3 + i * 0.2, style: { '--flop-offset': offsets[i] } };
-      }
-      return { anim: 'deal-turn-river-full', delay: 0.3 };
-    });
-  };
-
-  const boardAnim = animateBoard(hand?.communityCards || []);
-
   // Compute active board and previous completed boards for multi-board runout
   const { currentActiveBoard, currentActiveName, previousCompletedBoards } = useMemo(() => {
     if (!isMultipleBoards) {
@@ -768,9 +745,7 @@ export default function AllInView({
     const isLastActionOnly = actionDisplayMode === 'last_action' || actionDisplayMode === 'last_only';
     const lastActionPlayerName = getLastActionPlayerName(hand);
 
-    const baseActionText = (actionEnded && isSoleDeepest)
-      ? ''
-      : isCurrentActor && toCall > 0
+    const baseActionText = isCurrentActor && toCall > 0
       ? `${money(toCall, cur)} TO CALL`
       : rawAction;
 
@@ -921,7 +896,6 @@ export default function AllInView({
       const isChopOnly = outEntry?.isChopOnly;
       const cleanCount = (outEntry?.winOuts || []).length;
       const chopCount = (outEntry?.chopOuts || []).length;
-      const dirtyCount = (outEntry?.dirtyOuts || []).length;
 
       let labelText = '';
       if (isChopOnly) {
@@ -931,7 +905,7 @@ export default function AllInView({
       } else if (cleanCount > 0) {
         labelText = `${cleanCount} ${cleanCount === 1 ? 'OUT' : 'OUTS'}`;
       } else {
-        labelText = dirtyCount > 0 ? '0 CLEAN OUTS' : `${cardsToRender.length} OUTS`;
+        labelText = `${cardsToRender.length} OUTS`;
       }
 
       return (
@@ -940,11 +914,6 @@ export default function AllInView({
             <span className={`text-[11px] font-black tabular-nums ${isChopOnly ? 'text-amber-300' : 'text-amber-400'}`}>
               {labelText}
             </span>
-            {dirtyCount > 0 && (
-              <span className="text-[10px] font-semibold text-slate-400 tabular-nums">
-                (+{dirtyCount} dirty)
-              </span>
-            )}
           </div>
           {/* Multi-row wrap with NO scrollbar */}
           <div className="flex flex-wrap gap-1 justify-start">
@@ -970,22 +939,31 @@ export default function AllInView({
   const displayPot = hasAwarded ? remainingPot : totalPot;
 
   return (
-    <div className={`relative w-full ${matchTableHeight ? 'h-[480px] p-3' : 'min-h-[500px] p-4'} rounded-[2rem] border-2 border-[#364536] bg-gradient-to-b from-[#14181e] via-[#111419] to-[#0c0f13] overflow-hidden flex flex-col justify-between shadow-2xl select-none transition-all duration-700 ease-in-out`}>
+    <div className={`relative w-full ${matchTableHeight ? (isFullScreen ? 'h-full min-h-[220px] lg:h-[480px] p-2.5 sm:p-3' : 'h-[310px] sm:h-[380px] lg:h-[480px] p-2.5 sm:p-3') : 'min-h-[500px] p-4'} rounded-2xl sm:rounded-[2rem] border-2 border-[#364536] bg-gradient-to-b from-[#14181e] via-[#111419] to-[#0c0f13] overflow-hidden flex flex-col justify-between shadow-2xl select-none transition-all duration-700 ease-in-out`}>
       <div className="absolute inset-4 rounded-[1.6rem] border border-[#273229]/50 pointer-events-none bg-[#182318]/10" />
 
       {/* Top Bar */}
-      <div className="relative z-10 flex items-center justify-between">
-        <div className="flex items-center gap-2">
+      <div className="relative z-10 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          {isFullScreen && onExitFullScreen && (
+            <button
+              type="button"
+              onClick={onExitFullScreen}
+              className="lg:hidden px-2.5 py-1 rounded-lg bg-[#202630] hover:bg-[#2d3644] border border-slate-700 text-slate-200 font-semibold text-xs cursor-pointer shrink-0"
+            >
+              Exit
+            </button>
+          )}
           {isAllIn && (
             <span className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-950/80 border border-rose-600/80 text-rose-300 font-extrabold text-xs uppercase tracking-wider shadow-[0_0_12px_rgba(244,63,94,0.3)]">
               <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping" />
               ALL-IN
             </span>
           )}
-          <span className="text-xs font-bold text-slate-300 px-3 py-1 rounded-full bg-[#1e242d] border border-[#2e3745]">
-            List View
+          <span className="text-xs font-bold text-slate-300 px-3 py-1 rounded-full bg-[#1e242d] border border-[#2e3745] shrink-0">
+            All-In View
           </span>
-          <span className="text-xs font-semibold text-slate-400">
+          <span className="text-xs font-semibold text-slate-400 truncate">
             Street: <span className="text-emerald-400 font-bold">{STREET_LABEL[hand?.street] || 'Preflop'}</span>
           </span>
           {computedEquity && Number(computedEquity.split) > 0 && (
@@ -995,15 +973,6 @@ export default function AllInView({
             </span>
           )}
         </div>
-        {onToggleClassic && (
-          <button
-            type="button"
-            onClick={onToggleClassic}
-            className="text-xs font-semibold text-slate-300 hover:text-white bg-[#202630] hover:bg-[#2d3644] border border-[#364536] px-3 py-1.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shadow-md"
-          >
-            Table View
-          </button>
-        )}
       </div>
 
       {/* WHEN ACTION HAS ENDED: Redesigned Layout (Graphics slide to new position) */}
@@ -1066,31 +1035,23 @@ export default function AllInView({
                   {STREET_LABEL[hand?.street] || 'Preflop'}
                 </span>
               </div>
-              <div className="relative flex gap-1.5 items-center justify-center">
-                {animKey > 0 && (
-                  <div
-                    key={`burn-${animKey}`}
-                    className="burn-card absolute -left-3 top-0 w-10 h-14 rounded-lg bg-[#3a4a3a] border border-[#4a5a4a] flex items-center justify-center pointer-events-none z-20 shadow-md"
-                  >
-                    <span className="text-[#7fae7f] text-xs font-bold">?</span>
-                  </div>
-                )}
+              <div className="flex gap-1.5 items-center justify-center">
                 {(() => {
                   const maxSlots = (hand?.variant === 'three_two_one' || hand?.variant === 'ocean') ? 6 : Math.max(5, (currentActiveBoard || []).length);
                   const slots = Array.from({ length: maxSlots }, (_, idx) => idx);
                   return slots.map((i) => {
                     const c = currentActiveBoard?.[i];
-                    const cardKey = c && !c.hidden ? `${c.rank}${c.suit}-${i}` : `slot-${i}`;
+                    const cardKey = c && !c.hidden ? `card-${i}-${c.rank}${c.suit}` : c?.hidden ? `hidden-${i}` : `empty-${i}`;
                     return (
-                      <AllInBoardCard
-                        key={cardKey}
-                        card={c}
-                        highlight={highlightKeys}
-                        anim={boardAnim[i]?.anim}
-                        delay={boardAnim[i]?.delay}
-                        style={boardAnim[i]?.style}
-                        suitColors={suitColors}
-                      />
+                      <div key={i} className="w-12 h-14 flex items-center justify-center">
+                        <AllInBoardCard
+                          key={cardKey}
+                          card={c}
+                          highlight={highlightKeys}
+                          delay={Math.min(i, 4) * 55}
+                          suitColors={suitColors}
+                        />
+                      </div>
                     );
                   });
                 })()}
@@ -1185,28 +1146,20 @@ export default function AllInView({
                   {STREET_LABEL[hand?.street] || 'Preflop'}
                 </span>
               </div>
-              <div className="relative flex gap-1.5">
-                {animKey > 0 && (
-                  <div
-                    key={`burn-${animKey}`}
-                    className="burn-card absolute -left-2 top-0 w-10 h-14 rounded-lg bg-[#3a4a3a] border border-[#4a5a4a] flex items-center justify-center pointer-events-none z-20 shadow-md"
-                  >
-                    <span className="text-[#7fae7f] text-xs font-bold">?</span>
-                  </div>
-                )}
+              <div className="flex gap-1.5">
                 {Array.from({ length: targetBoardLen }, (_, i) => i).map((i) => {
                   const c = hand?.communityCards?.[i];
-                  const cardKey = c && !c.hidden ? `${c.rank}${c.suit}-${i}` : `slot-${i}`;
+                  const cardKey = c && !c.hidden ? `card-${i}-${c.rank}${c.suit}` : c?.hidden ? `hidden-${i}` : `empty-${i}`;
                   return (
-                    <AllInBoardCard
-                      key={cardKey}
-                      card={c}
-                      highlight={highlightKeys}
-                      anim={boardAnim[i]?.anim}
-                      delay={boardAnim[i]?.delay}
-                      style={boardAnim[i]?.style}
-                      suitColors={suitColors}
-                    />
+                    <div key={i} className="w-12 h-14 flex items-center justify-center">
+                      <AllInBoardCard
+                        key={cardKey}
+                        card={c}
+                        highlight={highlightKeys}
+                        delay={Math.min(i, 4) * 55}
+                        suitColors={suitColors}
+                      />
+                    </div>
                   );
                 })}
               </div>
@@ -1214,9 +1167,11 @@ export default function AllInView({
                 <div className="flex gap-1.5 mt-1">
                   {Array.from({ length: targetBoardLen }, (_, i) => i).map((i) => {
                     const c = (hand?.boardB || [])[i];
-                    const cardKey = c && !c.hidden ? `b-${c.rank}${c.suit}-${i}` : `b-slot-${i}`;
+                    const cardKey = c && !c.hidden ? `b-card-${i}-${c.rank}${c.suit}` : c?.hidden ? `b-hidden-${i}` : `b-empty-${i}`;
                     return (
-                      <AllInBoardCard key={cardKey} card={c} highlight={highlightKeys} suitColors={suitColors} />
+                      <div key={`b-${i}`} className="w-12 h-14 flex items-center justify-center">
+                        <AllInBoardCard key={cardKey} card={c} highlight={highlightKeys} delay={Math.min(i, 4) * 55} suitColors={suitColors} />
+                      </div>
                     );
                   })}
                 </div>

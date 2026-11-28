@@ -1,9 +1,12 @@
 import { calcEquity, evaluate7 } from '@/lib/poker';
+import { roundToNearest, roundUpTo } from '@/lib/tableRules';
 
 const CHEN_HIGH = {
   A: 10, K: 8, Q: 7, J: 6, T: 5, 9: 4.5, 8: 4, 7: 3.5, 6: 3, 5: 2.5, 4: 2, 3: 1.5, 2: 1,
 };
 const RANK_ORDER = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'];
+const RANK_VAL = { '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, T: 10, J: 11, Q: 12, K: 13, A: 14 };
+const DOMINATED_OFFSUIT_BROADWAYS = new Set(['KJo', 'QTo', 'QJo', 'JTo', 'A9o', 'KTo', 'A8o', 'A7o']);
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
@@ -64,6 +67,38 @@ export function topPercent(cards) {
   return TOP_PERCENT[handKey(cards)] ?? 1;
 }
 
+function classifyHoleCards(cards) {
+  if (!Array.isArray(cards) || cards.length < 2) {
+    return {
+      key: '72o', suited: false, hasAce: false, broadway: false, smallPair: false,
+      suitedConnector: false, suitedLowAce: false, suitedWheelAce: false,
+      weakSuitedJunk: false, dominatedOffsuitBroadway: false, deepBluffCandidate: false,
+    };
+  }
+  const [a, b] = cards;
+  const va = RANK_VAL[a.rank] || 2;
+  const vb = RANK_VAL[b.rank] || 2;
+  const hi = Math.max(va, vb);
+  const lo = Math.min(va, vb);
+  const gap = hi - lo;
+  const suited = a.suit === b.suit;
+  const key = handKey(cards);
+  const hasAce = hi === 14;
+  return {
+    key,
+    suited,
+    hasAce,
+    broadway: va >= 10 && vb >= 10,
+    smallPair: va === vb && va >= 2 && va <= 8,
+    suitedConnector: suited && gap >= 1 && gap <= 2 && lo >= 4 && hi <= 11,
+    suitedLowAce: suited && hasAce && lo >= 2 && lo <= 9,
+    suitedWheelAce: suited && hasAce && lo >= 2 && lo <= 5,
+    weakSuitedJunk: suited && hi <= 9 && gap >= 2 && gap <= 3,
+    dominatedOffsuitBroadway: DOMINATED_OFFSUIT_BROADWAYS.has(key),
+    deepBluffCandidate: key === 'A5s' || key === 'A4s' || key === '76s' || key === 'KQs',
+  };
+}
+
 /** How many players still act after this seat, preflop. */
 function playersBehind(hand, playerIndex) {
   const n = hand.players.length;
@@ -99,10 +134,15 @@ function lastAggressionWasAllIn(hand) {
   return contenders.some((p) => p.lastAction?.type === 'allin');
 }
 
-function raiseTarget(hand, cp, desiredTo) {
-  const minTo = (hand.currentBet || 0) + Math.max(hand.lastRaiseAmount || hand.bigBlind || 1, hand.bigBlind || 1);
+function raiseTarget(hand, cp, desiredTo, minChip = 1) {
+  const chip = Math.max(1, Number(minChip) || 1);
+  const minRaw = (hand.currentBet || 0) + Math.max(hand.lastRaiseAmount || hand.bigBlind || 1, hand.bigBlind || 1);
+  const minTo = chip > 1 ? roundUpTo(minRaw, chip) : minRaw;
   const maxTo = (cp.currentBet || 0) + (cp.stack || 0);
-  const target = Math.min(Math.max(Math.round(desiredTo), minTo), maxTo);
+  const roundedDesired = chip > 1 ? roundToNearest(desiredTo, chip) : Math.round(desiredTo);
+  const target = maxTo < minTo
+    ? maxTo
+    : Math.min(Math.max(roundedDesired, minTo), maxTo);
   if (target <= (hand.currentBet || 0)) return null;
   return target;
 }
@@ -261,14 +301,21 @@ function betFraction(tuning, texture, rng, streetsLeft = 1) {
  * flags decide how much position, stack depth, texture, draws, sizing and HUD
  * reads the tier actually uses.
  */
-export function decideBotAction({ hand, playerIndex, holeCards, styleId, profile, tuning, hud = null, rng = Math.random }) {
+export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficulty = 'medium', effStackBB = null, profile, tuning, hud = null, minChip = 1, rng = Math.random }) {
   const cp = hand.players[playerIndex];
   if (!cp || !holeCards || holeCards.length === 0) return { type: 'check' };
+  const chip = Math.max(1, Number(minChip) || 1);
+  const roundChipBet = (v) => (chip > 1 ? roundToNearest(v, chip) : Math.round(v));
   const pot = hand.players.reduce((s, p) => s + (p.totalBet || 0), 0);
   const toCall = Math.max(0, (hand.currentBet || 0) - (cp.currentBet || 0));
   const stack = cp.stack || 0;
   const bb = hand.bigBlind || 1;
   const stackBB = stack / bb;
+  const effBB = effStackBB != null ? effStackBB : stackBB;
+  const diff = difficulty || 'medium';
+  const isDeepSpec = Boolean(profile.deepStack && effBB >= 80);
+  const isDonkey = Boolean(profile.donkey);
+  const hc = classifyHoleCards(holeCards);
   const street = hand.street || 'preflop';
   const raiseLevel = hand.raiseLevel || (street === 'preflop' ? 1 : 0);
   const canRaise = cp.stack > toCall && hand.players.filter((p) => p.id !== cp.id && p.status !== 'folded').some((p) => (p.stack || 0) > 0);
@@ -282,12 +329,12 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, profile
 
   const cap = Math.min(Number(tuning.maxRaises) || 2, Math.max(1, Math.min(4, Number(profile.maxRaises) || 2)));
   const raisesSoFar = Math.max(0, (raiseLevel || 0) - 1);
-  const effectiveMistake = street === 'preflop' ? (tuning.mistake || 0) * 0.12 : (tuning.mistake || 0);
+  const effectiveMistake = isDonkey ? 0 : (street === 'preflop' ? (tuning.mistake || 0) * 0.12 : (tuning.mistake || 0));
   if (effectiveMistake > 0 && rng() < effectiveMistake) {
     const roll = rng();
     const mayOpenBet = canRaise && (street === 'preflop' ? raiseLevel <= 1 : raiseLevel === 0);
     if (toCall <= 0) {
-      const reckless = mayOpenBet ? raiseTarget(hand, cp, (hand.currentBet || 0) + pot * 0.6) : null;
+      const reckless = mayOpenBet ? raiseTarget(hand, cp, (hand.currentBet || 0) + roundChipBet(pot * 0.6), chip) : null;
       return roll < 0.65 || !reckless ? { type: 'check' } : { type: 'raise', amount: reckless };
     }
     if (roll < 0.45) return { type: 'fold' };
@@ -343,7 +390,7 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, profile
       if (short === 'none') {
         // Easy: never shoves short - it limps or min-raises instead.
         if (raiseLevel <= 1 && toCall <= bb && top <= openPct && canRaise) {
-          const amount = raiseTarget(hand, cp, bb * 2);
+          const amount = raiseTarget(hand, cp, roundChipBet(bb * 2), chip);
           if (amount) return { type: 'raise', amount };
         }
         if (toCall > 0 && top <= Math.min(0.95, openPct * 1.2 + limpPct)) return { type: 'call' };
@@ -389,6 +436,105 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, profile
       return { type: 'fold' };
     }
 
+    // --- Donkey preflop: high VPIP, open-limps monsters, min-clicks air, calls wide ---
+    if (isDonkey) {
+      if (raiseLevel <= 1) {
+        if (toCall === 0) {
+          // Option in BB or checked pot: randomly min-raise monsters or total air.
+          if (canRaise && ((top <= 0.14 && rng() < 0.45) || rng() < 0.18)) {
+            const amt = raiseTarget(hand, cp, roundChipBet((hand.currentBet || bb) * (rng() < 0.5 ? 2 : 3.5)), chip);
+            if (amt) return { type: 'raise', amount: amt };
+          }
+          return { type: 'check' };
+        }
+        // Open-limp monsters frequently (60%+ on Easy, trickier trap mix on Pro).
+        const limpMonsterChance = diff === 'easy' ? 0.65 : diff === 'medium' ? 0.5 : 0.38;
+        if (top <= 0.05 && rng() < limpMonsterChance) {
+          return { type: 'call' };
+        }
+        if (top <= 0.64 && rng() < (diff === 'easy' ? 0.72 : 0.55)) {
+          return { type: 'call' };
+        }
+        if (canRaise && (top <= 0.22 || rng() < 0.25)) {
+          const wackySize = rng() < 0.45 ? bb * 2 : bb * (3 + Math.floor(rng() * 3));
+          const amt = raiseTarget(hand, cp, roundChipBet(wackySize), chip);
+          if (amt) return { type: 'raise', amount: amt };
+        }
+        if (hc.suited || hc.broadway || top <= 0.66) return { type: 'call' };
+        return { type: 'fold' };
+      }
+      if (raiseLevel === 2) {
+        // Min-3-bet with both AA and junk, plus wide suited/broadway calls.
+        const min3BetFreq = diff === 'easy' ? 0.08 : diff === 'medium' ? 0.16 : 0.22;
+        if (canRaise && ((top <= 0.02 && rng() < 0.5) || (top >= 0.55 && rng() < min3BetFreq))) {
+          const minClick = raiseTarget(hand, cp, roundChipBet((hand.currentBet || 0) * 2), chip);
+          if (minClick) return { type: 'raise', amount: minClick };
+        }
+        if (hc.suited || hc.broadway || top <= (diff === 'easy' ? 0.68 : 0.58) || toCall <= bb * 4) {
+          return { type: 'call' };
+        }
+        return { type: 'fold' };
+      }
+      if (raiseLevel === 3) {
+        // Trap limp-reraises or stubborn calls.
+        if (canRaise && top <= 0.025 && rng() < (diff === 'pro' ? 0.65 : 0.4)) {
+          const amt = raiseTarget(hand, cp, roundChipBet((hand.currentBet || 0) * (rng() < 0.5 ? 2 : 3)), chip);
+          if (amt) return { type: 'raise', amount: amt };
+        }
+        if (top <= 0.35 || hc.suited || (hc.broadway && rng() < 0.65)) return { type: 'call' };
+        return { type: 'fold' };
+      }
+      if (top <= 0.18 && toCall <= stack) return stack <= toCall ? shove() : { type: 'call' };
+      return { type: 'fold' };
+    }
+
+    // --- Deep-Stack Specialist preflop tuning (active when effBB >= 80) ---
+    if (isDeepSpec) {
+      // Medium / Hard / Pro avoid easily dominated offsuit broadways (KJo, QTo, A9o).
+      if (diff !== 'easy' && hc.dominatedOffsuitBroadway && (raiseLevel >= 2 || behind >= 3)) {
+        return toCall === 0 ? { type: 'check' } : { type: 'fold' };
+      }
+      if (raiseLevel <= 1 && toCall > 0 && diff !== 'easy' && hc.dominatedOffsuitBroadway && behind >= 2) {
+        return { type: 'fold' };
+      }
+      if (raiseLevel === 2) {
+        if (diff === 'hard' && effBB >= 110 && hc.deepBluffCandidate && canRaise && rng() < 0.45) {
+          const threeBetSize = roundChipBet((hand.currentBet || 0) * (inPosition ? 3.2 : 4.0));
+          const amt = raiseTarget(hand, cp, threeBetSize, chip);
+          if (amt) return { type: 'raise', amount: amt };
+        }
+        if (diff === 'pro' && canRaise && top <= threeBetPct) {
+          const proSize = roundChipBet((hand.currentBet || 0) * (inPosition ? 3.2 : 4.2));
+          const amt = raiseTarget(hand, cp, proSize, chip);
+          if (amt) return { type: 'raise', amount: amt };
+        }
+        if ((diff === 'medium' || diff === 'hard' || diff === 'pro') && inPosition && (hc.smallPair || hc.suitedConnector || hc.suitedLowAce)) {
+          return { type: 'call' };
+        }
+      }
+      if (raiseLevel === 3) {
+        // Easy calls 3-bets OOP with weak suited junk chasing implied odds.
+        if (diff === 'easy' && !inPosition && (hc.weakSuitedJunk || hc.suitedConnector || hc.smallPair)) {
+          return { type: 'call' };
+        }
+        // Hard mixes deep 4-bet bluffs (A5s, 76s, KQs).
+        if (diff === 'hard' && effBB >= 110 && canRaise && (hc.deepBluffCandidate || hc.suitedWheelAce) && rng() < 0.32) {
+          const amt = raiseTarget(hand, cp, roundChipBet((hand.currentBet || 0) * 2.4), chip);
+          if (amt) return { type: 'raise', amount: amt };
+        }
+        if (diff !== 'easy' && (hc.smallPair || hc.suitedConnector || hc.suitedWheelAce) && effBB >= 110 && toCall <= stack * 0.14) {
+          return { type: 'call' };
+        }
+      }
+      if (raiseLevel >= 4 && diff === 'pro' && effBB >= 200 && canRaise && (top <= 0.025 || hc.suitedWheelAce)) {
+        // Non-all-in 5-bets at 200bb+.
+        const target5Bet = raiseTarget(hand, cp, roundChipBet(Math.min(stack * 0.65, (hand.currentBet || 0) * 2.2)), chip);
+        if (target5Bet && target5Bet < (cp.currentBet || 0) + stack * 0.85) {
+          return { type: 'raise', amount: target5Bet };
+        }
+      }
+    }
+
     if (raiseLevel <= 1) {
       // Unopened (or limped) pot: raise the opening range, otherwise limp or fold.
       if (top <= openPct && canRaise) {
@@ -397,7 +543,7 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, profile
         if (tuning.sizing === 'erratic') size = bb * (2 + rng() * 2);
         else if (tuning.sizing === 'stack_scaled') size = bb * (stackBB >= 40 ? 2.2 : stackBB >= 20 ? 2.5 : 2.0);
         else size = bb * (2.2 + 0.3 * Math.max(0, limpers - 1) + (profile.size >= 0.75 ? 0.2 : 0));
-        const amount = raiseTarget(hand, cp, size);
+        const amount = raiseTarget(hand, cp, roundChipBet(size), chip);
         if (amount) return { type: 'raise', amount };
       }
       if (top <= openPct && toCall === 0) return { type: 'check' };
@@ -407,7 +553,10 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, profile
     if (raiseLevel === 2) {
       if (top <= threeBetPct && canRaise) {
         if (stack <= bb * 25 && top <= threeBetPct * 0.6) return shove();
-        const amount = raiseTarget(hand, cp, Math.max((hand.currentBet || 0) * 3, (hand.currentBet || 0) + pot * 0.9));
+        const mult = isDeepSpec && diff === 'pro' && !inPosition ? 4.2 : 3;
+        const multBet = roundChipBet((hand.currentBet || 0) * mult);
+        const potBet = (hand.currentBet || 0) + roundChipBet(pot * 0.9);
+        const amount = raiseTarget(hand, cp, Math.max(multBet, potBet), chip);
         if (amount) return { type: 'raise', amount };
       }
       // Cold-calling sits below the 3-bet range and scales by seat and player count.
@@ -435,7 +584,7 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, profile
       const fourBetCap = Math.min(0.075, profile.fourBetPct * (inPosition ? 1.05 : 0.9));
       if (top <= fourBetCap && canRaise) {
         if (stack <= bb * 30) return shove();
-        const amount = raiseTarget(hand, cp, (hand.currentBet || 0) * 2.3);
+        const amount = raiseTarget(hand, cp, roundChipBet((hand.currentBet || 0) * 2.3), chip);
         if (amount) return { type: 'raise', amount };
       }
       if (top <= profile.callVs3Bet * (reads?.callMul || 1)) return { type: 'call' };
@@ -472,8 +621,8 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, profile
   const potOdds = toCall > 0 ? toCall / (pot + toCall) : 0;
   const streetsLeft = street === 'flop' ? 2 : street === 'turn' ? 1 : 0;
 
-  // Fit-or-fold: no pair and no real draw means giving up against a bet.
-  if (tuning.fitOrFold && toCall > 0 && cat < 1 && !draw.flushDraw && !draw.straightDraw) {
+  // Fit-or-fold: no pair and no real draw means giving up against a bet (Donkeys refuse to fold Ace-high; Easy deep-spec chases gutshots).
+  if (tuning.fitOrFold && !isDonkey && !(isDeepSpec && draw.gutshot) && toCall > 0 && cat < 1 && !draw.flushDraw && !draw.straightDraw) {
     return { type: 'fold' };
   }
 
@@ -481,6 +630,7 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, profile
   const raisesMade = Math.max(0, (raiseLevel || 0) - 1);
   const hasStrongDraw = street !== 'river' && (draw.flushDraw || draw.straightDraw);
   const hasComboDraw = street === 'flop' && draw.flushDraw && (draw.straightDraw || draw.gutshot);
+  const inPositionPost = behind <= 1;
   const raiseStep = profile.reRaiseStep ?? 0.06 + (1 - (profile.aggro || 0)) * 0.08;
   const raiseStrengthNeed = Math.min(0.96, profile.betLine + raiseStep * raisesMade);
   const raiseOdds = Math.max(0.06, 0.38 + (profile.aggro || 0) * 0.5 - raisesMade * 0.12);
@@ -488,12 +638,171 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, profile
     ? clamp(1.25 - (reads.showdown - 20) / 60, 0.55, 1.35)
     : 1;
   const bluffMul = (tuning.bluffMul || 1) * (reads?.bluffMul || 1) * showdownMul;
-  const blockers = tuning.hud === 'full' ? blockerBonus(holeCards, board) : 0;
+  const blockers = (tuning.hud === 'full' || isDeepSpec) ? blockerBonus(holeCards, board) : 0;
+
+  const drawEquity = draw.outs > 0 ? Math.min(0.45, draw.outs / 40) : 0;
+  const callThreshold = tuning.drawOdds
+    ? Math.max(0.02, potOdds - profile.callBonus - drawEquity * 0.25)
+    : 0.45 - profile.callBonus;
 
   const sizeTo = (fraction) => {
-    const base = Math.max(bb, pot * fraction);
-    return raiseTarget(hand, cp, (hand.currentBet || 0) + base);
+    const betRaw = Math.max(bb, pot * fraction);
+    const betRounded = roundChipBet(betRaw);
+    return raiseTarget(hand, cp, (hand.currentBet || 0) + betRounded, chip);
   };
+
+  // Starting postflop SPR calculation for Deep-Stack Specialist discipline.
+  const preActions = (hand.actionHistory || []).filter((e) => (e.street || 'preflop') === 'preflop');
+  const prePot = Math.max(bb * 2.5, preActions.reduce((s, e) => s + (Number(e.chips) || 0), 0) || (street === 'flop' ? pot : pot * 0.4));
+  const cpStart = cp.initialStack != null ? cp.initialStack : stack + (cp.totalBet || 0);
+  const maxOppStart = opponents.length
+    ? Math.max(...opponents.map((p) => (p.initialStack != null ? p.initialStack : (p.stack || 0) + (p.totalBet || 0))))
+    : cpStart;
+  const startingSPR = Math.max(0, (Math.min(cpStart, maxOppStart) - prePot * 0.45) / Math.max(1, prePot));
+
+  // --- Donkey postflop: frequent donk-bets, erratic sizings, cannot fold pair or Ace-high ---
+  if (isDonkey) {
+    const aggressor = isLastAggressor(hand, cp);
+    if (toCall <= 0) {
+      if (!aggressor && raisesMade === 0 && canRaise && rng() < (diff === 'easy' ? 0.45 : diff === 'pro' ? 0.56 : 0.50)) {
+        // Frequent OOP donk-bet with erratic sizing: 1bb min-bet or 1.4x-2.0x overbet/shove.
+        const r = rng();
+        if (r < 0.42) {
+          const minBet = raiseTarget(hand, cp, (hand.currentBet || 0) + bb, chip);
+          if (minBet) return { type: 'raise', amount: minBet };
+        }
+        if (cat === 1 && r > 0.78) return shove();
+        const overAmt = sizeTo(1.35 + rng() * 0.65);
+        if (overAmt) return { type: 'raise', amount: overAmt };
+      }
+      if ((cat >= 1 || hasStrongDraw || rng() < 0.30) && canRaise) {
+        const amt = rng() < 0.38
+          ? raiseTarget(hand, cp, (hand.currentBet || 0) + bb, chip)
+          : sizeTo(rng() < 0.5 ? 1.5 + rng() * 0.5 : 0.35 + rng() * 0.45);
+        if (amt) return { type: 'raise', amount: amt };
+      }
+      return { type: 'check' };
+    }
+    // Facing a bet: cannot fold any pair or Ace-high; occasionally min-clicks or overbet-shoves.
+    if (cat >= 1 || hc.hasAce) {
+      if (canRaise && raisesMade === 0 && rng() < (diff === 'easy' ? 0.14 : diff === 'pro' ? 0.28 : 0.20)) {
+        if (rng() < 0.65) {
+          const minClick = raiseTarget(hand, cp, (hand.currentBet || 0) + Math.max(hand.lastRaiseAmount || bb, bb), chip);
+          if (minClick) return { type: 'raise', amount: minClick };
+        }
+        return shove();
+      }
+      return { type: 'call' };
+    }
+    if (canRaise && raisesMade === 0 && rng() < (diff === 'easy' ? 0.10 : 0.18)) {
+      const minClick = raiseTarget(hand, cp, (hand.currentBet || 0) + Math.max(hand.lastRaiseAmount || bb, bb), chip);
+      if (minClick) return { type: 'raise', amount: minClick };
+    }
+    if (hasStrongDraw || draw.gutshot || rng() < 0.38) return { type: 'call' };
+    return { type: 'fold' };
+  }
+
+  // --- Deep-Stack Specialist postflop (effBB >= 80) ---
+  if (isDeepSpec) {
+    const aggressor = isLastAggressor(hand, cp);
+    const isOnePair = cat === 1;
+    const isTwoPairPlus = cat >= 2;
+    const isNutted = cat >= 3 || (cat === 2 && strength >= 0.82);
+
+    // Easy chases gutshots/flush draws to river regardless of pot odds.
+    if (diff === 'easy' && toCall > 0 && (draw.gutshot || draw.flushDraw || draw.straightDraw)) {
+      return { type: 'call' };
+    }
+
+    // One-pair discipline at deep stacks / high SPR.
+    if (isOnePair && toCall > 0) {
+      if (diff === 'medium' && street === 'river' && raisesMade >= 1 && strength < 0.78) {
+        return { type: 'fold' };
+      }
+      if (diff === 'hard' && (street === 'turn' || street === 'river') && raisesMade >= 1 && startingSPR >= 12) {
+        return { type: 'fold' };
+      }
+      if (diff === 'pro' && startingSPR >= 10 && (raisesMade >= 1 || toCall > stack * 0.35)) {
+        return { type: 'fold' };
+      }
+    }
+
+    if (toCall <= 0) {
+      if (diff === 'easy') {
+        if (cat >= 3 && canRaise) {
+          const amt = sizeTo(1.0);
+          if (amt) return { type: 'raise', amount: amt };
+        }
+        if ((isTwoPairPlus || isOnePair) && canRaise) {
+          const amt = sizeTo(0.5 + rng() * 0.25);
+          if (amt) return { type: 'raise', amount: amt };
+        }
+        if (hasStrongDraw && canRaise && rng() < 0.55) {
+          const amt = sizeTo(0.35);
+          if (amt) return { type: 'raise', amount: amt };
+        }
+        return { type: 'check' };
+      }
+      if (diff === 'medium') {
+        if (isTwoPairPlus && canRaise) {
+          const amt = sizeTo(0.75 + rng() * 0.25);
+          if (amt) return { type: 'raise', amount: amt };
+        }
+        // Check-call draws passively on Medium.
+        if (hasStrongDraw && !isTwoPairPlus) return { type: 'check' };
+      }
+      if (diff === 'hard') {
+        if ((street === 'turn' || street === 'river') && (isNutted || (street === 'turn' && hasComboDraw)) && canRaise) {
+          const amt = sizeTo(1.25 + rng() * 0.25);
+          if (amt) return { type: 'raise', amount: amt };
+        }
+        // Delayed c-bets / multi-street floats IP.
+        if (street === 'turn' && inPositionPost && raisesMade === 0 && canRaise && (hasStrongDraw || strength >= 0.56) && rng() < 0.55) {
+          const amt = sizeTo(0.75);
+          if (amt) return { type: 'raise', amount: amt };
+        }
+      }
+      if (diff === 'pro') {
+        const geoTree = street === 'flop' ? 0.75 : street === 'turn' ? 1.25 : 1.60;
+        if ((isNutted || (street !== 'river' && hasComboDraw)) && canRaise) {
+          const amt = sizeTo(geoTree);
+          if (amt) return { type: 'raise', amount: amt };
+        }
+        // Never turn one pair at SPR 10+ into a bloated pot OOP; check medium pairs as bluff-catchers.
+        if (isOnePair && startingSPR >= 10 && strength < 0.78 && !aggressor) {
+          return { type: 'check' };
+        }
+        // Polarized 150%+ river nut-blocker bluff when draws miss.
+        if (street === 'river' && raisesMade === 0 && cat <= 1 && blockers >= 0.08 && canRaise && rng() < 0.42) {
+          const amt = sizeTo(1.5 + rng() * 0.3);
+          if (amt) return { type: 'raise', amount: amt };
+        }
+      }
+    } else {
+      // Facing a bet postflop as Deep-Stack Specialist.
+      if (diff === 'medium') {
+        if (hasStrongDraw && !isTwoPairPlus) return { type: 'call' };
+        if (street === 'flop' && inPositionPost && texture.wet < 0.45 && toCall <= pot * 0.65 && rng() < 0.5) {
+          return { type: 'call' };
+        }
+      }
+      if (diff === 'hard' || diff === 'pro') {
+        // Check-raise combo draws on flop.
+        if (street === 'flop' && !inPositionPost && hasComboDraw && raisesMade === 0 && canRaise && rng() < 0.68) {
+          const amt = sizeTo(diff === 'pro' ? 0.9 : 0.8);
+          if (amt) return { type: 'raise', amount: amt };
+        }
+        // Multi-street float IP on flop/turn.
+        if (street !== 'river' && inPositionPost && raisesMade === 0 && toCall <= pot * 0.7 && (hasStrongDraw || draw.overcards >= 2 || (cat >= 1 && strength >= 0.55))) {
+          return { type: 'call' };
+        }
+        // Pro turns medium pairs into single-bet bluff catchers at high SPR instead of raising.
+        if (diff === 'pro' && isOnePair && startingSPR >= 10 && raisesMade === 0) {
+          return strength >= callThreshold ? { type: 'call' } : { type: 'fold' };
+        }
+      }
+    }
+  }
 
   if (toCall <= 0) {
     const aggressor = isLastAggressor(hand, cp);
@@ -530,10 +839,6 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, profile
   }
 
   // Draws: without draw awareness the call bar ignores the price entirely.
-  const drawEquity = draw.outs > 0 ? Math.min(0.45, draw.outs / 40) : 0;
-  const callThreshold = tuning.drawOdds
-    ? Math.max(0.02, potOdds - profile.callBonus - drawEquity * 0.25)
-    : 0.45 - profile.callBonus;
   if (strength < callThreshold) {
     if (strength < callThreshold - 0.15) return { type: 'fold' };
     return rng() < 0.2 ? { type: 'call' } : { type: 'fold' };
@@ -545,8 +850,8 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, profile
   const valueHandQualifies = raisesMade >= 2
     ? (cat >= 2 && strength >= 0.86)
     : raisesMade === 1
-      ? (cat >= 2 || (cat === 1 && strength >= 0.80) || (hasComboDraw && strength >= 0.68))
-      : (cat >= 1 || (hasStrongDraw && strength >= 0.62));
+      ? (cat >= 2 || (cat === 1 && strength >= 0.80 && !(isDeepSpec && startingSPR >= 10)) || (hasComboDraw && strength >= 0.68))
+      : ((cat >= 2 || (cat === 1 && !(isDeepSpec && diff === 'pro' && startingSPR >= 10))) || (hasStrongDraw && strength >= 0.62));
   const raiseLine = Math.max(
     profile.betLine,
     callThreshold + 0.14,

@@ -111,7 +111,6 @@ export function formatBlindsText(levelObj, tournamentAnteType = 'bba') {
 export default function TournamentClockView({
   directorState,
   isTV = false,
-  isSpectator = false,
 }) {
   const mtt = directorState || {};
   const clock = mtt.clock || {};
@@ -220,7 +219,7 @@ export default function TournamentClockView({
   return (
     <div
       className={`w-full flex flex-col justify-between select-none ${
-        isTV || isSpectator
+        isTV
           ? 'min-h-screen bg-[#0a0d12] text-white p-4 sm:p-8'
           : 'bg-[#10141b] text-white rounded-2xl border border-slate-800/80 p-5 sm:p-7 shadow-2xl'
       }`}
@@ -570,8 +569,8 @@ export default function TournamentClockView({
         </div>
       </div>
 
-      {/* Footer info for TV/Spectator view */}
-      {(isTV || isSpectator) && (
+      {/* Footer info for TV view */}
+      {isTV && (
         <div className="pt-4 border-t border-slate-800/60 mt-6 flex flex-wrap items-center justify-between text-xs text-slate-500">
           <span>Tournament Broadcast Display</span>
           <span>

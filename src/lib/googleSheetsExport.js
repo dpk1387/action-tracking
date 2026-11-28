@@ -7,6 +7,8 @@ import {
   positionForSeat,
   POS,
   shortDeckPositions,
+  normalizeActionsForDisplay,
+  potTotal,
 } from '@/lib/poker';
 import { sortGoHoleCards } from '@/lib/goMode';
 import { computePlayerStats } from '@/lib/botStats';
@@ -91,323 +93,20 @@ export function formatCards(cards) {
 }
 
 export function shouldResolveEffectiveActions(hand, options = {}) {
-  const explicitGameType = options.gameType || hand?.gameType;
-  const isBotsLive = explicitGameType === 'live' || options.live === true || hand?.isLive === true;
-  if (isBotsLive) return false;
   const amountsHidden = options.hideAmounts === true || hand?.hideAmounts === true;
   if (amountsHidden) return false;
   return true;
 }
 
-export function resolveEffectiveOnlineActions(hand, rawHistory, seatedPlayers) {
+export function resolveEffectiveOnlineActions(hand, rawHistory, seatedPlayers, options = {}) {
   if (!Array.isArray(rawHistory) || rawHistory.length === 0) return rawHistory;
-
-  const streetOrder = ['preflop', 'flop', 'turn', 'river', 'ocean'];
-  const blindTypes = new Set(['sb', 'bb', 'bba', '3b', '4b', 'straddle', 'ante', 'btn_ante', 'kill']);
-
-  const playerKey = (act) => {
-    if (act.playerId != null) {
-      const idx = seatedPlayers.findIndex((pl) => pl.id === act.playerId);
-      if (idx >= 0) return idx;
-    }
-    if (act.player) {
-      const idx = seatedPlayers.findIndex((pl) => pl.name === act.player);
-      if (idx >= 0) return idx;
-    }
-    if (act.seat != null) {
-      const idx = seatedPlayers.findIndex((pl) => pl.seat === Number(act.seat));
-      if (idx >= 0) return idx;
-    }
-    return -1;
-  };
-
-  const initLiveStack = {};
-  const actualLiveTotal = {};
-  const anteType = String(hand.effectiveAnteType || hand.anteType || '').toLowerCase();
-  const isBombPot = Boolean(hand.bombPot || hand.variant === 'bomb_pot' || hand.variant === 'double_board_bomb_pot');
-  const anteAmt = isBombPot ? (Number(hand.bombAmount ?? hand.anteAmount) || 0) : (Number(hand.anteAmount) || 0);
-  const bbAmt = Number(hand.bigBlind) || 0;
-  const sbAmt = Number(hand.smallBlind) || 0;
-
-  seatedPlayers.forEach((pl, idx) => {
-    const startSt = pl.initialStack != null ? Number(pl.initialStack) : (pl.stack != null ? Number(pl.stack) : 0);
-    let deadAnte = 0;
-    if (pl.antePaid != null) {
-      deadAnte = Math.min(startSt, Math.max(0, Number(pl.antePaid) || 0));
-    } else if (anteAmt > 0) {
-      if (isBombPot || anteType === 'traditional' || hand.variant === 'short_deck') {
-        deadAnte = Math.min(anteAmt, startSt);
-      } else if ((anteType === 'bba' || anteType === 'sb_half_ante') && hand.bbSeat != null && Number(pl.seat) === Number(hand.bbSeat)) {
-        const bbPost = Math.min(bbAmt, startSt);
-        deadAnte = Math.min(anteAmt, Math.max(0, startSt - bbPost));
-      } else if (anteType === 'btn_ante' && hand.buttonSeat != null && Number(pl.seat) === Number(hand.buttonSeat)) {
-        deadAnte = Math.min(anteAmt, startSt);
-      }
-    }
-    initLiveStack[idx] = Math.max(0, startSt - deadAnte);
-    actualLiveTotal[idx] = pl.totalBet != null ? Math.max(0, Number(pl.totalBet) - deadAnte) : null;
+  const isLive = Boolean(options.live ?? (options.gameType === 'live' || hand?.gameType === 'live' || hand?.isLive === true));
+  const hideAmounts = Boolean(options.hideAmounts ?? hand?.hideAmounts === true);
+  const { actions } = normalizeActionsForDisplay(hand, rawHistory, seatedPlayers, {
+    live: isLive,
+    hideAmounts,
   });
-
-  const byStreet = {};
-  streetOrder.forEach((st) => { byStreet[st] = []; });
-  rawHistory.forEach((act, seqIdx) => {
-    const st = (act.street || 'preflop').toLowerCase();
-    if (!byStreet[st]) byStreet[st] = [];
-    byStreet[st].push({ act, seqIdx });
-  });
-
-  const remLiveStack = { ...initLiveStack };
-  const hasFolded = {};
-  seatedPlayers.forEach((_, idx) => { hasFolded[idx] = false; });
-  const streetInfo = {};
-
-  streetOrder.forEach((st) => {
-    const list = byStreet[st] || [];
-    if (list.length === 0 && st !== 'preflop') return;
-
-    const foldedAtStreetStart = { ...hasFolded };
-    const rawContrib = {};
-    seatedPlayers.forEach((_, idx) => { rawContrib[idx] = 0; });
-
-    if (st === 'preflop' && !isBombPot) {
-      const hasBlindActs = list.some(({ act }) => blindTypes.has(String(act.type || act.action || '').toLowerCase()));
-      if (!hasBlindActs) {
-        if (hand.variant === 'short_deck') {
-          if (hand.buttonSeat != null && anteAmt > 0) {
-            const btnIdx = seatedPlayers.findIndex((pl) => Number(pl.seat) === Number(hand.buttonSeat));
-            if (btnIdx >= 0) {
-              rawContrib[btnIdx] = Math.min(anteAmt, remLiveStack[btnIdx]);
-            }
-          }
-        } else {
-          if (hand.sbSeat != null) {
-            const sbIdx = seatedPlayers.findIndex((pl) => Number(pl.seat) === Number(hand.sbSeat));
-            if (sbIdx >= 0) {
-              rawContrib[sbIdx] = Math.min(sbAmt, remLiveStack[sbIdx]);
-            }
-          }
-          if (hand.bbSeat != null) {
-            const bbIdx = seatedPlayers.findIndex((pl) => Number(pl.seat) === Number(hand.bbSeat));
-            if (bbIdx >= 0) {
-              rawContrib[bbIdx] = Math.min(bbAmt, remLiveStack[bbIdx]);
-            }
-          }
-        }
-      }
-    }
-
-    const perActionRaw = [];
-    list.forEach(({ act, seqIdx }) => {
-      const pIdx = playerKey(act);
-      const rawName = String(act.action || act.type || '');
-      const lower = rawName.toLowerCase();
-      if (pIdx < 0) {
-        perActionRaw.push({ act, seqIdx, pIdx, rawBetTo: 0, isBlind: false });
-        return;
-      }
-      if (lower === 'fold') {
-        hasFolded[pIdx] = true;
-        perActionRaw.push({ act, seqIdx, pIdx, rawBetTo: rawContrib[pIdx], isFold: true });
-        return;
-      }
-      if (lower === 'check') {
-        perActionRaw.push({ act, seqIdx, pIdx, rawBetTo: rawContrib[pIdx], isCheck: true });
-        return;
-      }
-      const isBlind = blindTypes.has(lower);
-      let newBetTo = rawContrib[pIdx];
-      if (act.betTo != null) {
-        newBetTo = Number(act.betTo);
-      } else if (lower === 'call') {
-        const pay = Number(act.callAmount != null ? act.callAmount : act.chips) || 0;
-        newBetTo = rawContrib[pIdx] + pay;
-      } else if (/^all[- ]?in$/i.test(rawName)) {
-        newBetTo = remLiveStack[pIdx];
-      } else if (isBlind) {
-        if (['straddle', 'kill', 'sb', 'bb', '3b', '4b', 'btn_ante'].includes(lower)) {
-          newBetTo = Number(act.chips ?? act.amount) || rawContrib[pIdx];
-        }
-      } else {
-        newBetTo = Number(act.chips ?? act.amount) || rawContrib[pIdx];
-      }
-      newBetTo = Math.min(remLiveStack[pIdx], Math.max(rawContrib[pIdx], newBetTo));
-      rawContrib[pIdx] = newBetTo;
-      perActionRaw.push({ act, seqIdx, pIdx, rawBetTo: newBetTo, isBlind });
-    });
-
-    const contendersEnd = seatedPlayers
-      .map((_, idx) => idx)
-      .filter((idx) => !hasFolded[idx] && remLiveStack[idx] > 0);
-
-    streetInfo[st] = {
-      rawContrib,
-      remStart: { ...remLiveStack },
-      foldedAtStreetStart,
-      contendersEnd,
-      perActionRaw,
-    };
-
-    seatedPlayers.forEach((_, idx) => {
-      remLiveStack[idx] = Math.max(0, remLiveStack[idx] - rawContrib[idx]);
-    });
-  });
-
-  const activeStreets = streetOrder.filter((st) => streetInfo[st]);
-  const nonFoldedAtHandEnd = seatedPlayers.filter((_, idx) => !hasFolded[idx]).length;
-
-  if (nonFoldedAtHandEnd >= 2) {
-    const totalRawLive = {};
-    seatedPlayers.forEach((_, idx) => { totalRawLive[idx] = 0; });
-    activeStreets.forEach((st) => {
-      const info = streetInfo[st];
-      seatedPlayers.forEach((_, idx) => {
-        totalRawLive[idx] += info.rawContrib[idx] || 0;
-      });
-    });
-
-    seatedPlayers.forEach((_, idx) => {
-      const actual = actualLiveTotal[idx];
-      const rawTot = totalRawLive[idx];
-      let excessToRemove = actual != null && rawTot > actual ? (rawTot - actual) : 0;
-      if (excessToRemove > 0) {
-        for (let i = activeStreets.length - 1; i >= 0 && excessToRemove > 0; i--) {
-          const info = streetInfo[activeStreets[i]];
-          const c = info.rawContrib[idx] || 0;
-          if (c > 0) {
-            const cut = Math.min(c, excessToRemove);
-            info.rawContrib[idx] = c - cut;
-            excessToRemove -= cut;
-          }
-        }
-      }
-    });
-  }
-
-  activeStreets.forEach((st) => {
-    const info = streetInfo[st];
-    if (info.contendersEnd.length >= 2) {
-      const entries = seatedPlayers
-        .map((_, idx) => ({ idx, val: info.rawContrib[idx] || 0 }))
-        .sort((a, b) => b.val - a.val);
-      if (entries.length >= 2 && entries[0].val > entries[1].val) {
-        info.rawContrib[entries[0].idx] = entries[1].val;
-      }
-    }
-  });
-
-  const rewrittenBySeq = {};
-  activeStreets.forEach((st) => {
-    const info = streetInfo[st];
-    const effFinal = info.rawContrib;
-    const foldedSoFar = { ...info.foldedAtStreetStart };
-    const currBet = {};
-    seatedPlayers.forEach((_, idx) => { currBet[idx] = 0; });
-
-    let effMaxBet = 0;
-    let effRaiseLevel = st === 'preflop' && !isBombPot ? 1 : 0;
-
-    if (st === 'preflop' && !isBombPot) {
-      const hasBlindActs = info.perActionRaw.some((x) => x.isBlind);
-      if (!hasBlindActs) {
-        if (hand.variant === 'short_deck') {
-          if (hand.buttonSeat != null && anteAmt > 0) {
-            const btnIdx = seatedPlayers.findIndex((pl) => Number(pl.seat) === Number(hand.buttonSeat));
-            if (btnIdx >= 0) currBet[btnIdx] = Math.min(anteAmt, effFinal[btnIdx], info.remStart[btnIdx]);
-          }
-          effMaxBet = Math.max(anteAmt, ...Object.values(currBet));
-        } else {
-          if (hand.sbSeat != null) {
-            const sbIdx = seatedPlayers.findIndex((pl) => Number(pl.seat) === Number(hand.sbSeat));
-            if (sbIdx >= 0) currBet[sbIdx] = Math.min(sbAmt, effFinal[sbIdx], info.remStart[sbIdx]);
-          }
-          if (hand.bbSeat != null) {
-            const bbIdx = seatedPlayers.findIndex((pl) => Number(pl.seat) === Number(hand.bbSeat));
-            if (bbIdx >= 0) currBet[bbIdx] = Math.min(bbAmt, effFinal[bbIdx], info.remStart[bbIdx]);
-          }
-          effMaxBet = Math.max(bbAmt, ...Object.values(currBet));
-        }
-      } else {
-        effMaxBet = Math.max(bbAmt, ...Object.values(currBet));
-      }
-    }
-
-    info.perActionRaw.forEach(({ act, seqIdx, pIdx, rawBetTo, isFold, isCheck, isBlind }) => {
-      if (isFold) {
-        if (pIdx >= 0) foldedSoFar[pIdx] = true;
-        rewrittenBySeq[seqIdx] = act;
-        return;
-      }
-      if (pIdx < 0 || isCheck) {
-        rewrittenBySeq[seqIdx] = act;
-        return;
-      }
-      if (isBlind) {
-        currBet[pIdx] = Math.min(rawBetTo, effFinal[pIdx]);
-        effMaxBet = Math.max(effMaxBet, currBet[pIdx]);
-        rewrittenBySeq[seqIdx] = act;
-        return;
-      }
-
-      let maxCap = effFinal[pIdx];
-      if (info.contendersEnd.length <= 1) {
-        const maxOppRem = Math.max(
-          0,
-          ...seatedPlayers.map((_, qIdx) => (qIdx !== pIdx && !foldedSoFar[qIdx] ? info.remStart[qIdx] : 0))
-        );
-        if (maxOppRem > 0) {
-          maxCap = Math.min(maxCap, maxOppRem);
-        }
-      }
-
-      const effBetTo = Math.max(currBet[pIdx], Math.min(rawBetTo, maxCap));
-      const effPay = Math.max(0, effBetTo - currBet[pIdx]);
-      const isEffectiveAllIn = info.remStart[pIdx] > 0 && effBetTo >= info.remStart[pIdx];
-
-      let nextAction = act.action;
-      let nextChips = act.chips;
-      let nextRaiseLevel = act.raiseLevel;
-      let nextAggressive = act.isAggressive;
-
-      if (effMaxBet === 0) {
-        if (effBetTo > 0) {
-          effMaxBet = effBetTo;
-          effRaiseLevel = 1;
-          nextAction = isEffectiveAllIn ? 'All-in' : 'Bet';
-          nextChips = effBetTo;
-          nextRaiseLevel = 1;
-          nextAggressive = true;
-        } else if (isEffectiveAllIn || /^all[- ]?in$/i.test(act.action || '')) {
-          nextAction = 'All-in';
-          nextChips = 0;
-          nextRaiseLevel = 1;
-          nextAggressive = true;
-        }
-      } else if (effBetTo > effMaxBet) {
-        effMaxBet = effBetTo;
-        effRaiseLevel = Math.max(effRaiseLevel + 1, 2);
-        nextAction = effRaiseLevel >= 3 ? `${effRaiseLevel}-bet` : 'Raise';
-        nextChips = effBetTo;
-        nextRaiseLevel = effRaiseLevel;
-        nextAggressive = true;
-      } else {
-        nextAction = 'Call';
-        nextChips = effPay;
-        nextRaiseLevel = effRaiseLevel;
-        nextAggressive = false;
-      }
-
-      currBet[pIdx] = effBetTo;
-      rewrittenBySeq[seqIdx] = {
-        ...act,
-        action: nextAction,
-        chips: nextChips,
-        raiseLevel: nextRaiseLevel,
-        isAggressive: nextAggressive,
-      };
-    });
-  });
-
-  return rawHistory.map((act, idx) => rewrittenBySeq[idx] || act);
+  return actions;
 }
 
 export function buildHandRows(hand, options = {}) {
@@ -438,7 +137,7 @@ export function buildHandRows(hand, options = {}) {
 
   const blindsText = formatBlinds(hand);
   const potVal = (hand.pots || []).reduce((sum, pt) => sum + (pt.amount || 0), 0)
-    || players.reduce((sum, p) => sum + (p.totalBet || 0), 0);
+    || potTotal(hand);
   const potText = isBB ? `Pot ${fmtVal(potVal)}` : `Pot ${money(potVal, cur)}`;
   const headerRow = [`Hand #${hand.handNumber}   ·   ${blindsText}   ·   ${potText}`];
 
@@ -511,7 +210,7 @@ export function buildHandRows(hand, options = {}) {
     : [];
 
   const rawHistory = shouldResolveEffectiveActions(hand, options)
-    ? resolveEffectiveOnlineActions(hand, rawActions, seatedPlayers)
+    ? resolveEffectiveOnlineActions(hand, rawActions, seatedPlayers, options)
     : rawActions;
 
   const streetOrder = ['preflop', 'flop', 'turn', 'river', 'ocean'];

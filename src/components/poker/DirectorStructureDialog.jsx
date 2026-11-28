@@ -205,7 +205,8 @@ export default function DirectorStructureDialog({
   const [colorUpBreaksOnly, setColorUpBreaksOnly] = useState(
     Boolean(initialData.colorUpBreaksOnly ?? initialData.clock?.colorUpBreaksOnly)
   );
-  const [generatorSpeed, setGeneratorSpeed] = useState(initialData.generatorSpeed || 'balanced'); // 'balanced' | 'turbo'
+  const [generatorSpeed, setGeneratorSpeed] = useState(initialData.generatorSpeed || 'balanced'); // 'deep' | 'balanced' | 'turbo'
+  const [defaultStructureType, setDefaultStructureType] = useState(initialData.defaultStructureType || 'balanced'); // 'balanced' | 'turbo' | 'deep'
 
   // Player Names (empty by default, do not preload with fillers)
   const [playerNamesInput, setPlayerNamesInput] = useState(() => {
@@ -281,14 +282,48 @@ export default function DirectorStructureDialog({
     }
   };
 
+  const buildPresetSchedule = (lowest, presetType) => {
+    if (presetType === 'balanced') return defaultScheduleFor(lowest);
+    if (presetType === 'turbo') {
+      return generateBlindSchedule({
+        lowestChip: lowest,
+        startingStack: Number(startingStack) || 10000,
+        levelDurationMinutes: 15,
+        breakDurationMinutes: Number(breakDurationMinutes) || 10,
+        breakEveryLevels: 4,
+        desiredMinutes: 180,
+        chipDenominations: defaultDenomsFor(lowest),
+        speed: 'turbo',
+        anteType,
+      });
+    }
+    return generateBlindSchedule({
+      lowestChip: lowest,
+      startingStack: Number(startingStack) || 10000,
+      levelDurationMinutes: 20,
+      breakDurationMinutes: Number(breakDurationMinutes) || 10,
+      breakEveryLevels: 4,
+      desiredMinutes: 0,
+      chipDenominations: defaultDenomsFor(lowest),
+      speed: 'deep',
+      anteType,
+    });
+  };
+
   // Handle Denominations Change
   const handleDenomsChange = (newDenoms) => {
     setChipDenominations(newDenoms);
     if (newDenoms.length > 0) {
       const lowest = Math.min(...newDenoms);
-      const newSched = defaultScheduleFor(lowest);
+      const newSched = buildPresetSchedule(lowest, defaultStructureType);
       handleScheduleChange(newSched);
     }
+  };
+
+  const handleDefaultStructureChange = (nextType) => {
+    setDefaultStructureType(nextType);
+    const lowest = chipDenominations.length ? Math.min(...chipDenominations) : 25;
+    handleScheduleChange(buildPresetSchedule(lowest, nextType));
   };
 
   const buildStructureData = () => ({
@@ -301,6 +336,7 @@ export default function DirectorStructureDialog({
     desiredDurationMinutes: Number(desiredDurationMinutes) || 0,
     colorUpBreaksOnly: Boolean(colorUpBreaksOnly),
     generatorSpeed,
+    defaultStructureType,
     startingStack: Number(startingStack) || 5000,
     buyIn: Number(buyIn) || 100,
     currency,
@@ -341,6 +377,7 @@ export default function DirectorStructureDialog({
     if (d.desiredDurationMinutes != null) setDesiredDurationMinutes(d.desiredDurationMinutes);
     if (d.colorUpBreaksOnly != null) setColorUpBreaksOnly(Boolean(d.colorUpBreaksOnly));
     if (d.generatorSpeed) setGeneratorSpeed(d.generatorSpeed);
+    if (d.defaultStructureType) setDefaultStructureType(d.defaultStructureType);
     if (d.startingStack != null) setStartingStack(d.startingStack);
     if (d.buyIn != null) setBuyIn(d.buyIn);
     if (d.currency != null) setCurrency(d.currency);
@@ -641,6 +678,12 @@ export default function DirectorStructureDialog({
       },
       anteType,
       chipDenominations,
+      generatorSpeed,
+      defaultStructureType,
+      breakDurationMinutes: Number(breakDurationMinutes) || 10,
+      breakEveryLevels: Number(breakEveryLevels) || 4,
+      desiredDurationMinutes: Number(desiredDurationMinutes) || 0,
+      colorUpBreaksOnly: Boolean(colorUpBreaksOnly),
       blindSchedule: schedule,
       playerNames: nameEntryMode === 'now' && hasTypedNames ? parsedPlayerNames : [],
       splitSimultaneousTies,
@@ -650,7 +693,7 @@ export default function DirectorStructureDialog({
       rankPool: isBounty ? rankBasedPoolAmount : undefined,
       mysteryBountyConfig: isMysteryBounty ? {
         startPhase: mysteryBountyPhase,
-        startLevel: Number(mysteryBountyLevel) || 8,
+        startLevel: 8,
         startFieldSize: Number(mysteryBountyField) || defaultITMPlaces,
         envelopes: mysteryEnvelopes,
       } : undefined,
@@ -1470,29 +1513,25 @@ export default function DirectorStructureDialog({
                     <label className="block text-[11px] font-semibold text-slate-300 uppercase tracking-wider mb-1">
                       Structure Speed
                     </label>
-                    <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#1e2227] p-0.5 border border-[#2a2f37]">
-                      <button
-                        type="button"
-                        onClick={() => setGeneratorSpeed('balanced')}
-                        className={`py-1 text-center rounded text-xs font-medium cursor-pointer transition-colors ${
-                          generatorSpeed === 'balanced'
-                            ? 'bg-[#4a5a4a] text-white'
-                            : 'text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        Balanced
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setGeneratorSpeed('turbo')}
-                        className={`py-1 text-center rounded text-xs font-medium cursor-pointer transition-colors ${
-                          generatorSpeed === 'turbo'
-                            ? 'bg-[#4a5a4a] text-white'
-                            : 'text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        Turbo
-                      </button>
+                    <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#1e2227] p-0.5 border border-[#2a2f37]">
+                      {[
+                        { id: 'deep', label: 'Deep', activeCls: 'bg-blue-600 border-blue-400 text-white shadow-[0_0_10px_rgba(37,99,235,0.35)]' },
+                        { id: 'balanced', label: 'Balanced', activeCls: 'bg-emerald-600 border-emerald-400 text-white shadow-[0_0_10px_rgba(16,185,129,0.3)]' },
+                        { id: 'turbo', label: 'Turbo', activeCls: 'bg-rose-600 border-rose-400 text-white shadow-[0_0_10px_rgba(225,29,72,0.35)]' },
+                      ].map((spd) => (
+                        <button
+                          key={spd.id}
+                          type="button"
+                          onClick={() => setGeneratorSpeed(spd.id)}
+                          className={`py-1 text-center rounded text-xs font-medium cursor-pointer transition-colors border ${
+                            generatorSpeed === spd.id
+                              ? spd.activeCls
+                              : 'border-transparent text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {spd.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 </div>
@@ -1517,12 +1556,10 @@ export default function DirectorStructureDialog({
                 <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
                   Ante Structure
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {[
                     { id: 'bba', label: 'Big Blind Ante (BBA)', desc: 'BB posts ante for the entire table' },
-                    { id: 'traditional', label: 'Traditional Ante', desc: 'Every player posts an individual ante each hand' },
                     { id: 'none', label: 'No Ante', desc: 'Standard blinds only, no ante posted' },
-                    { id: 'sb_half_ante', label: 'Big Blind Half Ante', desc: 'Big blind posts a half-size ante (0.5 BB) for table' },
                     { id: 'btn_ante', label: 'Button Ante', desc: 'Button posts the single ante for table' },
                   ].map((opt) => (
                     <button
@@ -1542,12 +1579,72 @@ export default function DirectorStructureDialog({
                 </div>
               </div>
 
-              {/* Chip Denomination Picker */}
-              <div className="p-4 rounded-xl bg-[#15181d] border border-[#2a2f37]">
+              {/* Chip Denomination Picker & Blind Structure Presets */}
+              <div className="p-4 rounded-xl bg-[#15181d] border border-[#2a2f37] space-y-3">
                 <ChipDenominationPicker
                   selected={chipDenominations}
                   onChange={handleDenomsChange}
                 />
+                <div className="pt-2.5 border-t border-[#2a2f37] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider">
+                      Blind Structure
+                    </label>
+                    <span className="text-[11px] text-slate-400">
+                      {defaultStructureType === 'balanced'
+                        ? '16 levels · Balanced'
+                        : defaultStructureType === 'turbo'
+                        ? '12 levels · Turbo'
+                        : '20 levels · Deep'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      {
+                        id: 'balanced',
+                        label: 'Balanced',
+                        sub: '16 levels',
+                        active: 'bg-emerald-600 border-emerald-400 text-white shadow-[0_0_10px_rgba(16,185,129,0.3)]',
+                        inactive: 'bg-[#15201c] border-emerald-500/40 text-emerald-200 hover:bg-emerald-950/60 hover:border-emerald-400/70',
+                        subActive: 'text-emerald-100',
+                        subInactive: 'text-emerald-300/70',
+                      },
+                      {
+                        id: 'turbo',
+                        label: 'Turbo',
+                        sub: '12 levels',
+                        active: 'bg-rose-600 border-rose-400 text-white shadow-[0_0_10px_rgba(225,29,72,0.35)]',
+                        inactive: 'bg-[#23151a] border-rose-500/40 text-rose-200 hover:bg-rose-950/60 hover:border-rose-400/70',
+                        subActive: 'text-rose-100',
+                        subInactive: 'text-rose-300/70',
+                      },
+                      {
+                        id: 'deep',
+                        label: 'Deep',
+                        sub: '20 levels',
+                        active: 'bg-blue-600 border-blue-400 text-white shadow-[0_0_10px_rgba(37,99,235,0.35)]',
+                        inactive: 'bg-[#151c27] border-blue-500/40 text-blue-200 hover:bg-blue-950/60 hover:border-blue-400/70',
+                        subActive: 'text-blue-100',
+                        subInactive: 'text-blue-300/70',
+                      },
+                    ].map((opt) => {
+                      const active = defaultStructureType === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleDefaultStructureChange(opt.id)}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border flex flex-col items-center justify-center cursor-pointer ${
+                            active ? opt.active : opt.inactive
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          <span className={`text-[10px] font-normal ${active ? opt.subActive : opt.subInactive}`}>{opt.sub}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               {/* Blind Schedule Editor */}
@@ -1949,7 +2046,9 @@ export default function DirectorStructureDialog({
                     const pctVal = p.isBracket ? p.perPlayerPercent : p.percent;
                     const pctStr = pctVal % 1 === 0 ? pctVal.toFixed(0) : pctVal.toFixed(2).replace(/\.?0+$/, '');
                     const amtVal = p.isBracket ? p.perPlayerAmount : p.totalAmount;
-                    const labelStr = p.isBracket ? `${p.bracketStart}-${p.bracketEnd}` : (p.label || `${p.place}`);
+                    const labelStr = p.isBracket
+                      ? (p.shortLabel || `${p.startPlace}-${p.endPlace}`)
+                      : (p.label || `${p.startPlace}`);
                     return (
                       <div
                         key={i}

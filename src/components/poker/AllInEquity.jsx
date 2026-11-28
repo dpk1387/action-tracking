@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { Grid3x3 } from 'lucide-react';
 import { parseCards, variantRanks, effectiveHoleSize, SUIT_SYMBOL, rankDisplay } from '@/lib/poker';
+import StartingGridModal from './StartingGridModal';
 
 const SUIT_INFO = {
   s: { symbol: '♠', color: 'text-slate-200', bg: 'bg-slate-800 border-slate-600', name: 'Spades' },
@@ -19,6 +21,7 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
   const [error, setError] = useState('');
   const isShowtime = hand?.variant === 'showtime';
   const [showFolded, setShowFolded] = useState(() => isShowtime);
+  const [gridOpen, setGridOpen] = useState(false);
 
   useEffect(() => {
     if (isShowtime) setShowFolded(true);
@@ -132,6 +135,18 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
     setActiveSlot({ pid, idx: Math.min(idx, validCards.length) });
   };
 
+  const handleAssignFromGrid = (pid, cardsOrNull) => {
+    const valid = Array.isArray(cardsOrNull) ? cardsOrNull.filter(Boolean) : [];
+    const textStr = valid.map((c) => c.rank + c.suit).join(' ');
+    setText((prev) => ({ ...prev, [pid]: textStr }));
+    setError('');
+    const targetPlayer = allPlayers.find((p) => p.id === pid);
+    if (targetPlayer?.status === 'folded' && valid.length > 0 && !showFolded) {
+      setShowFolded(true);
+    }
+    onHoleChange(pid, valid.length > 0 ? valid : null);
+  };
+
   const activePlayer = displayPlayers.find((p) => p.id === activeSlot?.pid);
   const placeholder = 'e.g. ' + ['As', 'Kd', 'Qh', '2c', '3s', '4d'].slice(0, Math.max(2, holeSize)).join(' ');
 
@@ -146,11 +161,19 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
           <div className="text-[11px] text-slate-400">Click slots or type text cards (e.g. {placeholder})</div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setGridOpen(true)}
+            className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer border bg-[#151921] hover:bg-[#1f2633] text-amber-300 border-amber-500/40 whitespace-nowrap"
+          >
+            <Grid3x3 size={13} />
+            Starting Grid
+          </button>
           {foldedPlayersCount > 0 && (
             <button
               type="button"
               onClick={() => setShowFolded(!showFolded)}
-              className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer border ${
+              className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer border whitespace-nowrap ${
                 showFolded
                   ? 'bg-purple-950 text-purple-300 border-purple-500/70 shadow'
                   : 'bg-[#151921] hover:bg-[#1f2633] text-slate-400 border-slate-700'
@@ -335,6 +358,15 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
         </div>
 
         {error && <div className="text-sm text-rose-400 mt-1 font-semibold">{error}</div>}
+        <StartingGridModal
+          open={gridOpen}
+          onClose={() => setGridOpen(false)}
+          hand={hand}
+          holeCards={holeCards}
+          holeSize={holeSize}
+          initialPlayerId={activeSlot?.pid ?? displayPlayers[0]?.id ?? null}
+          onAssignCards={handleAssignFromGrid}
+        />
       </div>
   );
 }

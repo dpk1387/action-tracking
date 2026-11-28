@@ -1,12 +1,12 @@
 // Long-lived per-bot stats. Each seated bot is one named profile; its first
-// 300 hands are simulated once as a baseline, then real hands you play with it
-// are appended. Stats always use at most the last 900 hands.
+// 250 hands are simulated once as a baseline, then real hands you play with it
+// are appended and push out the baseline after 600 played hands (850 window).
 import { handTally, countsToRow, sumRows, summarizeStats, simulateStyleStats } from '@/lib/botStats';
 
-const STORAGE_KEY = 'poker_bot_profiles_v4';
-const MAX_WINDOW = 900;
-const BASELINE_HANDS = 300;
-const MAX_PROFILES = 40;
+const STORAGE_KEY = 'poker_bot_profiles_v5';
+const MAX_WINDOW = 850;
+const BASELINE_HANDS = 250;
+const MAX_PROFILES = 200;
 const WRITE_DELAY_MS = 500;
 
 let cache = null;
@@ -62,7 +62,7 @@ export function getProfileRecord(profileId) {
   return readAll().profiles[profileId] || null;
 }
 
-/** Simulate the 300-hand baseline once for a profile, and return its record. */
+/** Simulate the 250-hand baseline once for a profile, and return its record. */
 export function ensureProfileBaseline(profile, { seats = 6, difficulty = 'medium', live = false } = {}) {
   const store = readAll();
   const existing = store.profiles[profile.id];

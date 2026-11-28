@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import AnimatedAmount from '@/components/poker/AnimatedAmount';
-import { money } from '@/lib/poker';
+import { money, formatPlayerTagAmount } from '@/lib/poker';
 
 function getOrdinal(n) {
   const num = Math.round(Number(n) || 0);
@@ -156,27 +156,7 @@ export default function StacksBar({
   const activeUnit = displayUnit || hand?.displayUnit || 'chips';
 
   const formatStackAmount = (val, cur) => {
-    const n = Number(val || 0);
-    const absN = Math.abs(n);
-    const sign = n < 0 ? '-' : '';
-    if (activeUnit === 'bb') {
-      const bbVal = Number(hand?.bigBlind) || 0;
-      if (bbVal > 0) {
-        const bbs = absN / bbVal;
-        if (absN > 0 && bbs < 1) {
-          return `${sign}<1 BB`;
-        }
-        const rounded = Math.round(bbs);
-        return `${sign}${rounded} BB`;
-      }
-    }
-    const hasDec = !Number.isInteger(n);
-    const formatted = absN.toLocaleString('en-US', {
-      minimumFractionDigits: hasDec ? 2 : 0,
-      maximumFractionDigits: 2,
-    });
-    const sym = isTourney ? '' : (cur || effectiveCurrency || '');
-    return `${sign}${sym}${formatted}`;
+    return formatPlayerTagAmount(val, cur || effectiveCurrency, hand, false, activeUnit);
   };
 
   const renderItem = (item) => {
@@ -225,11 +205,13 @@ export default function StacksBar({
       );
     }
 
+    const isCapped = p._wasCapped || p._allInCapped;
     const isZero = p.stack <= 0;
     const isBustedAwarded = isZero && hand?.phase === 'awarded';
     const liveCount = (players || []).filter((pl) => pl && pl.stack > 0).length;
     const bustedRankLabel = getOrdinal(liveCount + 1);
     const frozen = freezeStacks && frozenStacks && frozenStacks[p.seat] != null;
+    const isRedAllIn = (p.status === 'allin' || isZero) && !isCapped;
 
     return (
       <motion.div
@@ -260,7 +242,7 @@ export default function StacksBar({
         className={`flex-1 min-w-0 rounded-lg border px-2 py-2 shrink-0 overflow-hidden ${
           isBustedAwarded
             ? 'bg-[#3a1f1f] border-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.3)]'
-            : p.status === 'allin'
+            : isRedAllIn
             ? 'bg-[#3a1f1f] border-[#c94c4c]'
             : p.status === 'folded'
             ? 'bg-[#1a1d22] border-[#2a2f37] opacity-50'
@@ -278,7 +260,7 @@ export default function StacksBar({
         {(stackVisibleIds ? stackVisibleIds.has(p.id) : !hideAmounts) && (
           <div
             className={`text-lg font-bold tabular-nums ${
-              isBustedAwarded || p.status === 'allin'
+              isBustedAwarded || isRedAllIn
                 ? 'text-rose-300'
                 : frozen
                 ? 'text-sky-300'

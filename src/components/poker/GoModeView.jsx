@@ -16,11 +16,10 @@ import {
   Play,
   Rewind,
   FastForward,
-  KeyRound,
   RotateCcw,
   UserPlus,
 } from 'lucide-react';
-import { bettingFrozen, calcEquity, effectiveHoleSize, formatBlinds, formatPlayerTagAmount, formatPotAmount, isPotLimitVariant, mandatoryCallBlocker, money, positionForSeat, rankDisplay, SUIT_SYMBOL, suitColorClass, winningHandCards } from '@/lib/poker';
+import { bettingFrozen, calcEquity, effectiveHoleSize, formatBlinds, formatPlayerTagAmount, formatPotAmount, getDisplayStreetBet, isPotLimitVariant, mandatoryCallBlocker, money, positionForSeat, potTotal as getContestedPotTotal, rankDisplay, SUIT_SYMBOL, suitColorClass, winningHandCards } from '@/lib/poker';
 import { minChipForBlinds, roundToNearest } from '@/lib/tableRules';
 import {
   roundStack,
@@ -127,16 +126,10 @@ export default function GoModeView({
   const [showHandHistoryModal, setShowHandHistoryModal] = useState(false);
   const [raiseInput, setRaiseInput] = useState('');
   const [turnVerified, setTurnVerified] = useState(false);
-  const [pinPromptOpen, setPinPromptOpen] = useState(false);
-  const [pinEntry, setPinEntry] = useState('');
-  const [pinError, setPinError] = useState('');
-  const [pinFails, setPinFails] = useState(0);
-  const [pinLockedUntil, setPinLockedUntil] = useState(0);
-  const [pinUnlocked, setPinUnlocked] = useState(false);
-  const [digitOrder, setDigitOrder] = useState(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
   const [holdProgress, setHoldProgress] = useState(0);
   const [showConfirmMuckModal, setShowConfirmMuckModal] = useState(false);
   const [showOpponentStacksModal, setShowOpponentStacksModal] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [wasAllInHand, setWasAllInHand] = useState(false);
 
@@ -153,7 +146,6 @@ export default function GoModeView({
   const cpIndex = hand?.currentPlayer >= 0 ? hand.currentPlayer : -1;
   const cp = cpIndex >= 0 ? players[cpIndex] : null;
   const cpPrefs = cp ? (goPlayerPrefs[cp.id] || {}) : {};
-  const cpPin = String(cpPrefs.pin || '');
 
   // Every player carries their own display prefs; anything unset falls back to the session defaults.
   const prefFor = (p) => (p ? (goPlayerPrefs[p.id] || {}) : {});
@@ -163,11 +155,6 @@ export default function GoModeView({
     setPeekCards(false);
     setRaiseInput('');
     setTurnVerified(false);
-    setPinPromptOpen(false);
-    setPinEntry('');
-    setPinError('');
-    setPinUnlocked(false);
-    setPinFails(0);
     setHoldProgress(0);
   }, [hand?.handNumber, hand?.street, hand?.currentPlayer, hand?.actionHistory?.length]);
 
@@ -199,8 +186,8 @@ export default function GoModeView({
   const maxRaise = cp ? cp.stack + cp.currentBet : 0;
   const breakItem = hand?.inBreak ? ((hand.blindSchedule || [])[hand.tLevel] || null) : null;
   const hasBreakRace = !!(breakItem && ((breakItem.type === 'color_up') || (breakItem.race && Number(breakItem.race.retired) > 0 && Number(breakItem.race.replacement) > 0)));
-  // Accurate pot size
-  const potTotal = players.reduce((s, p) => s + (p.totalBet || 0), 0);
+  // Accurate contested pot size (excludes uncalled excess)
+  const potTotal = hand ? getContestedPotTotal(hand) : 0;
 
   // Pot Limit enforcement for PLO
   const isPL = hand?.gameType === 'pl' || hand?.gameType === 'pot_limit' || isPotLimitVariant(hand?.variant);
@@ -365,10 +352,6 @@ export default function GoModeView({
   const submitGoAction = (type, amount) => {
     setPeekCards(false);
     setTurnVerified(false);
-    setPinPromptOpen(false);
-    setPinEntry('');
-    setPinError('');
-    setPinUnlocked(false);
     onAction(type, amount);
   };
 
@@ -434,79 +417,22 @@ export default function GoModeView({
 
   const needsTurnAck = Boolean(cp && !turnVerified && !isAllInSituation);
 
-  // Three wrong PINs in a row lock the keypad for 30s, so a neighbour cannot brute-force 3 digits.
-  const pinLockRemaining = Math.max(0, Math.ceil((pinLockedUntil - now) / 1000));
-  const pinLocked = pinLockRemaining > 0;
-
-  // 3-digit card PIN: only the hole cards are locked, stacks and bets stay readable.
-  const handlePinDigit = (digit) => {
-    if (!cpPin || pinEntry.length >= 3 || pinLocked) return;
-    const next = pinEntry + digit;
-    setPinEntry(next);
-    setPinError('');
-    if (next.length === 3) {
-      if (next === cpPin) {
-        setPinUnlocked(true);
-        setPinPromptOpen(false);
-        setPinEntry('');
-        setPeekCards(true);
-        setPinFails(0);
-      } else {
-        const fails = pinFails + 1;
-        setPinFails(fails);
-        if (fails >= 3) {
-          setPinLockedUntil(Date.now() + 30000);
-          setPinError('3 wrong PINs — locked for 30s');
-        } else {
-          setPinError(`Wrong PIN (${3 - fails} left)`);
-        }
-        setTimeout(() => setPinEntry(''), 350);
-        shuffleKeypad();
-      }
-    }
-  };
-
-  // Cards stay hidden until the acting player unlocks them with their PIN (if they set one).
-  // Cards re-hide on their own after the player's chosen peek window (Settings → Hide Cards After).
-  const cardTimeout = Number(cpPrefs.cardTimeout ?? 10);
-  useEffect(() => {
-    if (!peekCards || !cardTimeout) return;
-    const t = setTimeout(() => setPeekCards(false), cardTimeout * 1000);
-    return () => clearTimeout(t);
-  }, [peekCards, cardTimeout, hand?.currentPlayer, hand?.street]);
-
-  // Peek mode: 'tap' keeps cards up until hidden again; 'hold' shows them only while pressed.
-  const peekIsHold = cpPrefs.peekMode === 'hold';
-  const canPeek = () => {
-    if (cpPin && !pinUnlocked) {
-      setPinPromptOpen(true);
-      setPinEntry('');
-      setPinError('');
-      return false;
-    }
-    return true;
-  };
-  const togglePeekCards = () => {
-    if (!peekCards && !canPeek()) return;
-    setPeekCards((v) => !v);
-  };
+  // Hole cards are always hold-to-show: visible only while pressed or while 'S' is held.
   const startHoldPeek = (e) => {
     e.preventDefault();
-    if (!canPeek()) return;
     setPeekCards(true);
   };
   const endHoldPeek = () => {
-    if (peekIsHold) setPeekCards(false);
+    setPeekCards(false);
   };
 
   // Leaving the app (tab switch, phone locked, window blur) hides cards right away so the
-  // table is never left face up, and drops the PIN unlock and hold confirmation.
+  // table is never left face up, and drops the hold confirmation.
   useEffect(() => {
     const hide = () => {
       setPeekCards(false);
       setHoldProgress(0);
       setTurnVerified(false);
-      setPinUnlocked(false);
     };
     document.addEventListener('visibilitychange', hide);
     window.addEventListener('blur', hide);
@@ -515,45 +441,6 @@ export default function GoModeView({
       window.removeEventListener('blur', hide);
     };
   }, []);
-
-  // Auto-lock: an open turn re-locks behind the handoff screen after a stretch with no taps.
-  const idleLockSec = Number(cpPrefs.idleLockSec ?? 60);
-  const [idleNotice, setIdleNotice] = useState(false);
-  useEffect(() => {
-    setIdleNotice(false);
-  }, [hand?.currentPlayer, hand?.handNumber]);
-  useEffect(() => {
-    if (!turnVerified || !idleLockSec || isAllInSituation) return undefined;
-    let t = null;
-    const arm = () => {
-      if (t) clearTimeout(t);
-      t = setTimeout(() => {
-        setTurnVerified(false);
-        setPeekCards(false);
-        setPinUnlocked(false);
-        setIdleNotice(true);
-      }, idleLockSec * 1000);
-    };
-    arm();
-    window.addEventListener('pointerdown', arm, true);
-    window.addEventListener('keydown', arm, true);
-    return () => {
-      if (t) clearTimeout(t);
-      window.removeEventListener('pointerdown', arm, true);
-      window.removeEventListener('keydown', arm, true);
-    };
-  }, [turnVerified, idleLockSec, isAllInSituation]);
-
-  const shuffleKeypad = () => {
-    setDigitOrder((prev) => {
-      const arr = [...prev];
-      for (let i = arr.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [arr[i], arr[j]] = [arr[j], arr[i]];
-      }
-      return arr;
-    });
-  };
 
   const completeTurnAck = () => {
     setTurnVerified(true);
@@ -586,27 +473,10 @@ export default function GoModeView({
   };
 
   // Keyboard shortcuts listener:
-  // s = show/hide cards, f = fold, x/c = check, c = call, r = bet/raise, m = min, shift+a = all in / pot
+  // s (hold) = show cards, f = fold, x/c = check, c = call, r = bet/raise, m = min, shift+a = all in / pot
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (needsTurnAck) return;
-
-      if (pinPromptOpen) {
-        if (/^[0-9]$/.test(e.key)) {
-          e.preventDefault();
-          handlePinDigit(e.key);
-        } else if (e.key === 'Backspace') {
-          e.preventDefault();
-          setPinEntry((prev) => prev.slice(0, -1));
-          setPinError('');
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          setPinPromptOpen(false);
-          setPinEntry('');
-          setPinError('');
-        }
-        return;
-      }
 
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') {
@@ -637,9 +507,9 @@ export default function GoModeView({
       const key = e.key.toLowerCase();
 
       if (key === 's') {
-        if (cp && !isAllInSituation) {
+        if (!e.repeat && cp && !isAllInSituation) {
           e.preventDefault();
-          togglePeekCards();
+          setPeekCards(true);
         }
       } else if (key === 'f') {
         if (!canCheck) {
@@ -681,9 +551,19 @@ export default function GoModeView({
       }
     };
 
+    const handleKeyUp = (e) => {
+      if (e.key?.toLowerCase() === 's') {
+        setPeekCards(false);
+      }
+    };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [cp, canCheck, disableCall, toCall, minRaise, effectiveMaxRaise, canMinRaise, isPL, raiseInput, needsTurnAck, cpPin, pinUnlocked, pinPromptOpen, pinEntry, isAllInSituation, stepSize, minChip]);
+    window.addEventListener('keyup', handleKeyUp);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
+  }, [cp, canCheck, disableCall, toCall, minRaise, effectiveMaxRaise, canMinRaise, isPL, raiseInput, needsTurnAck, isAllInSituation, stepSize, minChip]);
 
   const isShowdownComplete = Boolean(
     isAllInSituation && (commCards.length >= targetBoardLen || hand?.phase === 'awarded' || hand?.phase === 'ended')
@@ -698,7 +578,7 @@ export default function GoModeView({
 
   return (
     <div className="min-h-screen bg-[#121417] text-white flex flex-col justify-between p-2 sm:p-4 select-none max-w-2xl mx-auto border-x border-slate-800/80 shadow-2xl relative">
-      {/* TOP HEADER: Row 1 (Explicit GO Mode Badge, Level #, Blinds, Clock + Controls, History, Switch Mode, End Session, Structure & Settings), Row 2 (Show Cards) */}
+      {/* TOP HEADER: Row 1 (GO Mode Badge, Blinds, Clock, History, End, Rebuy/Re-entry, Settings, Advanced), Row 2 (Show Stacks, Hold to Show) */}
       <div className="space-y-2">
         {/* Row 1: Top Control Bar */}
         <div className="flex items-center justify-between px-3.5 py-2 bg-[#151921] rounded-xl border border-slate-800 text-xs shadow-sm flex-wrap gap-2">
@@ -727,61 +607,25 @@ export default function GoModeView({
                   );
                 })()}
                 {hand?.mode === 'tournament' && (() => {
-                  const tst = levelTimerState(hand, now);
-                  const isHandNudge = tst.active && tst.phase === 'level' && tst.method !== 'minutes';
                   const isMinutesMethod = (hand?.levelConfig?.method || 'minutes') === 'minutes';
                   return (
-                    <div className="flex items-center gap-0.5 ml-1 pl-1 border-l border-slate-700">
-                      <button
-                        type="button"
-                        onClick={() => onNudgeTimer?.(60000)}
-                        disabled={!timerCanNudge}
-                        title={isHandNudge ? 'Rewind 1 hand' : 'Rewind 1 minute'}
-                        className="px-1 py-0.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-[10px] text-slate-200 font-sans font-bold flex items-center gap-0.5 cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        <Rewind size={10} />
-                        <span>{isHandNudge ? '1 hand' : '1m'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => (timerPaused ? onResumeTimer?.() : onPauseTimer?.())}
-                        disabled={!isMinutesMethod && !timerPaused}
-                        title={timerPaused ? 'Resume timer' : 'Pause timer'}
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-bold flex items-center gap-0.5 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
-                          timerPaused
-                            ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
-                            : 'bg-slate-800 hover:bg-slate-700 text-amber-300'
-                        }`}
-                      >
-                        {timerPaused ? <Play size={10} /> : <Pause size={10} />}
-                        <span className="hidden sm:inline">{timerPaused ? 'Resume' : 'Pause'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onNudgeTimer?.(-60000)}
-                        disabled={!timerCanNudge}
-                        title={isHandNudge ? 'Forward 1 hand' : 'Forward 1 minute'}
-                        className="px-1 py-0.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-[10px] text-slate-200 font-sans font-bold flex items-center gap-0.5 cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        <span>{isHandNudge ? '1 hand' : '1m'}</span>
-                        <FastForward size={10} />
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => (timerPaused ? onResumeTimer?.() : onPauseTimer?.())}
+                      disabled={!isMinutesMethod && !timerPaused}
+                      title={timerPaused ? 'Resume timer' : 'Pause timer'}
+                      className={`ml-1 px-1.5 py-0.5 rounded text-[10px] font-sans font-bold flex items-center gap-0.5 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
+                        timerPaused
+                          ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
+                          : 'bg-slate-800 hover:bg-slate-700 text-amber-300'
+                      }`}
+                    >
+                      {timerPaused ? <Play size={10} /> : <Pause size={10} />}
+                      <span className="hidden sm:inline">{timerPaused ? 'Resume' : 'Pause'}</span>
+                    </button>
                   );
                 })()}
               </div>
-            )}
-            {/* Mode Switch Button */}
-            {onToggleGoMode && (
-              <button
-                type="button"
-                onClick={onToggleGoMode}
-                className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 transition-colors cursor-pointer shadow"
-                title="Switch between GO Mode and Action Tracking Mode"
-              >
-                <RefreshCw size={12} />
-                <span>Switch Mode</span>
-              </button>
             )}
 
             {/* Hand History Button */}
@@ -837,19 +681,6 @@ export default function GoModeView({
               </button>
             )}
 
-            {/* Structure Setup Button (next to Settings) */}
-            {onOpenStructureSetup && (
-              <button
-                type="button"
-                onClick={onOpenStructureSetup}
-                className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors cursor-pointer font-bold text-xs"
-                title="Structure Setup"
-              >
-                <SlidersHorizontal size={13} />
-                <span className="hidden sm:inline">Structure</span>
-              </button>
-            )}
-
             {onOpenSettings && (
               <button
                 type="button"
@@ -860,10 +691,82 @@ export default function GoModeView({
                 <Settings size={14} />
               </button>
             )}
+
+            {(hand?.mode === 'tournament' || onToggleGoMode || onOpenStructureSetup) && (
+              <button
+                type="button"
+                onClick={() => setShowAdvanced((v) => !v)}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                  showAdvanced
+                    ? 'bg-[#2a313d] border-slate-500 text-white'
+                    : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+                }`}
+              >
+                <span>Advanced</span>
+                {showAdvanced ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Row 2: Show Stacks (Left) and Show Cards (Right) */}
+        {showAdvanced && (
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-[#151921] rounded-xl border border-slate-800 text-xs shadow-sm">
+            {hand?.mode === 'tournament' && hand?.blindSchedule?.length > 0 && (() => {
+              const tst = levelTimerState(hand, now);
+              const isHandNudge = tst.active && tst.phase === 'level' && tst.method !== 'minutes';
+              return (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onNudgeTimer?.(60000)}
+                    disabled={!timerCanNudge}
+                    title={isHandNudge ? 'Rewind 1 hand' : 'Rewind 1 minute'}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 border border-slate-700 font-bold text-xs cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <Rewind size={12} />
+                    <span>{isHandNudge ? '1 hand' : '1m'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNudgeTimer?.(-60000)}
+                    disabled={!timerCanNudge}
+                    title={isHandNudge ? 'Forward 1 hand' : 'Forward 1 minute'}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 border border-slate-700 font-bold text-xs cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <span>{isHandNudge ? '1 hand' : '1m'}</span>
+                    <FastForward size={12} />
+                  </button>
+                </>
+              );
+            })()}
+
+            {onToggleGoMode && (
+              <button
+                type="button"
+                onClick={onToggleGoMode}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 transition-colors cursor-pointer shadow"
+                title="Switch between GO Mode and Action Tracking Mode"
+              >
+                <RefreshCw size={12} />
+                <span>Switch Mode</span>
+              </button>
+            )}
+
+            {onOpenStructureSetup && (
+              <button
+                type="button"
+                onClick={onOpenStructureSetup}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors cursor-pointer font-bold text-xs"
+                title="Structure Setup"
+              >
+                <SlidersHorizontal size={13} />
+                <span>Structure</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Row 2: Show Stacks (Left) and Hold to Show (Right) */}
         <div className="flex items-center justify-between bg-[#151921] px-3 py-1.5 rounded-xl border border-slate-700/80 shadow">
           <button
             type="button"
@@ -879,21 +782,20 @@ export default function GoModeView({
 
           <button
             type="button"
-            onClick={peekIsHold ? undefined : togglePeekCards}
-            onPointerDown={peekIsHold ? startHoldPeek : undefined}
-            onPointerUp={peekIsHold ? endHoldPeek : undefined}
-            onPointerLeave={peekIsHold ? endHoldPeek : undefined}
-            onPointerCancel={peekIsHold ? endHoldPeek : undefined}
+            onPointerDown={startHoldPeek}
+            onPointerUp={endHoldPeek}
+            onPointerLeave={endHoldPeek}
+            onPointerCancel={endHoldPeek}
             onContextMenu={(e) => e.preventDefault()}
-            title={peekIsHold ? 'Hold to peek at your cards' : 'Tap to show your cards'}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-extrabold text-xs transition-all cursor-pointer border ${
+            title="Hold to show your cards"
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-extrabold text-xs transition-all cursor-pointer select-none touch-none border ${
               peekCards
                 ? 'bg-amber-400 text-black border-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.5)] scale-105'
                 : 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-amber-500/30'
             }`}
           >
             {peekCards ? <EyeOff size={15} /> : <Eye size={15} />}
-            <span>{peekIsHold ? 'Hold to Peek' : (peekCards ? 'Hide Cards' : 'Show Cards')}</span>
+            <span>Hold to Show</span>
             <span className={`kbd-shortcut-hint hidden md:inline text-[10px] font-mono font-normal ${peekCards ? 'text-black/70' : 'text-amber-200/70'}`}>(S)</span>
           </button>
         </div>
@@ -1102,29 +1004,28 @@ export default function GoModeView({
               <div className="flex items-center justify-center gap-2 flex-wrap">
                 {Array.from({ length: targetBoardLen }, (_, idx) => {
                   const c = commCards[idx];
-                  if (!c) {
-                    return (
-                      <div
-                        key={idx}
-                        className="w-10 h-14 rounded-lg border-2 border-dashed border-slate-700 bg-[#19202b] flex items-center justify-center text-slate-600 font-bold text-sm"
-                      >
-                        ?
-                      </div>
-                    );
-                  }
-                  const suitColor = suitColorClass(c.suit, displaySuitColors);
-                  const isWinCard = isWinningCard(c);
+                  const suitColor = c ? suitColorClass(c.suit, displaySuitColors) : '';
+                  const isWinCard = c ? isWinningCard(c) : false;
                   return (
-                    <div
-                      key={idx}
-                      className={`w-10 h-14 rounded-lg border flex flex-col items-center justify-center shadow-lg transition-all ${suitColor} ${
-                        isWinCard
-                          ? 'bg-amber-100 border-amber-400 ring-2 ring-amber-400 scale-105 shadow-[0_0_14px_rgba(245,158,11,0.7)]'
-                          : 'bg-white border-slate-300'
-                      }`}
-                    >
-                      <strong className="font-bold text-sm leading-none">{rankDisplay(c.rank)}</strong>
-                      <span className="text-xs font-bold leading-none">{SUIT_SYMBOL[c.suit] || c.suit}</span>
+                    <div key={idx} className="w-10 h-14 flex items-center justify-center">
+                      {!c ? (
+                        <div className="w-10 h-14 rounded-lg border-2 border-dashed border-slate-700 bg-[#19202b] flex items-center justify-center text-slate-600 font-bold text-sm">
+                          ?
+                        </div>
+                      ) : (
+                        <div
+                          key={`card-${idx}-${c.rank}${c.suit}`}
+                          style={{ animation: 'lcDealIn 200ms ease-out both', animationDelay: `${Math.min(idx, 4) * 55}ms` }}
+                          className={`w-10 h-14 rounded-lg border flex flex-col items-center justify-center shadow-lg transition-transform ${suitColor} ${
+                            isWinCard
+                              ? 'bg-amber-100 border-amber-400 ring-2 ring-amber-400 scale-105 shadow-[0_0_14px_rgba(245,158,11,0.7)]'
+                              : 'bg-white border-slate-300'
+                          }`}
+                        >
+                          <strong className="font-bold text-sm leading-none">{rankDisplay(c.rank)}</strong>
+                          <span className="text-xs font-bold leading-none">{SUIT_SYMBOL[c.suit] || c.suit}</span>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1230,7 +1131,7 @@ export default function GoModeView({
                       if (!c || c.hidden) {
                         return (
                           <div
-                            key={idx}
+                            key={`hidden-${idx}`}
                             className="w-9 h-12 rounded-lg border-2 border-dashed border-slate-700 bg-[#19202b] flex items-center justify-center text-slate-600 font-bold text-xs"
                           >
                             ?
@@ -1240,7 +1141,8 @@ export default function GoModeView({
                       const suitColor = suitColorClass(c.suit, displaySuitColors);
                       return (
                         <div
-                          key={idx}
+                          key={`card-${idx}-${c.rank}${c.suit}`}
+                          style={{ animation: 'lcDealIn 200ms ease-out both', animationDelay: `${Math.min(idx, 4) * 55}ms` }}
                           className={`w-9 h-12 rounded-lg bg-white border border-slate-300 flex flex-col items-center justify-center shadow-md ${suitColor}`}
                         >
                           <strong className="font-bold text-xs leading-none">{rankDisplay(c.rank)}</strong>
@@ -1429,7 +1331,7 @@ export default function GoModeView({
               <button
                 type="button"
                 onClick={handleFoldClick}
-                className="py-3 rounded-xl bg-slate-900 hover:bg-rose-950 border border-slate-700 hover:border-rose-600 text-slate-300 hover:text-rose-300 font-extrabold text-sm cursor-pointer transition-colors shadow"
+                className="py-3 rounded-xl bg-slate-900 hover:bg-rose-950 border border-slate-700 hover:border-rose-600 text-slate-300 hover:text-rose-300 font-normal text-sm cursor-pointer transition-colors shadow"
                 title="Shortcut: F"
               >
                 Fold <span className="kbd-shortcut-hint hidden md:inline text-[10px] text-slate-500 font-mono font-normal">(F)</span>
@@ -1463,12 +1365,12 @@ export default function GoModeView({
             <button
               type="button"
               onClick={() => submitGoAction('raise', effectiveMaxRaise)}
-              className="py-3 rounded-xl bg-gradient-to-r from-rose-600 to-red-700 hover:from-rose-500 hover:to-red-600 text-white font-black text-sm cursor-pointer transition-all shadow-lg shadow-rose-950/50 border border-rose-500/50"
+              className="py-3 rounded-xl bg-gradient-to-r from-rose-600 to-red-700 hover:from-rose-500 hover:to-red-600 text-white font-normal text-sm cursor-pointer transition-all shadow-lg shadow-rose-950/50 border border-rose-500/50"
               title="Shortcut: Shift + A"
             >
               {isPotCapped
-                ? `Pot (${formatFullBetAmount(effectiveMaxRaise, cur, hand, activeUnit)})`
-                : `All In (${formatFullBetAmount(maxRaise, cur, hand, activeUnit)})`}
+                ? `Pot ${formatFullBetAmount(effectiveMaxRaise, cur, hand, activeUnit)}`
+                : `All In ${formatFullBetAmount(maxRaise, cur, hand, activeUnit)}`}
             </button>
           </div>
 
@@ -1562,13 +1464,7 @@ export default function GoModeView({
             </div>
 
             <div className="p-3 bg-[#11141b] rounded-2xl border border-slate-800 text-xs text-slate-400">
-              {idleNotice && (
-                <div className="mb-1 font-bold text-amber-300">
-                  Locked again after {idleLockSec}s with no taps.
-                </div>
-              )}
-              Hold the button below so a stray tap cannot open someone else&apos;s turn.
-              {cpPin ? ' Hole cards stay hidden until you enter your PIN.' : ' Hole cards stay hidden until you tap Show Cards.'}
+              Hold the button below so a stray tap cannot open someone else&apos;s turn. Hole cards stay hidden unless you hold to show them.
             </div>
 
             <button
@@ -1588,111 +1484,6 @@ export default function GoModeView({
               <span className="relative">
                 {holdProgress > 0 ? 'Keep holding…' : `Hold to confirm — ${cp.name}`}
               </span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 3-DIGIT CARD PIN (only the hole cards are locked) */}
-      {pinPromptOpen && cp && (
-        <div className="fixed inset-0 z-50 bg-[#11141b]/95 backdrop-blur-md flex items-start pt-10 sm:pt-14 justify-center p-5 animate-fade-in select-none">
-          <div className="bg-[#19202b] border-2 border-amber-500/80 rounded-3xl p-6 max-w-sm w-full text-center space-y-4 shadow-2xl">
-            <div className="w-14 h-14 rounded-full bg-amber-500/20 border-2 border-amber-500 text-amber-400 flex items-center justify-center mx-auto">
-              <KeyRound size={26} />
-            </div>
-            <div className="space-y-1">
-              <div className="text-xs font-extrabold text-amber-400 uppercase tracking-widest">Cards Locked</div>
-              <h3 className="text-xl font-black text-white">Enter {cp.name}&apos;s PIN</h3>
-              <p className="text-[11px] text-slate-400">Stacks and bets stay visible; only your hole cards are hidden.</p>
-            </div>
-
-            <div className="flex items-center justify-center gap-2">
-              {Array.from({ length: 3 }, (_, slotIdx) => {
-                const char = pinEntry[slotIdx];
-                const isActive = pinEntry.length === slotIdx;
-                return (
-                  <div
-                    key={slotIdx}
-                    className={`w-14 h-14 rounded-2xl border-2 flex items-center justify-center font-mono font-black text-2xl transition-all ${
-                      pinError
-                        ? 'border-rose-500 bg-rose-950/50 text-rose-300'
-                        : char != null
-                        ? 'border-amber-400 bg-amber-500/15 text-amber-300'
-                        : isActive
-                        ? 'border-amber-500/70 bg-[#11141b] text-slate-500'
-                        : 'border-slate-700 bg-[#11141b] text-slate-600'
-                    }`}
-                  >
-                    {char != null ? '•' : ''}
-                  </div>
-                );
-              })}
-            </div>
-
-            {pinLocked ? (
-              <div className="text-xs font-bold text-rose-400" data-testid="pin-lockout">
-                Too many wrong PINs — try again in {pinLockRemaining}s
-              </div>
-            ) : (
-              pinError && <div className="text-xs font-bold text-rose-400">{pinError}</div>
-            )}
-
-            <div className="flex items-center justify-end">
-              <button
-                type="button"
-                onClick={shuffleKeypad}
-                className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold cursor-pointer"
-              >
-                Shuffle
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              {digitOrder.map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  disabled={pinLocked}
-                  onClick={() => handlePinDigit(d)}
-                  className={`py-3 rounded-xl text-white font-black text-lg border border-slate-700 transition-all ${
-                    pinLocked ? 'bg-slate-900 text-slate-600 cursor-not-allowed' : 'bg-slate-800 hover:bg-slate-700 active:scale-95 cursor-pointer'
-                  }`}
-                >
-                  {d}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => { setPinEntry(''); setPinError(''); }}
-                className="py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-400 font-bold text-xs border border-slate-800 cursor-pointer"
-              >
-                Clear
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePinDigit('0')}
-                disabled={pinLocked}
-                className={`py-3 rounded-xl text-white font-black text-lg border border-slate-700 transition-all ${
-                  pinLocked ? 'bg-slate-900 text-slate-600 cursor-not-allowed' : 'bg-slate-800 hover:bg-slate-700 active:scale-95 cursor-pointer'
-                }`}
-              >
-                0
-              </button>
-              <button
-                type="button"
-                onClick={() => { setPinEntry((prev) => prev.slice(0, -1)); setPinError(''); }}
-                className="py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-rose-300 font-bold text-sm border border-slate-800 cursor-pointer"
-              >
-                ⌫
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => { setPinPromptOpen(false); setPinEntry(''); setPinError(''); }}
-              className="w-full py-2 rounded-xl bg-[#222834] hover:bg-[#222834] text-slate-300 text-xs font-bold cursor-pointer"
-            >
-              Cancel
             </button>
           </div>
         </div>
@@ -1758,11 +1549,14 @@ export default function GoModeView({
                       <span className="text-slate-200 truncate">{p.name}</span>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {p.currentBet > 0 && (
-                        <span className="text-[10px] text-slate-400 font-mono">
-                          (+{formatFullBetAmount(p.currentBet, cur, hand, activeUnit)})
-                        </span>
-                      )}
+                      {(() => {
+                        const dispBet = hand ? getDisplayStreetBet(hand, p) : (p.currentBet || 0);
+                        return dispBet > 0 ? (
+                          <span className="text-[10px] text-slate-400 font-mono">
+                            (+{formatFullBetAmount(dispBet, cur, hand, activeUnit)})
+                          </span>
+                        ) : null;
+                      })()}
                       <span className="text-amber-300 font-mono font-extrabold text-sm">{formattedStack}</span>
                     </div>
                   </div>
