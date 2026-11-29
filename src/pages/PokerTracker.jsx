@@ -45,6 +45,7 @@ import { saveHandHistory, findHandHistoryByCode, deleteHandHistory } from '@/lib
 import {
   startHand, applyAction, reconcileHandHideAmounts, dealNextStreet, fillBoard, endHand, computePots, awardPots, nextHand,
   positionForSeat, getButtonIndex, firstActiveAfter, money, formatPotAmount, formatPotOutcome, formatSessionName, getMultipleBoardWinPercentages, potTotal, STREET_LABEL, calcEquity, VARIANTS, GAME_TYPES, variantMeta, tryAutoWinners, winningHandCards, refundUncontestedPots, effectiveHoleSize, holeCardsComplete, recomputeBlindsForLevel, postBlinds, bbaPotOpts, recordOutOfTurn, formatBlinds, bettingFrozen, isAllInShowdown, parseAmount, clone, calcAnteForType,
+  anteForLevel,
   goDiscardStage, rebuyBlocker, isPotLimitVariant, goModeSupported, isBombPotVariant,
 } from '@/lib/poker';
 import { rewardFor } from '@/lib/sevenTwoPatterns';
@@ -1740,7 +1741,7 @@ export default function PokerTracker() {
     if (!isBombVar && (bbVal <= 0 || sbVal <= 0)) return;
     if (isBombVar && lvlAnteVal <= 0) return;
     const targetLvlNum = appliedLevelNumber({ ...hand, blindLevel: idx });
-    const ante = isBombVar ? lvlAnteVal : calcAnteForType(hand.anteType, bbVal, lvl.ante, hand.bbaEarlyHalfAnte, hand.bbaEarlyHalfAnteLevel, targetLvlNum);
+    const ante = isBombVar ? lvlAnteVal : anteForLevel(hand, bbVal, lvl.ante, lvl.smallBlind, targetLvlNum);
     const newSB = isBombVar ? 0 : sbVal;
     const newBB = isBombVar ? 0 : bbVal;
     if (newSB === hand.smallBlind && newBB === hand.bigBlind && ante === hand.anteAmount && (!isBombVar || ante === hand.bombAmount)) return;
@@ -2017,7 +2018,7 @@ export default function PokerTracker() {
         const targetBB = isBombVar ? 0 : (parseAmount(targetLevel.bigBlind) ?? Number(targetLevel.bigBlind) ?? 0);
         const targetSB = isBombVar ? 0 : (parseAmount(targetLevel.smallBlind) ?? Number(targetLevel.smallBlind) ?? 0);
         const targetLvlNum = appliedLevelNumber({ ...prev, blindLevel: targetIdx });
-        const ante = isBombVar ? (parseAmount(targetLevel.ante) ?? Number(targetLevel.ante) ?? prev.anteAmount) : calcAnteForType(prev.anteType, targetBB, targetLevel.ante, prev.bbaEarlyHalfAnte, prev.bbaEarlyHalfAnteLevel, targetLvlNum);
+        const ante = isBombVar ? (parseAmount(targetLevel.ante) ?? Number(targetLevel.ante) ?? prev.anteAmount) : anteForLevel(prev, targetBB, targetLevel.ante, targetLevel.smallBlind, targetLvlNum);
         base.smallBlind = targetSB;
         base.bigBlind = targetBB;
         base.anteAmount = ante;
@@ -3250,6 +3251,7 @@ export default function PokerTracker() {
           chipDenominations={hand.chipDenominations}
           isPreplanner={preplannerLevel}
           isBombPot={isBombPotVariant(hand.variant)}
+          shortDeck={hand.variant === 'short_deck'}
           onSave={handleBlindLevel}
           onChipRace={handleChipRace}
           onClose={() => { setShowBlinds(false); setBlindsPrefill(null); setPreplannerLevel(false); }}

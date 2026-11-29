@@ -4,12 +4,12 @@ import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import { suggestAnte, formatKM, parseAmount } from '@/lib/poker';
 import { suggestNextBlinds, suggestNextAnte } from '@/lib/tournamentStructures';
 
-export default function BlindScheduleEditor({ schedule, onChange, anteType, chipDenominations, allowBreaks = true, isBombPot = false }) {
-  const isBBA = !isBombPot && anteType === 'bba';
-  const isBtnAnte = !isBombPot && anteType === 'btn_ante';
-  const isSBHalfAnte = !isBombPot && anteType === 'sb_half_ante';
-  const isNone = !isBombPot && (anteType === 'none' || anteType === 'three_blinds');
-  const isTraditional = isBombPot || anteType === 'traditional';
+export default function BlindScheduleEditor({ schedule, onChange, anteType, chipDenominations, allowBreaks = true, isBombPot = false, shortDeck = false }) {
+  const isBBA = !isBombPot && !shortDeck && anteType === 'bba';
+  const isBtnAnte = !isBombPot && !shortDeck && anteType === 'btn_ante';
+  const isSBHalfAnte = !isBombPot && !shortDeck && anteType === 'sb_half_ante';
+  const isNone = !isBombPot && !shortDeck && (anteType === 'none' || anteType === 'three_blinds');
+  const isTraditional = isBombPot || (!shortDeck && anteType === 'traditional');
 
   const ensureType = (item) => {
     if (item.type === 'color_up') {
@@ -24,7 +24,8 @@ export default function BlindScheduleEditor({ schedule, onChange, anteType, chip
       if (idx !== i) return l;
       const item = ensureType(l);
       const next = { ...item, [field]: value };
-      if (next.type === 'level' && (isBBA || isBtnAnte) && field === 'bigBlind') next.ante = value;
+      if (next.type === 'level' && shortDeck && field === 'smallBlind') next.ante = value;
+      else if (next.type === 'level' && (isBBA || isBtnAnte) && field === 'bigBlind') next.ante = value;
       else if (next.type === 'level' && isSBHalfAnte && field === 'bigBlind') next.ante = formatKM(Math.max(1, Math.round((parseAmount(value) ?? Number(value)) * 0.5)));
       else if (next.type === 'level' && isTraditional && field === 'bigBlind') next.ante = formatKM(suggestAnte(parseAmount(value) ?? Number(value)));
       return next;
@@ -48,7 +49,9 @@ export default function BlindScheduleEditor({ schedule, onChange, anteType, chip
       type: 'level',
       smallBlind: suggestion.smallBlind,
       bigBlind: suggestion.bigBlind,
-      ante: (isBBA || isBtnAnte)
+      ante: shortDeck
+        ? suggestion.smallBlind
+        : (isBBA || isBtnAnte)
         ? suggestion.bigBlind
         : isSBHalfAnte
         ? Math.max(1, Math.round(suggestion.bigBlind * 0.5))
@@ -278,6 +281,7 @@ export default function BlindScheduleEditor({ schedule, onChange, anteType, chip
                             />
                           </>
                         )}
+                        {!shortDeck && (
                         <input
                           type="text"
                           inputMode="decimal"
@@ -301,6 +305,7 @@ export default function BlindScheduleEditor({ schedule, onChange, anteType, chip
                           }}
                           className="flex-1 min-w-0 rounded bg-[#1e2227] border border-[#2a2f37] px-2 py-1 text-white text-sm disabled:opacity-40"
                         />
+                        )}
                         <input type="number" min="0" value={item.minutes || ''} onChange={(e) => updateRow(i, 'minutes', e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))} placeholder="—" title="Level duration in minutes" className="w-14 rounded bg-[#1e2227] border border-[#2a2f37] px-1.5 py-1 text-white text-xs text-right" />
                         <span className="text-[10px] text-slate-500 shrink-0">min</span>
                         <div className="flex flex-col shrink-0 leading-none">

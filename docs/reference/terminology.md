@@ -1,42 +1,47 @@
 # Terminology
 
-Quick reference for poker terms, table badges, blind structures, and app-specific modes.
+**Action Tracker** — the main mode: record a live table street by street.
 
-## Table Positions
+**BBA (big blind ante)** — the big blind posts one ante for the table instead of everyone posting.
 
-Positions rotate clockwise from the Dealer Button (`D` / `BTN`). Up to 10 active seats are supported per tracked table:
+**Button ante** — the button posts the ante (replaces small and big blinds in short deck).
 
-- **`BTN` (Button / Dealer)**: Acts last on all postflop streets; posts the Button Ante when enabled. In heads-up (2-player) hands, the Button posts the Small Blind and acts first preflop.
-- **`SB` (Small Blind)**: Seat directly left of the Button (in 3+ handed games).
-- **`BB` (Big Blind)**: Seat left of the Small Blind; posts the Big Blind (and Big Blind Ante when BBA is enabled).
-- **`UTG` / `+1` / `+2` / `+3` (Under the Gun)**: Earliest preflop positions to act left of the blinds.
-- **`LJ` (Lojack)**: Middle-late position before the Hijack at 7+ handed tables.
-- **`HJ` (Hijack)**: Two seats right of the Button.
-- **`CO` (Cutoff)**: One seat right of the Button.
+**Short deck ante** — in short deck the schedule's small blind column is the per-player ante and the big blind column is the button's total commitment.
 
-## Blinds, Antes & Betting Structures
+**Straddle** — an optional blind bet after the big blind in cash games.
 
-- **Ante**: Forced contribution before hole cards are dealt. Action Tracker supports **Traditional** (paid by every player), **Big Blind Ante (`BBA`)** (`1 × BB` paid by the BB), **Big Blind Half Ante (`0.5 BB`)**, and **Button Ante (`BTN 1 BB`)**; Tournament Director supports **Big Blind Ante (`BBA`)**, **Button Ante (`BTN 1 BB`)**, and **No Ante**.
-- **3 Blinds / 4 Blinds**: Cash structures with an extra forced live `3rd` (and optional `4th`) blind left of the Big Blind.
-- **Straddle**: Optional (or multi-level) voluntary live preflop blind equal to `2 ×` the highest blind in No-Limit cash games.
-- **No Limit (`NL`)**: Bet or raise any amount from the legal minimum up to your entire stack.
-- **Pot Limit (`PL`)**: Maximum bet or raise is limited to the current pot size (standard for `PLO`, `PLO5`, `PLO6`, and `PLO8`).
-- **Fixed Limit (`FL`)**: Bets and raises occur in fixed increments (Small Bet preflop/flop; Big Bet turn/river) up to a per-street raise cap. Available through **Temp Game** scheduling or saved structures.
+**Bomb pot** — a hand where everyone posts before the flop and preflop betting is skipped.
 
-## Tournament & Side-Game Terms
+**Color up / chip race** — removing a retired chip denomination mid-tournament and rounding stacks to the new smallest chip.
 
-- **Chip Race / Color-Up**: Removing smaller chip denominations during a tournament break and racing odd chips fairly.
-- **Hand for Hand**: Tournament bubble procedure where all tables finish one hand simultaneously before moving to the next.
-- **ITM (In the Money)**: Finishing spots that earn a share of the tournament prize pool.
-- **Mystery Bounty**: Tournament format where eliminating a player (once the Mystery Bounty phase starts) awards a randomized prize envelope.
-- **No Ratholing**: Cashout rule requiring a departing cash player to cash out their **entire** stack rather than taking partial chips off the table.
-- **Dirty Outs**: Cards that improve one player's hand on the surface but simultaneously give another player an even better hand (shown in All-In Equity views).
+**Re-entry** — a busted player pays again and starts with a fresh stack (late registration still open).
 
-## App Modes & Views
+**Rebuy** — a player adds the rebuy chips to their stack while still in, within the rules set at setup.
 
-- **Action Tracker Mode**: Full street-by-street live table tracking with manual card entry, side pots, equity, and hand history exports.
-- **GO Mode**: Single-device pass-and-play mode with automated digital dealing and per-player privacy protections.
-- **Compact Mode**: Condensed tracker layout for smaller screens and quick touch/keyboard entry.
-- **Degen Variants**: 12 No-Limit Hold'em house-game variants with special rules (such as `2nd Best`, `Red River`, `Deuces Wild`, or `Pirate Poker`).
-- **Tournament Director**: Event-level clock, field, bustout, bounty, and payout manager for multi-table or single-table tournaments.
-- **TV View**: Read-only live broadcast display for venue screens and second monitors.
+**Add-on** — a one-time chip purchase offered at the end of a level.
+
+**Late registration** — adding players after the start, until the configured cutoff level.
+
+**Bounty** — a cash amount paid for each player you eliminate.
+
+**Mystery bounty** — a bounty whose value is revealed from an envelope only after the knockout.
+
+**Run It 2x / 3x** — dealing several boards on an all-in and paying each separately.
+
+**Rake** — house commission; always 0 in this app's hand exports.
+
+**Stack approximation** — GO Mode cash setting that rounds opponents' displayed stacks.
+
+**Time bank** — a fixed amount of extra thinking time each player may use.
+
+**Playstyle** — a bot's preset strategy (Nit, TAG, LAG, Shark, LP, TP, Maniac, SSS, DSS, DNK).
+
+**Dead button** — the button keeps moving to the next empty seat after a bust instead of skipping.
+
+**Temp game** — a variant or limit scheduled for specific hands, then reverted.
+
+**Side game** — an optional cash rule (Kill Pot, 7-2, Stand Up / Nit Game) running alongside the main game.
+
+**Degen variant** — a Hold'em house game (2nd Best, Deuces Wild, Red River, etc.) with an extra rule.
+
+**Compact Mode** — a condensed action-tracker layout.

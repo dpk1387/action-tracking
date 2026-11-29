@@ -741,7 +741,13 @@ export default function CompactModeView({
                 const buttonIdx = hand.players.findIndex((pl) => pl.seat === hand.buttonSeat);
                 const pIdx = hand.players.findIndex((pl) => pl.id === p.id);
                 const isBtn = buttonIdx === pIdx;
+                const isShortDeck = hand?.variant === 'short_deck';
                 const posLabel = positionForSeat(n, buttonIdx, pIdx, hand?.variant) || '';
+                const tagLabel = isShortDeck
+                  ? (isBtn
+                    ? `BTN ${Number(hand.bigBlind || 0).toLocaleString()}`
+                    : `Ante ${Number(p.antePaid || hand.anteAmount || 0).toLocaleString()}`)
+                  : (isBtn ? 'BTN' : (posLabel || `S${p.seat}`));
                 const pPct = equity?.byId ? (equity.byId[p.id] ?? equity.byId[p.seat]) : null;
                 const myOuts = outsByPlayerId[p.id];
                 const wonAmt = compactBoardWinnings[p.id];
@@ -751,13 +757,13 @@ export default function CompactModeView({
                     {/* Left: Position, Name, Stack */}
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       {/* 1. Position */}
-                      {(showPosition || isBtn) && (
+                      {(showPosition || isBtn || isShortDeck) && (
                         <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider shrink-0 ${
                           isBtn
                             ? 'bg-amber-400 text-black font-extrabold shadow-sm'
                             : 'bg-black/60 border border-slate-700 text-slate-300'
                         }`}>
-                          {isBtn ? 'BTN' : (posLabel || `S${p.seat}`)}
+                          {tagLabel}
                         </span>
                       )}
 
