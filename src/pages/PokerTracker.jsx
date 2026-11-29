@@ -44,7 +44,7 @@ import { saveCompletedSession } from '@/lib/completedSessionsStore';
 import { saveHandHistory, findHandHistoryByCode, deleteHandHistory } from '@/lib/handHistoriesStore';
 import {
   startHand, applyAction, reconcileHandHideAmounts, dealNextStreet, fillBoard, endHand, computePots, awardPots, nextHand,
-  positionForSeat, getButtonIndex, money, formatPotAmount, formatPotOutcome, formatSessionName, getMultipleBoardWinPercentages, potTotal, STREET_LABEL, calcEquity, VARIANTS, GAME_TYPES, variantMeta, tryAutoWinners, winningHandCards, refundUncontestedPots, effectiveHoleSize, holeCardsComplete, recomputeBlindsForLevel, postBlinds, bbaPotOpts, recordOutOfTurn, formatBlinds, bettingFrozen, isAllInShowdown, parseAmount, clone, calcAnteForType,
+  positionForSeat, getButtonIndex, money, formatPotAmount, formatPotOutcome, formatSessionName, getMultipleBoardWinPercentages, potTotal, STREET_LABEL, calcEquity, VARIANTS, GAME_TYPES, variantMeta, tryAutoWinners, winningHandCards, refundUncontestedPots, effectiveHoleSize, holeCardsComplete, recomputeBlindsForLevel, postBlinds, bbaPotOpts, recordOutOfTurn, formatBlinds, bettingFrozen, isAllInShowdown, parseAmount, clone, calcAnteForType, anteForLevel,
   goDiscardStage, rebuyBlocker, isPotLimitVariant, goModeSupported, isBombPotVariant,
 } from '@/lib/poker';
 import { rewardFor } from '@/lib/sevenTwoPatterns';
@@ -1747,7 +1747,7 @@ export default function PokerTracker() {
     if (!isBombVar && (bbVal <= 0 || sbVal <= 0)) return;
     if (isBombVar && lvlAnteVal <= 0) return;
     const targetLvlNum = appliedLevelNumber({ ...hand, blindLevel: idx });
-    const ante = isBombVar ? lvlAnteVal : calcAnteForType(hand.anteType, bbVal, lvl.ante, hand.bbaEarlyHalfAnte, hand.bbaEarlyHalfAnteLevel, targetLvlNum);
+    const ante = isBombVar ? lvlAnteVal : anteForLevel(hand, bbVal, lvl.ante, sbVal, targetLvlNum);
     const newSB = isBombVar ? 0 : sbVal;
     const newBB = isBombVar ? 0 : bbVal;
     if (newSB === hand.smallBlind && newBB === hand.bigBlind && ante === hand.anteAmount && (!isBombVar || ante === hand.bombAmount)) return;
@@ -1886,7 +1886,7 @@ export default function PokerTracker() {
           const nextBB = isBombVar ? 0 : (parseAmount(nextLevel.bigBlind) ?? Number(nextLevel.bigBlind) ?? 0);
           const nextSB = isBombVar ? 0 : (parseAmount(nextLevel.smallBlind) ?? Number(nextLevel.smallBlind) ?? 0);
           const targetLvlNum = appliedLevelNumber({ ...prev, blindLevel: nextIdx });
-          const ante = isBombVar ? (parseAmount(nextLevel.ante) ?? Number(nextLevel.ante) ?? prev.anteAmount) : calcAnteForType(prev.anteType, nextBB, nextLevel.ante, prev.bbaEarlyHalfAnte, prev.bbaEarlyHalfAnteLevel, targetLvlNum);
+          const ante = isBombVar ? (parseAmount(nextLevel.ante) ?? Number(nextLevel.ante) ?? prev.anteAmount) : anteForLevel(prev, nextBB, nextLevel.ante, nextSB, targetLvlNum);
           base.smallBlind = nextSB;
           base.bigBlind = nextBB;
           base.anteAmount = ante;
@@ -1941,7 +1941,7 @@ export default function PokerTracker() {
         const nextBB = isBombVar ? 0 : (parseAmount(nextLevel.bigBlind) ?? Number(nextLevel.bigBlind) ?? 0);
         const nextSB = isBombVar ? 0 : (parseAmount(nextLevel.smallBlind) ?? Number(nextLevel.smallBlind) ?? 0);
         const targetLvlNum = appliedLevelNumber({ ...prev, blindLevel: nextIdx });
-        const ante = isBombVar ? (parseAmount(nextLevel.ante) ?? Number(nextLevel.ante) ?? prev.anteAmount) : calcAnteForType(prev.anteType, nextBB, nextLevel.ante, prev.bbaEarlyHalfAnte, prev.bbaEarlyHalfAnteLevel, targetLvlNum);
+        const ante = isBombVar ? (parseAmount(nextLevel.ante) ?? Number(nextLevel.ante) ?? prev.anteAmount) : anteForLevel(prev, nextBB, nextLevel.ante, nextSB, targetLvlNum);
         base.smallBlind = nextSB;
         base.bigBlind = nextBB;
         base.anteAmount = ante;
@@ -1964,7 +1964,7 @@ export default function PokerTracker() {
       setBlindsPrefill({
         smallBlind: isBombVar ? 0 : lvl.smallBlind,
         bigBlind: isBombVar ? 0 : lvl.bigBlind,
-        anteAmount: isBombVar ? (parseAmount(lvl.ante) ?? Number(lvl.ante) ?? hand.anteAmount) : calcAnteForType(hand.anteType, lvl.bigBlind, lvl.ante, hand.bbaEarlyHalfAnte, hand.bbaEarlyHalfAnteLevel, nextLvlNum),
+        anteAmount: isBombVar ? (parseAmount(lvl.ante) ?? Number(lvl.ante) ?? hand.anteAmount) : anteForLevel(hand, parseAmount(lvl.bigBlind) ?? Number(lvl.bigBlind), lvl.ante, lvl.smallBlind, nextLvlNum),
       });
     } else if (isBombVar) {
       setBlindsPrefill({
@@ -1978,7 +1978,7 @@ export default function PokerTracker() {
       setBlindsPrefill({
         smallBlind: suggestion.smallBlind,
         bigBlind: suggestion.bigBlind,
-        anteAmount: calcAnteForType(hand.anteType, suggestion.bigBlind, 0, hand.bbaEarlyHalfAnte, hand.bbaEarlyHalfAnteLevel, nextLvlNum),
+        anteAmount: anteForLevel(hand, suggestion.bigBlind, 0, suggestion.smallBlind, nextLvlNum),
       });
     }
     setShowBlinds(true);
@@ -2024,7 +2024,7 @@ export default function PokerTracker() {
         const targetBB = isBombVar ? 0 : (parseAmount(targetLevel.bigBlind) ?? Number(targetLevel.bigBlind) ?? 0);
         const targetSB = isBombVar ? 0 : (parseAmount(targetLevel.smallBlind) ?? Number(targetLevel.smallBlind) ?? 0);
         const targetLvlNum = appliedLevelNumber({ ...prev, blindLevel: targetIdx });
-        const ante = isBombVar ? (parseAmount(targetLevel.ante) ?? Number(targetLevel.ante) ?? prev.anteAmount) : calcAnteForType(prev.anteType, targetBB, targetLevel.ante, prev.bbaEarlyHalfAnte, prev.bbaEarlyHalfAnteLevel, targetLvlNum);
+        const ante = isBombVar ? (parseAmount(targetLevel.ante) ?? Number(targetLevel.ante) ?? prev.anteAmount) : anteForLevel(prev, targetBB, targetLevel.ante, targetSB, targetLvlNum);
         base.smallBlind = targetSB;
         base.bigBlind = targetBB;
         base.anteAmount = ante;
@@ -3394,7 +3394,7 @@ export default function PokerTracker() {
                   const nextBB = isBombVar ? 0 : (parseAmount(nextLevel.bigBlind) ?? Number(nextLevel.bigBlind) ?? 0);
                   const nextSB = isBombVar ? 0 : (parseAmount(nextLevel.smallBlind) ?? Number(nextLevel.smallBlind) ?? 0);
                   const targetLvlNum = appliedLevelNumber({ ...prev, blindLevel: nextIdx });
-                  const ante = isBombVar ? (parseAmount(nextLevel.ante) ?? Number(nextLevel.ante) ?? prev.anteAmount) : calcAnteForType(prev.anteType, nextBB, nextLevel.ante, prev.bbaEarlyHalfAnte, prev.bbaEarlyHalfAnteLevel, targetLvlNum);
+                  const ante = isBombVar ? (parseAmount(nextLevel.ante) ?? Number(nextLevel.ante) ?? prev.anteAmount) : anteForLevel(prev, nextBB, nextLevel.ante, nextSB, targetLvlNum);
                   base.smallBlind = nextSB;
                   base.bigBlind = nextBB;
                   base.anteAmount = ante;

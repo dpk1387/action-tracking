@@ -4,7 +4,7 @@ import BlindScheduleEditor from '@/components/poker/BlindScheduleEditor';
 import ChipDenominationPicker from '@/components/poker/ChipDenominationPicker';
 import HelpHover from '@/components/HelpHover';
 import SavedStructuresDialog from '@/components/poker/SavedStructuresDialog';
-import { defaultScheduleFor, defaultDenomsFor, generateBlindSchedule, bombPotScheduleFor } from '@/lib/tournamentStructures';
+import { defaultScheduleFor, defaultDenomsFor, generateBlindSchedule, bombPotScheduleFor, STARTING_STACK_BB } from '@/lib/tournamentStructures';
 import { suggestAnte, parseAmount, isBombPotVariant } from '@/lib/poker';
 import { ROUNDING_OPTIONS, isRoundingOptionDisabled, getDefaultStackRounding } from '@/lib/goMode';
 
@@ -175,11 +175,6 @@ export default function SetupDialog({ initial, onSave, onClose }) {
     const validDenoms = chipDenoms.map(Number).filter((d) => d > 0);
     const lowest = validDenoms.length ? Math.min(...validDenoms) : 25;
     setVariant(v);
-    if (v === 'short_deck') {
-      if (!anteAmount || Number(anteAmount) <= 0 || Number(anteAmount) === 50) {
-        setAnteAmount(isCash ? 1 : 25);
-      }
-    }
     if (nextIsBomb) {
       setGameType('nl');
       setStackInBB(false);
@@ -463,13 +458,29 @@ export default function SetupDialog({ initial, onSave, onClose }) {
   const isBtnAnte = !isBombVariant && anteType === 'btn_ante';
   const isSBHalfAnte = !isBombVariant && anteType === 'sb_half_ante';
   const isThreeBlinds = !isBombVariant && isCash && anteType === 'three_blinds';
+  const isShortDeck = variant === 'short_deck';
+
+  // Tournaments have one ante structure: a 1 BB big blind ante (short deck
+  // replaces it with its button-ante posting).
+  useEffect(() => {
+    if (!isCash && !isBombVariant && !isShortDeck && anteType !== 'bba') setAnteType('bba');
+  }, [isCash, isBombVariant, isShortDeck, anteType]);
   const sym = isCash ? currency || '$' : '';
   const stackUnit = !isCash && stackInBB && !isBombVariant ? 'bb' : sym;
   const isLow = false;
-  const isShortDeck = variant === 'short_deck';
   const schedFirstAnte = parseAmount(schedule[0]?.ante) ?? Number(schedule[0]?.ante) ?? 0;
+  const schedFirstSB = parseAmount(schedule[0]?.smallBlind) ?? Number(schedule[0]?.smallBlind) ?? 0;
+  // Short deck posts no blinds: the sheet's small blind is the ante and its big
+  // blind is what the button posts in total.
+  const shortDeckAnte = isCash
+    ? (parseAmount(anteAmount) ?? (Number(anteAmount) || 1))
+    : (schedFirstSB || 1);
   const effAnteBomb = isCash ? (parseAmount(anteAmount) ?? (Number(anteAmount) || 5)) : (schedFirstAnte || (parseAmount(anteAmount) ?? (Number(anteAmount) || 25)));
-  const effBB = isBombVariant ? effAnteBomb : (isCash ? Number(bigBlind || 0) : Number(schedule[0]?.bigBlind || bigBlind || 0));
+  const effBB = isBombVariant
+    ? effAnteBomb
+    : isShortDeck
+    ? (isCash ? shortDeckAnte * 2 : (Number(schedule[0]?.bigBlind) || shortDeckAnte * 2))
+    : (isCash ? Number(bigBlind || 0) : Number(schedule[0]?.bigBlind || bigBlind || 0));
   const bb = effBB || (isCash ? 2 : 50);
   const smallestChip = !isCash && chipDenoms.length ? Math.min(...chipDenoms.map(Number).filter((d) => d > 0)) : effBB;
 
@@ -604,21 +615,24 @@ export default function SetupDialog({ initial, onSave, onClose }) {
       ? players.map((p, idx) => ({ ...p, seat: idx + 1, occupied: true }))
       : players.filter((p) => p.occupied);
     if (occupiedPlayers.length < 2) return failPlayers('At least 2 active players are required.');
-    const effAnte = parseAmount(anteAmount) ?? Number(anteAmount) ?? (isCash ? (isBombVariant ? 5 : 1) : 25);
+    const effAnte = isShortDeck && !isCash
+      ? (schedFirstSB || 0)
+      : (parseAmount(anteAmount) ?? Number(anteAmount) ?? (isCash ? (isBombVariant ? 5 : 1) : 25));
     if (isShortDeck && effAnte <= 0) return failBlinds('Ante must be positive.');
 
     const bombLvl1Ante = isBombVariant
       ? (isCash ? effAnte : (parseAmount(schedFirst.ante) ?? Number(schedFirst.ante) ?? 25))
       : 0;
-    const sb = isBombVariant ? 0 : isShortDeck ? 0 : isFL ? Math.max(1, Math.round((parseAmount(smallBet) ?? Number(smallBet)) / 2)) : useScheduleBlinds ? (parseAmount(schedFirst.smallBlind) ?? Number(schedFirst.smallBlind)) : (parseAmount(smallBlind) ?? Number(smallBlind));
-    const bb = isBombVariant ? 0 : isShortDeck ? effAnte : isFL ? (parseAmount(smallBet) ?? Number(smallBet)) : useScheduleBlinds ? (parseAmount(schedFirst.bigBlind) ?? Number(schedFirst.bigBlind)) : (parseAmount(bigBlind) ?? Number(bigBlind));
+    const sb = isBombVariant ? 0 : isShortDeck ? (isCash ? 0 : schedFirstSB) : isFL ? Math.max(1, Math.round((parseAmount(smallBet) ?? Number(smallBet)) / 2)) : useScheduleBlinds ? (parseAmount(schedFirst.smallBlind) ?? Number(schedFirst.smallBlind)) : (parseAmount(smallBlind) ?? Number(smallBlind));
+    const bb = isBombVariant ? 0 : isShortDeck ? effBB : isFL ? (parseAmount(smallBet) ?? Number(smallBet)) : useScheduleBlinds ? (parseAmount(schedFirst.bigBlind) ?? Number(schedFirst.bigBlind)) : (parseAmount(bigBlind) ?? Number(bigBlind));
+    const defaultBBs = STARTING_STACK_BB[defaultStructureType] || 100;
     const toChips = (val) => {
       let s = parseAmount(val);
       if (s == null) s = Number(val);
       const blank = s == null || isNaN(s) || s <= 0;
-      if (!isCash && !isBombVariant && stackInBB) return (blank ? 100 : s) * bb;
+      if (!isCash && !isBombVariant && stackInBB) return (blank ? defaultBBs : s) * bb;
       if (isBombVariant) return blank ? (isCash ? 100 * bombLvl1Ante : 200 * smallestChip) : s;
-      return blank ? (isShortDeck ? 100 * effAnte : 100 * bb) : s;
+      return blank ? (isShortDeck ? defaultBBs * effBB : defaultBBs * bb) : s;
     };
       const tbVal = (!isBombVariant && !isShortDeck && (anteType === 'three_blinds' || anteType === 'four_blinds')) ? (parseAmount(thirdBlind) ?? Number(thirdBlind) ?? (bb * 2)) : 0;
       const fbVal = (!isBombVariant && !isShortDeck && anteType === 'four_blinds') ? (parseAmount(fourthBlind) ?? Number(fourthBlind) ?? (bb * 4)) : 0;
@@ -658,7 +672,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
       anteAmount: isBombVariant
         ? bombLvl1Ante
         : isShortDeck
-        ? effAnte
+        ? (isCash ? effAnte : shortDeckAnte)
         : (anteType === 'bba' || anteType === 'btn_ante')
         ? bb
         : anteType === 'sb_half_ante'
@@ -735,11 +749,20 @@ export default function SetupDialog({ initial, onSave, onClose }) {
             minutes: l.minutes === '' || l.minutes == null ? '' : (Number(l.minutes) > 0 ? Number(l.minutes) : ''),
           };
         }
+        const levelSB = parseAmount(l.smallBlind) ?? Number(l.smallBlind);
         return {
           type: 'level',
-          smallBlind: parseAmount(l.smallBlind) ?? Number(l.smallBlind),
+          smallBlind: levelSB,
           bigBlind: parseAmount(l.bigBlind) ?? Number(l.bigBlind),
-          ante: isBBA ? (parseAmount(l.bigBlind) ?? Number(l.bigBlind)) : anteType === 'none' ? 0 : anteType === 'traditional' ? (l.ante != null && l.ante !== '' ? (parseAmount(l.ante) ?? Number(l.ante)) : suggestAnte(l.bigBlind)) : (parseAmount(l.ante) ?? Number(l.ante || 0)),
+          ante: isShortDeck
+            ? levelSB
+            : isBBA
+            ? (parseAmount(l.bigBlind) ?? Number(l.bigBlind))
+            : anteType === 'none'
+            ? 0
+            : anteType === 'traditional'
+            ? (l.ante != null && l.ante !== '' ? (parseAmount(l.ante) ?? Number(l.ante)) : suggestAnte(l.bigBlind))
+            : (parseAmount(l.ante) ?? Number(l.ante || 0)),
           minutes: l.minutes === '' || l.minutes == null ? '' : (Number(l.minutes) > 0 ? Number(l.minutes) : ''),
         };
       }),
@@ -788,8 +811,8 @@ export default function SetupDialog({ initial, onSave, onClose }) {
               { title: 'Game type', body: 'No Limit – bet or raise any amount up to your stack. Pot Limit – max raise is the size of the pot. Fixed Limit – bets are fixed sizes (small bet before the river, big bet after); set max raises per street.' },
               { title: 'Players & stacks', body: 'Add 2–10 players. "Set all stacks" applies one starting amount to everyone. Tournament stacks default to 200 × the smallest chip; cash defaults to 100 × the big blind.' },
               { title: 'Chip denominations', body: 'Tournament only. Bets and raises must be makeable with these chips. The blind schedule auto-generates from the lowest chip.' },
-              { title: 'Blind schedule', body: 'Each level has its own blinds and optional ante. Add timed breaks between levels. A break can include a chip race.' },
-              { title: 'Ante', body: 'No ante – no forced bet beyond the blinds. Traditional – every player posts a set ante each hand. Big blind ante (BBA) – the big blind posts an extra bet equal to the BB for the whole table.' },
+              { title: 'Blind schedule', body: 'Each level has its own blinds (or, in short deck, ante and button). Add timed breaks between levels. A break can include a chip race.' },
+              { title: 'Ante', body: 'Tournaments use a big blind ante of 1 BB on every level. Cash games take one flat per-player ante, or none. Short deck has no blinds: every player antes the level small blind and the button posts the level big blind.' },
               { title: 'Level timing', body: 'Minutes – levels and breaks advance on a countdown. Hands – a level lasts N completed hands. Orbits – a level lasts N button orbits.' },
             ]} />
           </div>
@@ -951,7 +974,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                       inputMode="decimal"
                       value={p.stack}
                       onChange={(e) => updatePlayer(i, 'stack', e.target.value)}
-                      placeholder={String(100 * effBB)}
+                      placeholder={String((STARTING_STACK_BB[defaultStructureType] || 100) * effBB)}
                       className="flex-1 rounded-md bg-[#1e2227] border border-[#2a2f37] px-3 py-2 text-white text-sm focus:outline-none focus:border-[#4a5a4a] placeholder:text-slate-500"
                     />
                   </div>
@@ -989,23 +1012,11 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                 </div>
               </div>
             ) : isShortDeck ? (
-              <div className="flex flex-wrap items-end gap-3 mb-4">
-                <div className="flex-1 min-w-[140px]">
-                  <label className="text-xs text-amber-300 font-semibold block mb-1">
-                    Ante {sym && `(${sym})`}
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={anteAmount !== '' ? anteAmount : '1'}
-                    onChange={(e) => setAnteAmount(e.target.value)}
-                    placeholder="1"
-                    className="w-full rounded-md bg-[#15181d] border border-amber-500/40 px-3 py-2 text-white text-sm focus:border-amber-400"
-                  />
-                  <span className="text-[11px] text-slate-400 block mt-1">
-                    Everyone pays {sym}{anteAmount || '1'} ante; BTN pays double ({sym}{(Number(anteAmount) || 1) * 2}). Action starts left of button (UTG).
-                  </span>
-                </div>
+              <div className="rounded-lg border border-[#2a2f37] bg-[#15181d] p-3 mb-4 text-[11px] text-slate-400 leading-relaxed">
+                Short deck has no blinds: on every level the <span className="text-amber-200 font-semibold">ante</span> is
+                the level's small blind and the <span className="text-emerald-300 font-semibold">button posts</span> the
+                level's big blind (ignoring the BBA). Level 1 here: {sym}
+                {shortDeckAnte.toLocaleString()} ante, {sym}{effBB.toLocaleString()} on the button.
               </div>
             ) : (
               <>
@@ -1064,58 +1075,23 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                       />
                     </div>
                   )}
-                  <div className="min-w-[160px] flex-1">
-                    <label className="text-xs text-slate-400 block mb-1">Ante / Blind Structure</label>
-                    <select
-                      value={anteType}
+                  <div className="flex-1 min-w-[120px]">
+                    <label className="text-xs text-slate-400 block mb-1">Ante</label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={anteType === 'none' ? '' : anteAmount}
+                      placeholder="0"
                       onChange={(e) => {
-                        const t = e.target.value;
-                        setAnteType(t);
-                        const bbVal = parseAmount(bigBlind) ?? Number(bigBlind) ?? 2;
-                        if (t === 'three_blinds') {
-                          if (!thirdBlindCustomized || Number(thirdBlind) === 5 || Number(thirdBlind) === 0) {
-                            setThirdBlind(bbVal * 2);
-                          }
-                        } else if (t === 'four_blinds') {
-                          if (!thirdBlindCustomized || Number(thirdBlind) === 5 || Number(thirdBlind) === 0) {
-                            setThirdBlind(bbVal * 2);
-                          }
-                          if (!fourthBlindCustomized || Number(fourthBlind) === 10 || Number(fourthBlind) === 0) {
-                            setFourthBlind(bbVal * 4);
-                          }
-                        }
-                        if (t === 'traditional') setAnteAmount(suggestAnte(bigBlind));
-                        else if (t === 'bba' || t === 'btn_ante') setAnteAmount(Number(bigBlind));
-                        else if (t === 'sb_half_ante') setAnteAmount(Math.max(1, Math.round(Number(bigBlind) * 0.5)));
-                        else setAnteAmount(0);
+                        const v = e.target.value;
+                        setAnteAmount(v);
+                        const parsed = parseAmount(v) ?? Number(v);
+                        setAnteType(parsed > 0 ? 'traditional' : 'none');
                       }}
                       className="w-full rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm"
-                    >
-                      <option value="none">No ante</option>
-                      <option value="traditional">Traditional ante</option>
-                      <option value="bba">Big blind ante (BBA)</option>
-                      <option value="sb_half_ante">Big blind half ante (0.5 BB)</option>
-                      <option value="btn_ante">Button ante (BTN 1 BB)</option>
-                      <option value="three_blinds">3 blinds</option>
-                      <option value="four_blinds">4 blinds</option>
-                    </select>
+                    />
+                    <div className="text-[10px] text-slate-500 mt-1">Every player posts this ante. Leave empty for no ante.</div>
                   </div>
-                  {anteType !== 'three_blinds' && anteType !== 'four_blinds' && (
-                    <div className="flex-1 min-w-[120px]">
-                      <label className="text-xs text-slate-400 block mb-1">Ante amount</label>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={anteAmount}
-                        disabled={anteType === 'none' || isBBA || isBtnAnte || isSBHalfAnte}
-                        onChange={(e) => setAnteAmount(e.target.value)}
-                        className="w-full rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm disabled:opacity-40"
-                      />
-                      {isBBA && <div className="text-[10px] text-slate-500 mt-1">= 1 BB ({effBB}) for table</div>}
-                      {isBtnAnte && <div className="text-[10px] text-emerald-400/80 mt-1">= 1 BB ({effBB}) paid by BTN</div>}
-                      {isSBHalfAnte && <div className="text-[10px] text-amber-400/80 mt-1">= 0.5 BB ({Math.max(1, Math.round(effBB * 0.5))}) paid by BB</div>}
-                    </div>
-                  )}
                 </div>
                 {anteType === 'bba' && (
                   <div className="rounded-lg border border-[#2a2f37] bg-[#12161c] p-3 mb-4 space-y-2">
@@ -1284,35 +1260,11 @@ export default function SetupDialog({ initial, onSave, onClose }) {
             tooFewLevels: planPlayLevels.length < 3,
           };
 
+          // Balanced (16), Turbo (12) and Deep (20) are the standard structure
+          // sheets; the column follows the smallest chip in play.
           const buildPresetSchedule = (lowest, presetType) => {
             if (isBombVariant) return bombPotScheduleFor(lowest);
-            if (presetType === 'balanced') return defaultScheduleFor(lowest);
-            if (presetType === 'turbo') {
-              return generateBlindSchedule({
-                lowestChip: lowest,
-                startingStack: estStartingStack,
-                levelDurationMinutes: 15,
-                breakDurationMinutes: Number(breakDurationMinutes) || 10,
-                breakEveryLevels: 4,
-                desiredMinutes: 180,
-                chipDenominations: defaultDenomsFor(lowest),
-                speed: 'turbo',
-                anteType,
-                bombPot: false,
-              });
-            }
-            return generateBlindSchedule({
-              lowestChip: lowest,
-              startingStack: estStartingStack,
-              levelDurationMinutes: 20,
-              breakDurationMinutes: Number(breakDurationMinutes) || 10,
-              breakEveryLevels: 4,
-              desiredMinutes: 0,
-              chipDenominations: defaultDenomsFor(lowest),
-              speed: 'balanced',
-              anteType,
-              bombPot: false,
-            });
+            return defaultScheduleFor(lowest, presetType);
           };
 
           const handleDenomsChange = (newDenoms) => {
@@ -1682,23 +1634,11 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                 </div>
 
                 {isShortDeck ? (
-                  <div className="flex flex-wrap items-end gap-3">
-                    <div className="flex-1 min-w-[140px]">
-                      <label className="text-xs text-amber-300 font-semibold block mb-1">
-                        Ante
-                      </label>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={anteAmount !== '' ? anteAmount : '25'}
-                        onChange={(e) => setAnteAmount(e.target.value)}
-                        placeholder="25"
-                        className="w-full rounded-md bg-[#15181d] border border-amber-500/40 px-3 py-2 text-white text-sm focus:border-amber-400"
-                      />
-                      <span className="text-[11px] text-slate-400 block mt-1">
-                        Everyone pays {anteAmount || '25'} ante; BTN pays double ({(Number(anteAmount) || 25) * 2}). Action starts left of button (UTG).
-                      </span>
-                    </div>
+                  <div className="rounded-lg border border-[#2a2f37] bg-[#15181d] p-3 text-[11px] text-slate-400 leading-relaxed">
+                    Short deck ante structure: every player posts the level's{' '}
+                    <span className="text-amber-200 font-semibold">small blind</span> as an ante and the{' '}
+                    <span className="text-emerald-300 font-semibold">button posts the level's big blind</span>. There are
+                    no blinds and no big blind ante.
                   </div>
                 ) : !isBombVariant && (
                   <div className="flex flex-wrap items-end gap-3">
@@ -1714,26 +1654,12 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                         </div>
                       </>
                     )}
-                    <div className="min-w-[160px] flex-1">
-                      <label className="text-xs text-slate-400 block mb-1">Ante / Blind Structure</label>
-                      <select
-                        value={anteType}
-                        onChange={(e) => {
-                          const t = e.target.value;
-                          setAnteType(t);
-                          if (t === 'traditional') setAnteAmount(suggestAnte(bigBlind));
-                          else if (t === 'bba' || t === 'btn_ante') setAnteAmount(Number(bigBlind));
-                          else if (t === 'sb_half_ante') setAnteAmount(Math.max(1, Math.round(Number(bigBlind) * 0.5)));
-                          else setAnteAmount(0);
-                        }}
-                        className="w-full rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm"
-                      >
-                        <option value="none">No ante</option>
-                        <option value="bba">Big blind ante (BBA)</option>
-                        <option value="sb_half_ante">Big blind half ante (0.5 BB)</option>
-                        <option value="btn_ante">Button ante (BTN 1 BB)</option>
-                      </select>
-                    </div>
+                  </div>
+                )}
+
+                {!isBombVariant && !isShortDeck && (
+                  <div className="text-[11px] text-slate-400">
+                    Antes: big blind ante (1 BB) on every level.
                   </div>
                 )}
 
@@ -2108,7 +2034,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                   </div>
                 </div>
 
-                <BlindScheduleEditor schedule={strippedSchedule} onChange={setSchedule} anteType={anteType} chipDenominations={chipDenoms} allowBreaks={!isGoMode} isBombPot={isBombVariant} />
+                <BlindScheduleEditor schedule={strippedSchedule} onChange={setSchedule} anteType={anteType} chipDenominations={chipDenoms} allowBreaks={!isGoMode} isBombPot={isBombVariant} isShortDeck={isShortDeck} />
 
                 <div className="rounded-xl border border-emerald-500/30 bg-[#141c18] p-3.5 shadow-sm">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400 mb-2 flex items-center gap-1.5">

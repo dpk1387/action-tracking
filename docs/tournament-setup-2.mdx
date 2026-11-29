@@ -1,107 +1,45 @@
 ---
-title: "Tournament Setup"
+title: "Tournament Director Setup"
 ---
 
-# **Tournament Director Setup**
+## General
 
-Use this page to configure the tournament before play begins. Set the tournament name, starting stack, player count, buy-in, blind schedule, and payout structure, then launch the event.
+Enter the tournament name, starting stack, number of tables, buy-in, currency and level length. The starting field does not include late registrations.
 
-## **General & Rules**
+## Late registration
 
-Enter:
+Enable it and choose the last level at which players may join.
 
-- tournament name
-- starting stack
-- number of tables
-- player name entry timing
-- buy-in
-- currency
-- level length
+## Tournament type
 
-The starting player count does not include players who may register late.
+- **Freezeout** — busted players are out.
+- **Re-entry** — busted players may buy back in, with a re-entry limit (1 by default).
+- **Rebuy** — players still in may buy chips back, plus an optional add-on at the first break (1 buy-in for 1.5x the starting stack by default).
+- **Bounty** — every player carries a bounty; busting them pays it out.
+- **Mystery Bounty** — busting a player opens an envelope with a prize amount.
 
-### **Late Registration**
-
-Enable late registration if players may join the tournament after it has started. If this option is enabled, set the level at which late registration closes.
-
-### **Tournament Type**
-
-Choose from six tournament formats:
-
-1. Freezeout
-   - Players are eliminated permanently.
-   - This is the default format.
-2. Re-entry
-   - Eliminated players may re-enter the tournament.
-   - By default, the maximum number of re-entries is 1.
-3. Rebuy
-   - Players who are still in the tournament may rebuy chips.
-   - By default, they receive a stack equal to their original starting stack for the cost of one buy-in.
-
-   Allow add-on:
-   - Players may buy an additional stack at a discounted rate.
-   - By default, one buy-in buys 1.5x the original starting stack.
-4. Bounty
-   - Every player has a bounty on their head.
-   - Busting a player pays out that bounty.
-5. Mystery Bounty
-   - Bust a player to reveal a bounty envelope.
-   - The prize amount is determined by the envelope.
-
-<Card title="Bounty Tournaments" type="note" horizontal>
-  For a bounty tournament, enter the bounty amount for each player. For a mystery bounty tournament, configure the envelope values and quantities.
+<Card title="Bounty tournaments" type="note">
+  Enter each player's bounty for a bounty tournament. For a mystery bounty, set the envelope values and how many of each.
 </Card>
 
-## **Levels & Chips**
+## Levels and chips
 
-Set the tournament structure here.
+- **Ante** — always a 1 BB big blind ante.
+- **Chip denominations** — every chip in play; the schedule scales from the smallest.
+- **Structure** — Balanced (16 levels), Turbo (12) or Deep (20), each with breaks and color-ups built in. Edit any level, or start from the last saved structure.
 
-Ante
+## Players
 
-- Choose the ante structure.
-- By default, the game uses a big blind ante.
+Enter the roster now, or leave it empty and add players as they register. Do not include players you expect to register late.
 
-Chip denominations
+## Payouts
 
-- Select every chip denomination being used.
-- This determines the default blind structure.
+Three columns: places, pay type and amount.
 
-Blind schedule and break intervals
+- **Places** take a single value (5) or a range (5–9).
+- **Pay type** is % of pool or a fixed amount.
+- A bracket that covers several places is split evenly across them.
 
-- A default 12-level schedule is provided.
-- Adjust the schedule to match your tournament needs.
-
-## **Players Roster**
-
-Enter each player’s name in the roster. Do not include players who will register late. If you instead choose to enter player names later, do not enter anything.
-
-## **Payout Structure**
-
-The payout structure includes three columns:
-
-- Places
-- Pay type
-- Amount
-
-Places
-
-- Enter the finish positions in the current pay bracket.
-- You can use either single values, such as 5, or ranges, such as 5–9.
-
-Pay type
-
-- Choose between:
-  - % of pool
-  - Fixed amount
-
-Amount
-
-- Enter the payout for the selected bracket.
-- If a payout bracket covers multiple places, the total prize money in that bracket is split evenly among the players in that range.
-
-<Card title="Simultaneous Eliminations" type="note">
-  Choose how players eliminated simultaneously should be ranked
-
-  - Split Evenly: shared prize money is split equally among tied players.
-  - Rank by Stack: tied players are ordered by chip stack, with larger stacks receiving higher payouts.
+<Card title="Simultaneous eliminations" type="note">
+  **Split evenly** shares the tied prize money. **Rank by stack** pays the bigger stack the higher place.
 </Card>

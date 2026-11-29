@@ -182,8 +182,8 @@ export function formatBlinds(hand) {
     return `${fmt(bombAmt)} Ante (${label})`;
   }
   if (hand.variant === 'short_deck') {
-    const ante = Number(hand.anteAmount) || (hand.mode === 'cash' ? 1 : Number(hand.bigBlind) || 1);
-    return `${fmt(ante)} Ante (BTN ${fmt(ante * 2)})`;
+    const { ante, btnTotal } = shortDeckPosting(hand);
+    return `${fmt(ante)} Ante (BTN ${fmt(btnTotal)})`;
   }
 
   const sb = fmt(hand.smallBlind);
@@ -237,6 +237,28 @@ export function formatBlinds(hand) {
   }
 
   return `${sb} / ${bb}`;
+}
+
+/**
+ * Short deck (6+) has no blinds: the level's small blind is the ante every
+ * player posts and its big blind is the total the button posts.
+ */
+export function shortDeckPosting(config = {}) {
+  const bb = Number(config.bigBlind) || 0;
+  const ante = Number(config.anteAmount) || (bb > 0 ? bb / 2 : (config.mode === 'cash' ? 1 : 1));
+  const btnTotal = bb > 0 ? bb : ante * 2;
+  return { ante, btnTotal, btnExtra: Math.max(0, btnTotal - ante) };
+}
+
+// Ante that applies at a given level. Short deck reads its ante from the
+// level's small blind instead of the usual ante types.
+export function anteForLevel(hand, bigBlind, levelAnte, levelSmallBlind, levelNum = 1) {
+  if (hand?.variant === 'short_deck') {
+    const sb = parseAmount(levelSmallBlind) ?? Number(levelSmallBlind);
+    if (sb > 0) return sb;
+    return Number(hand.anteAmount) || Number(hand.bigBlind) / 2 || 1;
+  }
+  return calcAnteForType(hand?.anteType, bigBlind, levelAnte, hand?.bbaEarlyHalfAnte, hand?.bbaEarlyHalfAnteLevel, levelNum);
 }
 
 export function getSmallestChip(hand) {
@@ -925,7 +947,7 @@ export function startHand(config, buttonSeat, handNumber) {
   }
 
   if (variant === 'short_deck') {
-    const ante = Number(config.anteAmount) || (config.mode === 'cash' ? 1 : Number(config.bigBlind) || 1);
+    const { ante, btnExtra } = shortDeckPosting(config);
     players.forEach((p) => {
       const a = Math.min(ante, p.stack);
       p.stack -= a;
@@ -934,11 +956,11 @@ export function startHand(config, buttonSeat, handNumber) {
       p.currentBet = 0;
       p.lastAction = { type: 'ante', amount: a };
     });
-    const btnPay = Math.min(ante, players[buttonIndex].stack);
+    const btnPay = Math.min(btnExtra, players[buttonIndex].stack);
     players[buttonIndex].stack -= btnPay;
     players[buttonIndex].totalBet += btnPay;
     players[buttonIndex].currentBet = btnPay;
-    players[buttonIndex].lastAction = { type: 'btn_ante', amount: btnPay + ante };
+    players[buttonIndex].lastAction = { type: 'btn_ante', amount: players[buttonIndex].totalBet };
     players.forEach((p) => { if (p.stack === 0) p.status = 'allin'; });
 
     return {
@@ -2189,6 +2211,32 @@ export function postBlinds(hand) {
   }
   const buttonIndex = h.players.findIndex((p) => p.seat === h.buttonSeat);
   if (buttonIndex === -1) return h;
+  if (h.variant === 'short_deck') {
+    const { ante, btnExtra } = shortDeckPosting(h);
+    h.players.forEach((p) => {
+      const a = Math.min(ante, p.stack);
+      p.stack -= a;
+      p.totalBet += a;
+      p.antePaid = (p.antePaid || 0) + a;
+      p.currentBet = 0;
+      p.lastAction = { type: 'ante', amount: a };
+    });
+    const btnPay = Math.min(btnExtra, h.players[buttonIndex].stack);
+    h.players[buttonIndex].stack -= btnPay;
+    h.players[buttonIndex].totalBet += btnPay;
+    h.players[buttonIndex].currentBet = btnPay;
+    h.players[buttonIndex].lastAction = { type: 'btn_ante', amount: h.players[buttonIndex].totalBet };
+    h.players.forEach((p) => { if (p.stack === 0) p.status = 'allin'; });
+    h.pots = [{ amount: h.players.reduce((s, p) => s + p.totalBet, 0), eligible: h.players.map((p) => p.id) }];
+    h.anteAmount = ante;
+    h.currentBet = btnPay;
+    h.lastRaiseAmount = btnPay || ante;
+    h.raiseLevel = 1;
+    h.currentPlayer = bettingFrozen({ players: h.players, currentBet: btnPay }) ? -1 : firstActiveAfter(h.players, buttonIndex);
+    h.blindsPosted = true;
+    h.message = `Short Deck: ${money(ante, h.currency)} ante (${money(ante + btnPay, h.currency)} on BTN)`;
+    return h;
+  }
   const isThreeBlinds = h.anteType === 'three_blinds' && n >= 3;
   const isFourBlinds = h.anteType === 'four_blinds' && n >= 4;
   const sbIndex = n === 2 ? buttonIndex : (buttonIndex + 1) % n;
@@ -2374,6 +2422,47 @@ export function recomputeBlindsForLevel(hand, newSmallBlind, newBigBlind, newAnt
   const tbIndex = (isThreeBlinds || isFourBlinds) ? (buttonIndex + 3) % n : -1;
   const fbIndex = isFourBlinds ? (buttonIndex + 4) % n : -1;
 
+  h.players.forEach((p) => {
+    p.stack = p.initialStack;
+    p.currentBet = 0;
+    p.totalBet = 0;
+    p.antePaid = 0;
+    p.lastAction = null;
+    p.hasActed = false;
+    p.status = 'active';
+    p._wasCapped = false;
+  });
+
+  if (h.variant === 'short_deck') {
+    const anteVal = Number(newAnte) > 0
+      ? Number(newAnte)
+      : (newSmallBlind > 0 ? newSmallBlind : (Number(h.anteAmount) || 1));
+    const btnTotal = bb > 0 ? bb : anteVal * 2;
+    h.players.forEach((p) => {
+      const a = Math.min(anteVal, p.stack);
+      p.stack -= a;
+      p.totalBet += a;
+      p.antePaid = a;
+      p.lastAction = { type: 'ante', amount: a };
+    });
+    const btnPay = Math.min(Math.max(0, btnTotal - anteVal), h.players[buttonIndex].stack);
+    h.players[buttonIndex].stack -= btnPay;
+    h.players[buttonIndex].totalBet += btnPay;
+    h.players[buttonIndex].currentBet = btnPay;
+    h.players[buttonIndex].lastAction = { type: 'btn_ante', amount: h.players[buttonIndex].totalBet };
+    h.players.forEach((p) => { if (p.stack === 0) p.status = 'allin'; });
+    h.pots = [{ amount: h.players.reduce((s, p) => s + p.totalBet, 0), eligible: h.players.map((p) => p.id) }];
+    h.smallBlind = anteVal;
+    h.bigBlind = btnTotal;
+    h.anteAmount = anteVal;
+    h.currentBet = btnPay;
+    h.lastRaiseAmount = btnPay || anteVal;
+    h.raiseLevel = 1;
+    h.currentPlayer = firstActiveAfter(h.players, buttonIndex);
+    if (bettingFrozen({ players: h.players, currentBet: h.currentBet })) h.currentPlayer = -1;
+    return h;
+  }
+
   const curLevelNum = playableLevelNumber(h.blindSchedule, h.blindLevel);
   const isEarlyNoAnte = h.anteType === 'bba' && h.bbaEarlyHalfAnte && curLevelNum <= (Number(h.bbaEarlyHalfAnteLevel) || 2);
 
@@ -2397,17 +2486,6 @@ export function recomputeBlindsForLevel(hand, newSmallBlind, newBigBlind, newAnt
     : isSBHalfAnte
     ? Math.round((Number(bb) || 0) * 0.5 * 100) / 100
     : (newAnte || 0);
-
-  h.players.forEach((p) => {
-    p.stack = p.initialStack;
-    p.currentBet = 0;
-    p.totalBet = 0;
-    p.antePaid = 0;
-    p.lastAction = null;
-    p.hasActed = false;
-    p.status = 'active';
-    p._wasCapped = false;
-  });
 
   if (effectiveAnteType === 'traditional' && ante > 0) {
     h.players.forEach((p) => {

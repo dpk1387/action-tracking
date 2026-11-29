@@ -77,11 +77,17 @@ export default function HandHistoryCard({ h, displayUnit = 'chips', isLive = fal
               {(h.doubleBoard || h.variant === 'double_board_bomb_pot') ? 'Double Board Bomb pot' : 'Bomb pot'}
             </>
           ) : (
+            h.variant === 'short_deck' ? (
+              <>
+                Ante {money(h.anteAmount, h.currency)} · BTN {money(h.bigBlind, h.currency)}
+              </>
+            ) : (
             <>
               Blinds {money(h.smallBlind, h.currency)} / {money(h.bigBlind, h.currency)}
               {h.anteType === 'three_blinds' ? ` · 3B ${money(h.thirdBlind || (h.bigBlind * 2), h.currency)}` : h.anteType === 'bba' ? ` · BBA ${money(h.anteAmount || h.bigBlind, h.currency)}` : h.anteType === 'btn_ante' ? ` · BTN Ante ${money(h.anteAmount || h.bigBlind, h.currency)}` : h.anteType === 'sb_half_ante' ? ` · BB 1/2 Ante ${money(h.anteAmount || Math.round(h.bigBlind * 0.5), h.currency)}` : h.anteType === 'traditional' ? ` · Ante ${money(h.anteAmount, h.currency)}` : ''}
               {h.bombPot ? ' · Bomb pot' : ''}
             </>
+            )
           )}
           {h.killPot ? (h.halfKill ? ' · Half-kill' : ' · Kill pot') : ''}
         </div>

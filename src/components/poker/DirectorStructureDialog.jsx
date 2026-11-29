@@ -187,7 +187,7 @@ export default function DirectorStructureDialog({
       return initialData.clock.blindSchedule;
     }
     const lowest = chipDenominations.length ? Math.min(...chipDenominations) : 25;
-    return defaultScheduleFor(lowest);
+    return defaultScheduleFor(lowest, initialData.generatorSpeed || 'balanced');
   });
   const [breakDurationMinutes, setBreakDurationMinutes] = useState(
     initialData.breakDurationMinutes != null ? initialData.breakDurationMinutes : 10
@@ -205,7 +205,7 @@ export default function DirectorStructureDialog({
   const [colorUpBreaksOnly, setColorUpBreaksOnly] = useState(
     Boolean(initialData.colorUpBreaksOnly ?? initialData.clock?.colorUpBreaksOnly)
   );
-  const [generatorSpeed, setGeneratorSpeed] = useState(initialData.generatorSpeed || 'balanced'); // 'balanced' | 'turbo'
+  const [generatorSpeed, setGeneratorSpeed] = useState(initialData.generatorSpeed || 'balanced'); // 'balanced' | 'turbo' | 'deep'
 
   // Player Names (empty by default, do not preload with fillers)
   const [playerNamesInput, setPlayerNamesInput] = useState(() => {
@@ -286,7 +286,7 @@ export default function DirectorStructureDialog({
     setChipDenominations(newDenoms);
     if (newDenoms.length > 0) {
       const lowest = Math.min(...newDenoms);
-      const newSched = defaultScheduleFor(lowest);
+      const newSched = defaultScheduleFor(lowest, generatorSpeed);
       handleScheduleChange(newSched);
     }
   };
@@ -1470,29 +1470,28 @@ export default function DirectorStructureDialog({
                     <label className="block text-[11px] font-semibold text-slate-300 uppercase tracking-wider mb-1">
                       Structure Speed
                     </label>
-                    <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#1e2227] p-0.5 border border-[#2a2f37]">
-                      <button
-                        type="button"
-                        onClick={() => setGeneratorSpeed('balanced')}
-                        className={`py-1 text-center rounded text-xs font-medium cursor-pointer transition-colors ${
-                          generatorSpeed === 'balanced'
-                            ? 'bg-[#4a5a4a] text-white'
-                            : 'text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        Balanced
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setGeneratorSpeed('turbo')}
-                        className={`py-1 text-center rounded text-xs font-medium cursor-pointer transition-colors ${
-                          generatorSpeed === 'turbo'
-                            ? 'bg-[#4a5a4a] text-white'
-                            : 'text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        Turbo
-                      </button>
+                    <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#1e2227] p-0.5 border border-[#2a2f37]">
+                      {[
+                        { id: 'balanced', label: 'Balanced' },
+                        { id: 'turbo', label: 'Turbo' },
+                        { id: 'deep', label: 'Deep' },
+                      ].map((sp) => (
+                        <button
+                          key={sp.id}
+                          type="button"
+                          onClick={() => {
+                            setGeneratorSpeed(sp.id);
+                            handleScheduleChange(defaultScheduleFor(Math.min(...(chipDenominations.length ? chipDenominations : [25])), sp.id));
+                          }}
+                          className={`py-1 text-center rounded text-xs font-medium cursor-pointer transition-colors ${
+                            generatorSpeed === sp.id
+                              ? 'bg-[#4a5a4a] text-white'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {sp.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 </div>
@@ -1560,7 +1559,7 @@ export default function DirectorStructureDialog({
                     type="button"
                     onClick={() => {
                       const lowest = chipDenominations.length ? Math.min(...chipDenominations) : 25;
-                      handleScheduleChange(defaultScheduleFor(lowest));
+                      handleScheduleChange(defaultScheduleFor(lowest, generatorSpeed));
                     }}
                     className="text-xs px-2.5 py-1 rounded-md bg-[#2a2f37] hover:bg-[#363c45] text-slate-300 border border-[#2a2f37] cursor-pointer"
                   >

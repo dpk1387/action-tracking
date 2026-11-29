@@ -173,7 +173,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
     if (!canMinRaise) return;
     onAction(isBet ? 'bet' : 'raise', minRaise);
   };
-  const minRaiseLabel = `${isBet ? 'Min bet' : 'Min raise'} ${money(minRaise, cur)}`;
+  const minRaiseLabel = `Min ${money(minRaise, cur)}`;
 
   const handleFold = () => {
     if (canCheck) {

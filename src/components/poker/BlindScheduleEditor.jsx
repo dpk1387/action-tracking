@@ -4,9 +4,9 @@ import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import { suggestAnte, formatKM, parseAmount } from '@/lib/poker';
 import { suggestNextBlinds, suggestNextAnte } from '@/lib/tournamentStructures';
 
-export default function BlindScheduleEditor({ schedule, onChange, anteType, chipDenominations, allowBreaks = true, isBombPot = false }) {
-  const isBBA = !isBombPot && anteType === 'bba';
-  const isBtnAnte = !isBombPot && anteType === 'btn_ante';
+export default function BlindScheduleEditor({ schedule, onChange, anteType, chipDenominations, allowBreaks = true, isBombPot = false, isShortDeck = false }) {
+  const isBBA = !isBombPot && !isShortDeck && anteType === 'bba';
+  const isBtnAnte = !isBombPot && !isShortDeck && anteType === 'btn_ante';
   const isSBHalfAnte = !isBombPot && anteType === 'sb_half_ante';
   const isNone = !isBombPot && (anteType === 'none' || anteType === 'three_blinds');
   const isTraditional = isBombPot || anteType === 'traditional';
@@ -24,7 +24,8 @@ export default function BlindScheduleEditor({ schedule, onChange, anteType, chip
       if (idx !== i) return l;
       const item = ensureType(l);
       const next = { ...item, [field]: value };
-      if (next.type === 'level' && (isBBA || isBtnAnte) && field === 'bigBlind') next.ante = value;
+      if (next.type === 'level' && isShortDeck && field === 'smallBlind') next.ante = value;
+      else if (next.type === 'level' && (isBBA || isBtnAnte) && field === 'bigBlind') next.ante = value;
       else if (next.type === 'level' && isSBHalfAnte && field === 'bigBlind') next.ante = formatKM(Math.max(1, Math.round((parseAmount(value) ?? Number(value)) * 0.5)));
       else if (next.type === 'level' && isTraditional && field === 'bigBlind') next.ante = formatKM(suggestAnte(parseAmount(value) ?? Number(value)));
       return next;
@@ -48,7 +49,9 @@ export default function BlindScheduleEditor({ schedule, onChange, anteType, chip
       type: 'level',
       smallBlind: suggestion.smallBlind,
       bigBlind: suggestion.bigBlind,
-      ante: (isBBA || isBtnAnte)
+      ante: isShortDeck
+        ? suggestion.smallBlind
+        : (isBBA || isBtnAnte)
         ? suggestion.bigBlind
         : isSBHalfAnte
         ? Math.max(1, Math.round(suggestion.bigBlind * 0.5))
@@ -284,6 +287,8 @@ export default function BlindScheduleEditor({ schedule, onChange, anteType, chip
                           value={
                             isBombPot
                               ? (item.ante ?? '')
+                              : isShortDeck
+                              ? (item.ante ?? item.smallBlind ?? '')
                               : (isBBA || isBtnAnte)
                               ? item.bigBlind
                               : isSBHalfAnte
@@ -292,7 +297,7 @@ export default function BlindScheduleEditor({ schedule, onChange, anteType, chip
                               ? (item.ante != null && item.ante !== '' ? item.ante : suggestAnte(parseAmount(item.bigBlind) ?? Number(item.bigBlind)))
                               : (item.ante || 0)
                           }
-                          disabled={!isBombPot && (isBBA || isBtnAnte || isSBHalfAnte || isNone)}
+                          disabled={!isBombPot && (isBBA || isBtnAnte || isSBHalfAnte || isNone || isShortDeck)}
                           placeholder={isBombPot ? 'Ante' : undefined}
                           onChange={(e) => updateRow(i, 'ante', e.target.value)}
                           onBlur={(e) => {

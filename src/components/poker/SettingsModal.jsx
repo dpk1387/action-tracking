@@ -54,6 +54,7 @@ function GoPlayerSettings({ onClose, goPlayerName, goPlayerPrefs = {}, takenPins
   const peekMode = goPlayerPrefs.peekMode === 'hold' ? 'hold' : 'tap';
   const handoffMode = goPlayerPrefs.handoffMode === 'pin' || goPlayerPrefs.handoffMode === 'both' ? goPlayerPrefs.handoffMode : 'hold';
   const confirmAllIn = Boolean(goPlayerPrefs.confirmAllIn);
+  const pinAllIn = Boolean(goPlayerPrefs.pinAllIn);
   const [pinDraft, setPinDraft] = useState('');
   const [pinMsg, setPinMsg] = useState('');
 
@@ -244,9 +245,29 @@ function GoPlayerSettings({ onClose, goPlayerName, goPlayerPrefs = {}, takenPins
           </button>
         </div>
 
+        <div className={rowBorder}>
+          <div>
+            <div className="font-bold text-white flex items-center gap-1.5">
+              <KeyRound size={13} className="text-amber-400" />
+              PIN for All-In
+            </div>
+            <div className="text-[11px] text-slate-400">
+              {pin ? 'Typing your PIN is required before your whole stack goes in' : 'Turn your passkey PIN on to use this'}
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={!pin}
+            onClick={() => onUpdateGoPlayerPrefs({ pinAllIn: !pinAllIn })}
+            className={`${toggleClass(pinAllIn && Boolean(pin))} ${!pin ? 'opacity-40 cursor-not-allowed' : ''}`}
+          >
+            {pinAllIn && pin ? 'On' : 'Off'}
+          </button>
+        </div>
+
         <div className="flex items-start gap-2 rounded-xl bg-[#12161c] border border-slate-800 px-3 py-2 text-[11px] text-slate-400 leading-relaxed">
           <ShieldCheck size={14} className="text-emerald-400 shrink-0 mt-0.5" />
-          Every turn starts behind a locked screen: hold, your PIN, or both. An open turn re-locks itself when it is left alone, cards hide on their own, and three wrong PINs lock the keypad for 30 seconds and reshuffle the digits.
+          Every turn starts behind a locked screen: hold, your PIN, or both. An open turn re-locks itself when it is left alone, cards hide on their own, and three wrong PINs lock the keypad for 30 seconds and reshuffle the digits. PINs must be unique at the table, so nobody else can open your turn.
         </div>
       </div>
     </ModalFrame>

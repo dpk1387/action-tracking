@@ -1,146 +1,57 @@
 ---
 title: "In the Game"
-description: "How to use Action Tracking Mode"
+description: "Action Tracking mode: recording actions, fixing mistakes and viewing the table"
 ---
 
-# **Control Menu**
+## Recording actions
 
-Use the control menu to change game settings, manage the hand, and move through the session.
+Tap the action button for the player whose turn it is, or use the shortcut in brackets:
 
-**Undo**: Reverts the most recent action recorded.
+- **Fold** (F)
+- **Check / Call** (C)
+- **Min** (M) — minimum bet or raise
+- **Bet / Raise** (R) — enter the amount, then confirm
+- **All-In / Pot** (Shift+A)
+- **Straddle** (S), when the table allows one
 
-**Settings**: Change various visual settings.
+If a check is available, Fold asks for confirmation first; pressing F twice folds anyway.
 
-**Compact Mode**: An action entry only screen built for smaller devices.
+Odds and outs appear once everyone is all-in, so nobody can slow-roll a decision.
 
-**GO Mode**: Switch the game to GO Mode (e.g. you don't have a deck right now)
+## Control menu
 
-**TV View**, **Spectator View**, and **Share**
+- **Undo** — remove the last action recorded.
+- **Settings** — display options, amounts hidden/shown, dealer button and more.
+- **Compact Mode** — a betting-only layout for phones (full screen button included).
+- **GO Mode** — switch to pass-and-play if there is no physical deck.
+- **Hand History** — every action in the session, plus the PokerStars `.txt` export.
+- **Variant & Side Games** — change the game being played mid-session.
+- **Temp Game** — run one off-schedule game, or make it recurring.
+- **Bomb Pot** — a hand where everyone antes and action starts on the flop (5 BB ante by default).
+- **Rebuy / Cash Out** — cash games: add chips to a player or remove them from the table.
+- **Late Entry** — seat a player who arrived after the first hand.
+- **Structure Setup** — edit blinds, levels and breaks.
+- **Call Clock** — start or cancel the action clock.
+- **End Hand** — close the hand, pick the winner and (optionally) enter hole cards.
+- **End Session** — save the session for later, or discard it.
 
-- Use these options to display the table in different layouts or share public links.
-- See Viewing Options for more detail.
+## Out of turn
 
-**Spectator View**: Allows viewers who are not at the table to follow the hand on another device.
+When a player acts before their turn, record the action with the out-of-turn option. The app applies the same redeal/rollback rules as a live floor would.
 
-**Share**: Copies links for TV and spectator views.
+## All-in view
 
-**Hand History**: Shows all actions taken during the session.
+When no further action is possible, the table switches to list view so the hand can be reviewed:
 
-- You can export hand history to Google Sheets for later review.
+- enter hole cards and community cards as they are dealt,
+- see each player's equity, outs and chop chance, updated as cards come in.
 
-**Variant and Side Games**
+## Viewing the table
 
-- Adjust the game variant, betting structure, and side games.
-- Side games are only available in cash games.
+- **Table view** — the normal table layout.
+- **List view** — broadcast-style list of players and actions.
+- **TV view** — a large display for the room; hide amounts from it if the table should not see them.
+- **Spectator view** — a follow-along link for people not at the table. It shows pot and stacks even when the table view hides them.
+- **Share** — copies the TV and spectator links.
 
-**Temp Game**
-
-- Run a temporary game that is different from the main game.
-- Choose to run it now or make it a recurring game.
-
-**Bomb Pot**
-
-- Run a bomb pot, with many variants available.
-- Default ante is 5 BB.
-
-**Rebuy / Cash Out**
-
-- Cash games only.
-- Enter the amount added for a rebuy.
-- Cashing out removes a player from the table.
-
-**Late Entry / Late Registration**
-
-- Add a new player after the hand has started.
-- Cash games: choose the seat to the left of the player who should sit next to the new arrival.
-- Tournaments: choose the seat or the player to the left of whom the new player should sit.
-
-**Structure Setup**: Update the tournament structure, levels, and related settings.
-
-**Call Clock**
-
-- Available only when the action clock is enabled.
-- Calls the clock on the player with action.
-- Click again to cancel.
-
-**End Hand**: Advances to the next hand.
-
-- Hole cards are optional, but the pot winner must still be selected.
-
-**End Session**: Ends the session and lets you choose whether to save it for later.
-
-## Action Tracking
-
-Click the relevant action button (or use its corresponding keyboard shortcut) to record the action for the current player.
-
-Available actions include:
-
-- Fold (F)
-- Check/Call (C)
-- Bet/Raise (R)
-- Min-bet/Min-raise (M)
-- Straddle (S)
-- Pot (P)
-- All-In (Shift+A)
-
-For a bet or raise, enter the amount before confirming the action.
-
-If checking is available, the Fold button is disabled. If a player accidentally or intentionally folds when a check was available, you can still select Fold and confirm the action (or press F+F) in the follow-up prompt.
-
-### **Out of Turn**
-
-Use the out-of-turn action option to record an action that was taken before the current player’s turn.
-
-The out-of-turn procedure follows standard poker rules and should be applied consistently with the table’s live action.
-
-### **Action History**
-
-Action History shows every action taken during the current hand.
-
-- If amounts are hidden, the action is still shown, but the bet size and updated pot size remain hidden.
-- This view is useful for reviewing the hand flow and confirming player decisions.
-
-## **All-In**
-
-When players are all-in and there is no more action, the display switches to list view so that the table can review the full hand state clearly.
-
-At this stage:
-
-- Enter each player’s hole cards
-- Enter any community cards already dealt
-- Review each player’s equity and win percentage
-- See outs if a player is behind
-- View the chance of a chop if a chop is possible
-
-As new community cards are dealt, enter them into the tracker so that equity, outs, and chop chances update in real time.
-
-## **Viewing Options**
-
-Use viewing options to change how the table is displayed during play.
-
-Table View
-
-- The standard in-game view.
-- Shows the table layout and player positions.
-
-List View
-
-- Displays the hand in a broadcast-style list format.
-- Useful for clear review of player actions and board state.
-
-TV View
-
-- Designed for a screen placed near the table or in a dedicated display area.
-
-Spectator View
-
-- Intended for viewers not sitting at the table or at the tournament venue.
-- This view shows pot size and stack values even when amounts are hidden.
-
-Share
-
-- Copies links to the TV and spectator views so they can be shared with others.
-
-<Note>
-  When players are all-in, all viewing modes switch to list view so everyone can see the hole cards, community cards, equity, and outs for each player.
-</Note>
+All views switch to list view automatically for an all-in.

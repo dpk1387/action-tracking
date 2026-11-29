@@ -2,24 +2,35 @@
 title: "GO Mode"
 ---
 
-GO Mode is a deckless pass & play version of poker where one phone is passed around and your entire group can play NLH without a deck or a surface for cards!
+GO Mode is a deckless pass-and-play game: one phone is passed around and the whole table plays without a deck, chips or a surface for cards.
 
-Setup for a GO Mode game is the exact same as in Action Tracker mode, but with an additional **Stack Approximation** setting. Because there are no physical chips, Stack Approximation gives players an estimate of a player's stack. While Exact stack is provided as an option, we recommend you only give a good estimate of other stacks instead of the exact amount.
+Setup is the same as Action Tracker, plus **Stack Approximation**. Because there are no chips, other players only see a rounded stack instead of an exact number. **Exact** is available, but rounded stacks are recommended.
 
-## Game Security
+## Game security
 
-Because game integrity is very important, after a player takes their action and passes it to you, a screen verifying it is your action shows up to prevent misclicks.
+After a player acts, the phone is passed on. Before that player sees their own screen, the app shows a verification step so the phone cannot be handed to the wrong person and a bet cannot be entered for someone else:
 
-## Game Controls
+- **Verification modal** — it names the player who is next to act; that player presses and holds to open their own screen.
+- **Passkey** — instead of (or as well as) the modal, each player can get a short numeric code that only they know. The code is entered before their betting screen opens.
 
-**Show stacks**: Show all other player's stacks, rounded based on your Exact Approximation setting.
+Both are per player, under **Settings → Player Settings**:
 
-**Show/hide cards**: Show or hide your hole cards.
+- **Open Turn With**: Hold (press and hold), PIN, or Both.
+- **Passkey PIN**: 2 to 4 digits, unique at the table. It also locks your hole cards, so nobody sees them if the phone is passed too early.
+- **PIN for All-In**: type your PIN before your whole stack goes in.
+- **Auto re-lock**: an open turn locks itself again after 15–120 seconds without a tap.
+- **Hide cards after**: cards re-hide on their own.
+- Three wrong PINs in a row lock the keypad for 30 seconds and reshuffle the digits, so a neighbour cannot brute-force a short code.
 
-**Switch Mode**: Switch to Action Tracker Mode (e.g. if you now have a space to play with a physical deck)
+## Controls
 
-**History**: View the hand history. 
+- **Show stacks** — show other players' stacks, rounded as above.
+- **Show/hide cards** — reveal or hide your hole cards.
+- **Switch mode** — move to Action Tracker if a physical deck and table become available.
+- **History** — hand history for the session.
+- **Settings** — visual options.
+- **End** — finish the session, with the option to save or discard it.
 
-**End**: End the session, with the option to save or discard the session.
+## Busted players
 
-**Settings**: Change the visual settings of the game.
+When a player busts, the app always offers a way to keep playing: re-entry where the tournament format allows it, or a rebuy while the structure's rebuy conditions are met. Heads-up games no longer end because one player ran out of chips mid-session.

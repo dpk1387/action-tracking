@@ -544,6 +544,8 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                           <div className="text-xs text-slate-400">
                             {s.isDirector
                               ? `Tournament Director – Level ${s.currentLevel || 1} (${s.remainingPlayers ?? 0} / ${s.totalPlayers ?? 0} players)`
+                              : s.variant === 'short_deck'
+                              ? `${s.mode === 'cash' ? 'Cash' : 'Tournament'} – Ante ${money(s.anteAmount, s.currency)} / BTN ${money(s.bigBlind, s.currency)}`
                               : `${s.mode === 'cash' ? 'Cash' : 'Tournament'} – Blinds ${s.mode === 'tournament' ? `${s.smallBlind} / ${s.bigBlind}` : `${money(s.smallBlind, s.currency)} / ${money(s.bigBlind, s.currency)}`}`}
                           </div>
                           <div className="flex items-center gap-1.5 mt-1 text-xs text-slate-500">

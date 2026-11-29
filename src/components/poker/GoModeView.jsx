@@ -180,6 +180,8 @@ export default function GoModeView({
   const requireTurnPin = handoffMode !== 'hold' && Boolean(cpPin);
   const pinSlots = Math.max(2, Math.min(4, cpPin.length || 3));
   const confirmAllIn = Boolean(cpPrefs.confirmAllIn);
+  // Per-player "PIN for all-in": the stack only goes in after the player's own passkey is typed.
+  const pinAllIn = Boolean(cpPrefs.pinAllIn);
 
   // Every player carries their own display prefs; anything unset falls back to the session defaults.
   const prefFor = (p) => (p ? (goPlayerPrefs[p.id] || {}) : {});
@@ -465,6 +467,17 @@ export default function GoModeView({
 
   const needsTurnAck = Boolean(cp && !turnVerified && !isAllInSituation);
 
+  // Returns true when the PIN prompt was opened instead of submitting the all-in.
+  const allInNeedsPin = () => {
+    if (!pinAllIn || !cpPin || pinUnlocked) return false;
+    setPinPurpose('action');
+    setPinEntry('');
+    setPinError('');
+    setPinPromptOpen(true);
+    setConfirmAllInOpen(false);
+    return true;
+  };
+
   // Three wrong PINs in a row lock the keypad for 30s, so a neighbour cannot brute-force 3 digits.
   const pinLockRemaining = Math.max(0, Math.ceil((pinLockedUntil - now) / 1000));
   const pinLocked = pinLockRemaining > 0;
@@ -481,7 +494,10 @@ export default function GoModeView({
         setPinPromptOpen(false);
         setPinEntry('');
         setPinFails(0);
-        if (pinPurpose === 'turn') {
+        if (pinPurpose === 'action') {
+          setPeekCards(false);
+          submitGoAction('raise', effectiveMaxRaise);
+        } else if (pinPurpose === 'turn') {
           // Opening a turn with the PIN also unlocks that player's own cards.
           setGatePinOk(true);
           if (handoffMode === 'pin') setTurnVerified(true);
@@ -668,7 +684,7 @@ export default function GoModeView({
       if (e.shiftKey && (e.key === 'a' || e.key === 'A')) {
         e.preventDefault();
         if (cp && effectiveMaxRaise > 0) {
-          submitGoAction('raise', effectiveMaxRaise);
+          if (!allInNeedsPin()) submitGoAction('raise', effectiveMaxRaise);
         }
         return;
       }
@@ -1523,7 +1539,7 @@ export default function GoModeView({
             {/* All In / Pot Limit Max Button */}
             <button
               type="button"
-              onClick={() => (confirmAllIn ? setConfirmAllInOpen(true) : submitGoAction('raise', effectiveMaxRaise))}
+              onClick={() => (confirmAllIn ? setConfirmAllInOpen(true) : (allInNeedsPin() || submitGoAction('raise', effectiveMaxRaise)))}
               className="py-3 rounded-xl bg-gradient-to-r from-rose-600 to-red-700 hover:from-rose-500 hover:to-red-600 text-white font-black text-sm cursor-pointer transition-all shadow-lg shadow-rose-950/50 border border-rose-500/50"
               title="Shortcut: Shift + A"
             >
@@ -1681,11 +1697,13 @@ export default function GoModeView({
             </div>
             <div className="space-y-1">
               <div className="text-xs font-extrabold text-amber-400 uppercase tracking-widest">
-                {pinPurpose === 'turn' ? 'Turn Locked' : 'Cards Locked'}
+                {pinPurpose === 'action' ? 'All-In Locked' : pinPurpose === 'turn' ? 'Turn Locked' : 'Cards Locked'}
               </div>
               <h3 className="text-xl font-black text-white">Enter {cp.name}&apos;s PIN</h3>
               <p className="text-[11px] text-slate-400">
-                {pinPurpose === 'turn'
+                {pinPurpose === 'action'
+                  ? 'This player asked for their PIN before the whole stack goes in.'
+                  : pinPurpose === 'turn'
                   ? 'Only this PIN can open your turn on the shared device.'
                   : 'Stacks and bets stay visible; only your hole cards are hidden.'}
               </p>
@@ -1835,7 +1853,7 @@ export default function GoModeView({
               </button>
               <button
                 type="button"
-                onClick={() => submitGoAction('raise', effectiveMaxRaise)}
+                onClick={() => { if (!allInNeedsPin()) submitGoAction('raise', effectiveMaxRaise); }}
                 className="flex-1 py-3 rounded-2xl bg-gradient-to-r from-rose-600 to-red-700 hover:from-rose-500 hover:to-red-600 text-white font-black text-sm cursor-pointer shadow"
               >
                 All In

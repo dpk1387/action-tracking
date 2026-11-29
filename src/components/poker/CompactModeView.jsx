@@ -225,7 +225,7 @@ export default function CompactModeView({
     if (!canMinRaise) return;
     onAction(isBet ? 'bet' : 'raise', minRaise);
   };
-  const minRaiseLabel = `${isBet ? 'Min bet' : 'Min raise'} ${money(minRaise, cur)}`;
+  const minRaiseLabel = `Min ${money(minRaise, cur)}`;
 
   const handleKeypadKey = (key) => {
     if (!canRaise || mustAllinToCall || ootPassiveBound) return;
@@ -775,13 +775,17 @@ export default function CompactModeView({
                     {/* Left: Position, Name, Stack */}
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       {/* 1. Position */}
-                      {(showPosition || isBtn) && (
+                      {(showPosition || isBtn || hand?.variant === 'short_deck') && (
                         <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider shrink-0 ${
                           isBtn
                             ? 'bg-amber-400 text-black font-extrabold shadow-sm'
                             : 'bg-black/60 border border-slate-700 text-slate-300'
                         }`}>
-                          {isBtn ? 'BTN' : (posLabel || `S${p.seat}`)}
+                          {hand?.variant === 'short_deck'
+                            ? (isBtn
+                              ? `BTN ${Number(hand.bigBlind || 0).toLocaleString()}`
+                              : `Ante ${Number(p.antePaid || hand.anteAmount || 0).toLocaleString()}`)
+                            : isBtn ? 'BTN' : (posLabel || `S${p.seat}`)}
                         </span>
                       )}
 

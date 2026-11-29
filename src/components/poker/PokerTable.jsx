@@ -108,8 +108,9 @@ export default function PokerTable({
   const tbIndex = (isThreeBlinds || isFourBlinds) ? (buttonIndex + 3) % n : -1;
   const fbIndex = isFourBlinds ? (buttonIndex + 4) % n : -1;
   const isPermBomb = isBombPotVariant(hand.variant) || (Number(hand.smallBlind) === 0 && Number(hand.bigBlind) === 0 && Boolean(hand.bombPot));
-  const sbSeat = isPermBomb ? null : hand.players[sbIndex]?.seat;
-  const bbSeat = isPermBomb ? null : hand.players[bbIndex]?.seat;
+  const isShortDeckTable = hand.variant === 'short_deck';
+  const sbSeat = isPermBomb || isShortDeckTable ? null : hand.players[sbIndex]?.seat;
+  const bbSeat = isPermBomb || isShortDeckTable ? null : hand.players[bbIndex]?.seat;
   const tbSeat = isPermBomb ? null : (tbIndex >= 0 ? hand.players[tbIndex]?.seat : null);
   const fbSeat = isPermBomb ? null : (fbIndex >= 0 ? hand.players[fbIndex]?.seat : null);
   const potIsPublic = hand.gameType === 'pl';
@@ -350,15 +351,20 @@ export default function PokerTable({
                     : 'bg-[#15181d] border-[#2a2f37]'
                 }`}
               >
-                {(isButton || (showPosition && (p.seat === bbSeat || p.seat === sbSeat || p.seat === tbSeat || p.seat === fbSeat))) && (
-                  <span className={`absolute -top-2 -right-2 px-1.5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center ${
+                {(isShortDeckTable || isButton || (showPosition && (p.seat === bbSeat || p.seat === sbSeat || p.seat === tbSeat || p.seat === fbSeat))) && (
+                  <span className={`absolute -top-2 -right-2 px-1.5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center whitespace-nowrap ${
                     isButton ? 'bg-white text-[#15181d]'
+                      : isShortDeckTable ? 'bg-[#8a6a3a] text-white'
                       : p.seat === fbSeat ? 'bg-[#5a3a8a] text-white'
                       : p.seat === tbSeat ? 'bg-[#3a7a8a] text-white'
                       : p.seat === bbSeat ? 'bg-[#3a4a8a] text-white'
                       : 'bg-[#8a6a3a] text-white'
                   }`}>
-                    {isButton ? 'D'
+                    {isShortDeckTable
+                      ? (isButton
+                        ? `BTN ${Number(hand.bigBlind || 0).toLocaleString()}`
+                        : `Ante ${Number(p.antePaid || hand.anteAmount || 0).toLocaleString()}`)
+                      : isButton ? 'D'
                       : p.seat === fbSeat ? '4B'
                       : p.seat === tbSeat ? '3B'
                       : p.seat === bbSeat ? 'BB'

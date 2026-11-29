@@ -2,135 +2,60 @@
 title: "Tournament Setup"
 ---
 
-Use this page to configure a tournament before starting play. Set the game format, seating, stacks, blind schedule, and tournament rules, then start tracking the event.
+Set up one tournament table before play: format, seating, stacks, blind schedule and rules.
 
 ## Variants
 
-Choose the game variant:
-
-- NLH
-- PLO4, PLO5, PLO6, PLO8
-- Pineapple (Pineapple, Crazy Pineapple, Lazy Pineapple are available)
-- Short Deck (6+)
-- Super Hold 'Em
+NLH, PLO4/PLO5/PLO6/PLO8, Pineapple / Crazy Pineapple / Lazy Pineapple, Short Deck (6+) and Super Hold 'Em.
 
 ## Seating
 
-The app supports up to 10 seats. Set the number of seats to match the number of players at the table, including players who may join late.
-
-To assign seats:
-
-- Do a seat draw for the tournament table.
-- For any seat that is not occupied, press Occupied to switch it to Empty.
-- For occupied seats, enter the player’s name and starting stack.
+Up to 10 seats. Include seats that are still empty and add players as they arrive. Enter names in the order drawn, mark unused seats **Empty**, and give each player a starting stack.
 
 ## Stacks
 
-Set each player’s starting stack below their name.
+- **Set all stacks** gives everyone the same starting stack.
+- **Enter stack sizes in big blinds** lets you type *100* instead of *50,000*.
+- A blank stack defaults to the structure's standard depth against the smallest chip.
 
-Set all stacks:
+## Antes
 
-- Use this option to give every player the same starting stack.
-- This is useful when all players begin with the same buy-in.
+Tournaments use a **big blind ante of 1 BB** on every level. There is no ante choice to make.
 
-Enter stacks in big blinds:
+**Short Deck (6+)** is the exception: there are no blinds. On each level every player antes the level's small blind and the button posts the level's big blind, so a 100/200 level is a 100 ante and 200 total from the button.
 
-- Toggle this on if you want to enter stack sizes in big blind units instead of raw chip value.
+## Blind schedule
 
-Default stacks:
+Presets come from the shipped structures:
 
-- If no stack is entered for a player, the app automatically assigns 200 times the smallest chip denomination.
+| Structure | Levels |
+| --- | --- |
+| Balanced | 16 |
+| Turbo | 12 |
+| Deep | 20 |
 
-## Ante
+Each preset scales to the lowest chip in play and includes breaks and color-ups. Edit levels, add breaks, or load a saved structure.
 
-Antes are mandatory contributions added to the pot before the hand begins. Blinds are still required even when an ante is enabled.
+A level is timed by minutes (15 by default), by hands (15) or by orbits (2).
 
-Choose one of the following:
+## Action clock
 
-1. No ante
-2. Traditional ante
-   - Every player contributes an ante.
-   - This is usually around 10–20% of the big blind.
-3. Big Blind Ante (BBA) - default for tournaments
-   - The big blind contributes the ante for the whole table.
-   - This is set to 1 big blind.
-   - Two modifiers are available for the Big Blind to pay a 0.5 BB ante:
-     - Short-hand reduction: If the table has N players or less (default 5)
-     - Level reduction: Big Blind pays a half-ante for the first N levels (default 2)
-4. Button Ante (BA)
-   - The button contributes the ante for the whole table.
-   - This is set to 1 big blind.
+- **Call the clock** — a 60 second timer; on expiry the player's hand folds, or checks if checking is free.
+- **Time banks** — each player gets extra thinking time (30 s per bank by default), with 20 s preflop and 40 s postflop base time.
 
-## Action Clock
+## Late registration
 
-Choose how the tournament handles timing:
+Allowed until the level you set (Level 4 by default), then closed.
 
-1. Call the clock
-   - Default for cash games and tournaments.
-   - If the timer expires, the acting player’s hand is automatically folded if folding is allowed.
-   - If checking is possible, the action may be automatically checked instead.
-   - The default timer is 60 seconds.
-2. Time banks
-   - Give each player a set number of time banks.
-   - By default, each time bank adds 30 seconds.
-   - You can schedule additional time banks with the Add Chip Rule option.
-   - If time banks are enabled, you must also configure the base thinking time.
-   - The default is:
-     - 20 seconds preflop
-     - 40 seconds postflop
+## Tournament format
 
-## Late Registration
+- **Freezeout** — a busted player is out.
+- **Re-entry** — a busted player can buy back in, up to the re-entry limit (1 by default). Each re-entry adds a full starting stack and its buy-in to the prize pool.
+- **Rebuy** — players still in the tournament can buy chips back, either any time or only under the conditions set in the structure (for example below a stack threshold, or before a given level). **Allow add-on** adds the usual 1 buy-in for 1.5x the starting stack at the first break.
+- **Bounty** / **Mystery Bounty** — each player carries a bounty; busting them collects it (mystery bounties reveal an envelope value).
 
-Allow players to join the tournament late.
+A rebuy button only appears when the structure actually allows rebuys and its conditions are met.
 
-Set the last level for late registration:
+## Chip denominations
 
-- By default, late registration is allowed until Level 4.
-- After that point, no additional late entries are allowed.
-
-## Tournament Format
-
-Choose from the following tournament formats:
-
-1. Freezeout
-   - If you are eliminated, you are out.
-   - This is the default format.
-2. Re-entry
-   - Players who are eliminated can re-enter the tournament.
-   - By default, the maximum number of re-entries is 1.
-3. Rebuy
-   - Players who have not been eliminated may rebuy chips.
-   - By default, they receive a stack equal to their original starting stack at the cost of the buy-in.
-
-   Allow add-on:
-   - This usually gives a better value for chips.
-   - By default, the add-on costs 1 buy-in for 1.5x the original starting stack.
-   - Any player may purchase an add-on at any time.
-4. Bounty
-   - Each player has a bounty on their head.
-   - Bust a player to collect their bounty.
-5. Mystery Bounty
-   - Starting at the specified time, busting a player opens an envelope and awards the amount inside.
-
-## Chip Denominations
-
-Select all chip denominations used in the tournament.
-
-By default, the selected denominations are 25, 100, 500, 1,000 and 5,000.
-
-## Blind Schedule
-
-Use the Add Level, Add Break, Add Color Up, Remove, and move controls to build the tournament schedule.
-
-Default schedules:
-
-- The default schedule is preloaded for you. Blinds, breaks, and color-ups are pre-planned.
-- By default, levels last 15 minutes and breaks last 10 minutes.
-
-Level timing:
-
-- By default, levels last 15 minutes.
-- You can also time a level by:
-  - hands (default 15)
-  - orbits (default 2)
-- If a level has no specified length, it falls back to the default timing.
+Pick every chip in play (25, 100, 500, 1,000, 5,000 by default). Raises must be makeable with these chips, and the schedule scales from the smallest one.
