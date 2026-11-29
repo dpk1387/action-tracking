@@ -1792,7 +1792,7 @@ export default function GoModeView({
 
             <button
               type="button"
-              onClick={() => { setPinPromptOpen(false); setPinEntry(''); setPinError(''); }}
+              onClick={() => { setPinPromptOpen(false); setPinEntry(''); setPinError(''); setPinPurpose('cards'); }}
               className="w-full py-2 rounded-xl bg-[#222834] hover:bg-[#222834] text-slate-300 text-xs font-bold cursor-pointer"
             >
               Cancel
