@@ -1,72 +1,43 @@
 # Tournament Setup
 
-Use **Structure setup** in **Tournament** mode to configure a single-table tournament (`2–10` seats) with escalating blind levels, chip denominations, pacing schedules, re-entries or rebuys, bounties, and an optional action clock.
+**Structure setup → Tournament** configures a single-table tournament (2–10 seats): levels, chips, pacing, re-entries or rebuys, bounties and an optional action clock.
 
-> **Looking to run a multi-table tournament clock without tracking individual hands?** See [Tournament Director Setup](../tournament-director/tournament-setup.md).
+> For a multi-table clock without hand tracking, see [Tournament Director Setup](../tournament-director/tournament-setup.md).
 
-## Opening Tournament Setup
+1. **Start Poker → Action Tracker Mode**.
+2. Select **Tournament**.
+3. Optional: **Saved structures** (top right) loads, imports or exports a `.json` preset.
 
-1. From the home screen, click **Start Poker → Action Tracker Mode**.
-2. At the top of **Structure setup**, select **Tournament**.
-3. Optionally enter a **Session Name** and pick your **Variant** (defaults to **NLH**; Omaha variants automatically use Pot Limit).
-4. Use **Saved structures** in the top-right to load a previously saved preset, import a `.json` preset file, or save/export your current setup.
+## 1. Players and buy-in
+- **Seats (2–10)**: each seat card has an **Occupied / Empty** toggle for late registration; at least two occupied seats are needed to start.
+- **Stack unit**: **Chips** or **BB**. Blank stacks default to 200 × smallest chip (100 BB in BB mode).
+- **Quick presets**: 25 / 50 / 100 / 150 / 200 BB, or a custom value with **Apply to all**.
+- **Starting button**: **Random** or a seat.
+- **Buy-in**: entry amount (default 50).
+- **Format**:
+  - **Freezeout** — no re-entries or rebuys.
+  - **Re-Entry** — busted players may re-enter up to **Max re-entries** (0 = unlimited) while late registration is open.
+  - **Rebuy** — **Rebuy cost**, **Rebuy chips**, optional **Add-on**, and **Rebuy rules** (cutoff level, max stack to rebuy, max rebuys per player).
+  - **Bounty / Mystery Bounty** — per-knockout bounty, or mystery envelopes.
+- **Late registration**: on/off, **Allowed until end of Level X** (default 3).
 
-The tournament setup screen is organized into four collapsible sections:
+## 2. Structure and pacing
+- **Chip denominations**: the chips in play; used to build valid levels and validate bets.
+- **Level timing**: **Minutes** (default 15, minimum 3), **Hands** (default 15, minimum 2), or **Orbits** (default 2).
+- **Speed presets**: **Turbo (12 levels)**, **Balanced (16)**, **Deep (20)**. These preset schedules are the shipped default structures; picking one fills the schedule with those exact levels.
+- Set a desired total duration and break interval, or generate from the preset directly.
 
-## 1. Players & Buy-in
+## 3. Blinds, antes and schedule
+- **Ante structure**: none, traditional, big blind ante (with optional short-handed and early-level rules), big blind half ante, or button ante.
+- **Short deck** is the exception: the ante is fixed by the schedule — the **small blind column is the per-player ante** and the **big blind column is the button's total**. There is no ante type or ante amount to choose.
+- **Blind schedule editor**: edit small blind, big blind, ante or duration per level; drag to reorder; add levels or breaks; add color-up / chip-race rows (retired chip and replacement).
+- In **GO Mode**, scheduled breaks and color-ups are skipped so play keeps moving.
 
-- **Seats (`2–10`)**: Adjust seat count with **- / +**. In tournaments, each seat card also includes an **Occupied / Empty** toggle so you can reserve empty seats for late registration. At least 2 occupied seats are required to start.
-- **Stack Entry Unit (`Chips` | `BB`)**: Use the segmented **Chips | BB** toggle (defaults to **Chips**; disabled in always-on Bomb Pot variants) to enter starting stacks in raw chips or Big Blinds (`bb`). Switching units converts entered stacks cleanly.
-- **Quick BB Presets & Bulk Set**: Click **`25BB`**, **`50BB`**, **`100BB`**, **`150BB`**, or **`200BB`** to set every seat's stack at once, or enter a custom value and click **Apply to all**. Blank stacks default to **200 × smallest chip** (`100` in BB entry mode, or `100 × BB` at Level 1).
-- **Starting button**: Choose **Random** or a specific seat number for Hand #1.
-- **Buy-in**: Enter the tournament buy-in amount (`50` default).
-- **Tournament Format**:
-  - **Standard (Freezeout)** — Single entry; eliminated players are out.
-  - **Re-Entry** — Eliminated players can re-enter up to **Max re-entries** (`0` = unlimited). Late registration must still be open if enabled.
-  - **Rebuy** — Configure **Rebuy cost**, **Rebuy chips**, optional **Add-on** (**Allow add-on**, **Add-on cost**, **Add-on chips**), and **Rebuy rules** (**Cutoff level**, **Max stack to rebuy** cap, and **Max rebuys per player**).
-  - **Bounty** — Configure a fixed **Bounty** amount awarded per knockout.
-  - **Mystery Bounty** — Enables Mystery Bounty payouts for knockouts.
-- **Late registration**: Toggle **Late registration** on/off and set **Allowed until end of Level X** (`3` default).
+## 4. Advanced (clock and eliminations)
+- **Simultaneous eliminations**: **Equal Rank** (same finish, split tied payouts) or **Rank by Stack** (larger starting stack finishes higher).
+- **Action clock**: off, or **Call the clock** (default 30s), or **Time banks** with one duration for all streets or split preflop/postflop (and per-street if wanted), plus time-bank chips (default 3 banks, +30s each) and scheduled add-ons.
+- **Expiry**: a player who times out checks when facing no bet and folds when facing a bet.
+- The level clock freezes when you save the session.
 
-## 2. Tournament Structure & Pacing
-
-- **Chip denominations**: Select the physical chips in play (used to auto-generate valid blind levels and validate bets).
-- **Level timing**: Choose how levels advance:
-  - **Minutes** — Countdown clock per level (minimum `3` minutes; default `15` min).
-  - **Hands** — Advance every *N* completed hands (minimum `2`; default `15`).
-  - **Orbits** — Advance every *N* dealer-button orbits (minimum `1`; default `2`).
-- **Level Pacing & Blind Structure Generator**:
-  - Pick a speed preset: **Turbo** (`12` levels), **Balanced** (`16` levels), or **Deep** (`20` levels).
-  - Set your **Desired total duration** (minutes, hands, or orbits) and break interval (**Break every X levels**, **Break duration** in minutes, or **Color-up breaks only**).
-  - Click **Generate Blind Schedule** to populate the schedule below automatically.
-
-## 3. Blinds, Antes & Schedule
-
-- **Ante structure**:
-  - **No ante**
-  - **Traditional ante**
-  - **Big blind ante (BBA)** (includes optional **0.5 BB ante when fewer than X players**, default `5`, and **No ante (0) for levels 1 through X**, default `2`)
-  - **Big blind half ante (0.5 BB)**
-  - **Button ante (BTN 1 BB)**
-- **Blind Schedule Editor**: Edit any level's small blind, big blind, ante, or custom duration; drag rows to reorder; add new blind levels or **Breaks**; and toggle **Color-up / Chip Race** breaks (specify the retired chip and replacement chip denomination).
-- **Note**: In **GO Mode**, scheduled break rows and chip-race color-up rows are automatically skipped so play continues without clock stops.
-
-## 4. Advanced (Action Clock, Shot Clock & Eliminations)
-
-Open **Advanced** to configure tournament tiebreakers and player decision clocks (**Note**: GO Mode does not use the Action Clock):
-
-- **Simultaneous Eliminations**: Choose how players eliminated on the exact same hand finish:
-  - **Equal Rank** — Simultaneous eliminations receive the same finishing rank (and split tied payout positions).
-  - **Rank by Stack** — The player with the larger chip stack at the start of the hand finishes higher; players tied in starting stack finish with the same rank.
-- **Off (No clock)** — No turn timer.
-- **Call the clock** — Players or the tracker can manually start a countdown when a player tanks (default **30s**).
-- **Time banks (Shot clock)** — Automatic countdown on every turn:
-  - **Single timer**: One duration for all streets (default **30s**).
-  - **Split (Preflop / Postflop)**: Separate preflop (default **20s**) and postflop (default **40s**) timers, with an option to split **Flop / Turn / River** individually (each defaults to **40s**).
-  - **Time bank chips**: Set **Initial time banks per player** (default `3`), **Seconds added per bank** (default `+30s`), and scheduled time bank add-ons (after a specific level or during a specific break).
-- **Expiration behavior**: If a player's clock runs out (and no time bank is used), the tracker automatically **Checks** when facing no bet or **Folds** when facing a bet.
-- **Timer Freeze on Save**: When you click **End Session → Save Session**, the tournament level clock is completely frozen while you are away from the game, ensuring no time elapses until you re-open and resume play.
-
-## Starting the Tournament
-
-Click **Save & Start Game** to deal Level 1, Hand #1. You can adjust levels, add pre-planned levels, or edit the structure mid-tournament from the **Advanced** menu.
+## Start
+**Save & Start Game** deals level 1, hand 1. Levels, pre-planned levels and the structure can all be edited later from **Advanced**.

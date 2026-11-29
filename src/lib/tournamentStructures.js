@@ -1,4 +1,7 @@
 import { formatKM, parseAmount } from './poker';
+import { STRUCTURE_SHEETS } from './structureSheets';
+
+export { STARTING_STACK_BB } from './structureSheets';
 
 export const LOWEST_DENOMINATIONS = [1, 5, 25, 100, 500];
 
@@ -48,11 +51,52 @@ const brk = (min = 10, race = null) => ({
   race: race ? { retired: formatKM(race.retired), replacement: formatKM(race.replacement) } : null,
 });
 
+// Chips in play per sheet column, used to pick a color-up replacement chip.
+const COLOR_UP_CHAIN = {
+  1: [1, 5, 25, 100],
+  5: [5, 25, 100, 500],
+  25: [25, 100, 500, 1000, 5000],
+  100: [100, 500, 1000, 5000, 25000],
+  500: [500, 1000, 5000, 25000, 100000],
+};
+
+function colorUpReplacement(base, retired) {
+  const chain = COLOR_UP_CHAIN[base] || [base];
+  const idx = chain.indexOf(retired);
+  if (idx >= 0 && idx + 1 < chain.length) return chain[idx + 1];
+  return retired * 5;
+}
+
+export function sheetBaseFor(lowest = 25) {
+  const c = Number(lowest) || 25;
+  const bases = Object.keys(STRUCTURE_SHEETS.balanced).map(Number).sort((a, b) => a - b);
+  return bases.reduce((best, b) => (Math.abs(b - c) < Math.abs(best - c) ? b : best), bases[0]);
+}
+
 /**
- * Standard Default Tournament Structures from Official PDF:
- * Columns: 1, 5, 25, 100, 500
+ * Standard structure for Balanced (16 levels), Turbo (12) or Deep (20):
+ * the matching sheet, in the column for the smallest chip in play.
  */
-export function defaultScheduleFor(lowest = 25) {
+export function defaultScheduleFor(lowest = 25, structure = 'balanced') {
+  const sheet = STRUCTURE_SHEETS[structure] || STRUCTURE_SHEETS.balanced;
+  const base = sheetBaseFor(lowest);
+  const column = sheet[base] || sheet[Object.keys(sheet)[0]];
+  const out = [];
+  column.levels.forEach(([sb, bb], i) => {
+    out.push(lvl(sb, bb));
+    if ((i + 1) % 4 === 0) {
+      const colorUp = column.breaks[(i + 1) / 4 - 1];
+      out.push(colorUp ? brk(10, { retired: colorUp, replacement: colorUpReplacement(base, colorUp) }) : brk(10));
+    }
+  });
+  return out;
+}
+
+/**
+ * Older 19-level standard schedule, kept for saved structures and as a
+ * generator baseline. Columns: 1, 5, 25, 100, 500.
+ */
+export function legacyScheduleFor(lowest = 25) {
   const base = Number(lowest) || 25;
 
   if (base === 1) {

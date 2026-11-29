@@ -187,7 +187,7 @@ export default function DirectorStructureDialog({
       return initialData.clock.blindSchedule;
     }
     const lowest = chipDenominations.length ? Math.min(...chipDenominations) : 25;
-    return defaultScheduleFor(lowest);
+    return defaultScheduleFor(lowest, initialData.generatorSpeed || 'balanced');
   });
   const [breakDurationMinutes, setBreakDurationMinutes] = useState(
     initialData.breakDurationMinutes != null ? initialData.breakDurationMinutes : 10
@@ -282,33 +282,7 @@ export default function DirectorStructureDialog({
     }
   };
 
-  const buildPresetSchedule = (lowest, presetType) => {
-    if (presetType === 'balanced') return defaultScheduleFor(lowest);
-    if (presetType === 'turbo') {
-      return generateBlindSchedule({
-        lowestChip: lowest,
-        startingStack: Number(startingStack) || 10000,
-        levelDurationMinutes: 15,
-        breakDurationMinutes: Number(breakDurationMinutes) || 10,
-        breakEveryLevels: 4,
-        desiredMinutes: 180,
-        chipDenominations: defaultDenomsFor(lowest),
-        speed: 'turbo',
-        anteType,
-      });
-    }
-    return generateBlindSchedule({
-      lowestChip: lowest,
-      startingStack: Number(startingStack) || 10000,
-      levelDurationMinutes: 20,
-      breakDurationMinutes: Number(breakDurationMinutes) || 10,
-      breakEveryLevels: 4,
-      desiredMinutes: 0,
-      chipDenominations: defaultDenomsFor(lowest),
-      speed: 'deep',
-      anteType,
-    });
-  };
+  const buildPresetSchedule = (lowest, presetType) => defaultScheduleFor(lowest, presetType);
 
   // Handle Denominations Change
   const handleDenomsChange = (newDenoms) => {
@@ -1657,7 +1631,7 @@ export default function DirectorStructureDialog({
                     type="button"
                     onClick={() => {
                       const lowest = chipDenominations.length ? Math.min(...chipDenominations) : 25;
-                      handleScheduleChange(defaultScheduleFor(lowest));
+                      handleScheduleChange(defaultScheduleFor(lowest, generatorSpeed));
                     }}
                     className="text-xs px-2.5 py-1 rounded-md bg-[#2a2f37] hover:bg-[#363c45] text-slate-300 border border-[#2a2f37] cursor-pointer"
                   >

@@ -5,9 +5,10 @@ import { money, parseAmount } from '@/lib/poker';
 export default function NextLevelDialog({
   smallBlind, bigBlind, anteAmount, anteType,
   players, currency, chipDenominations,
-  isPreplanner, isBombPot = false, onSave, onChipRace, onClose,
+  isPreplanner, isBombPot = false, shortDeck = false, onSave, onChipRace, onClose,
 }) {
   const bombMode = Boolean(isBombPot || (Number(smallBlind) === 0 && Number(bigBlind) === 0));
+  const isShortDeck = shortDeck && !bombMode;
   const [sb, setSb] = useState(smallBlind);
   const [bb, setBb] = useState(bigBlind);
   const [ante, setAnte] = useState(anteAmount);
@@ -106,9 +107,10 @@ function calcOddChips(stack, retired, replacement) {
     }
     const s = parseAmount(sb) ?? Number(sb);
     const b = parseAmount(bb) ?? Number(bb);
-    const a = anteType !== 'none' ? (parseAmount(ante) ?? Number(ante)) : 0;
+    // Short deck derives the per-player ante from the small blind and the button total from the big blind.
+    const a = isShortDeck ? s : (anteType !== 'none' ? (parseAmount(ante) ?? Number(ante)) : 0);
     if (s <= 0 || b <= 0) return setError('Blinds must be positive.');
-    if (anteType !== 'none' && a <= 0) return setError('Ante must be positive.');
+    if (!isShortDeck && anteType !== 'none' && a <= 0) return setError('Ante must be positive.');
     onSave(s, b, a);
     setAppliedLevel(true);
   };
@@ -168,16 +170,16 @@ function calcOddChips(stack, retired, replacement) {
           {!bombMode && (
             <div className="flex gap-3">
               <div className="flex-1">
-                <label className="text-xs text-slate-400 block mb-1">Small blind</label>
+                <label className="text-xs text-slate-400 block mb-1">{isShortDeck ? 'Small blind (ante)' : 'Small blind'}</label>
                 <input type="text" inputMode="decimal" value={sb} onChange={(e) => setSb(e.target.value)} className="w-full rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm" />
               </div>
               <div className="flex-1">
-                <label className="text-xs text-slate-400 block mb-1">Big blind</label>
+                <label className="text-xs text-slate-400 block mb-1">{isShortDeck ? 'Big blind (button total)' : 'Big blind'}</label>
                 <input type="text" inputMode="decimal" value={bb} onChange={(e) => setBb(e.target.value)} className="w-full rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm" />
               </div>
             </div>
           )}
-          {(bombMode || (anteType !== 'none' && anteType !== 'three_blinds')) && (
+          {(bombMode || (!isShortDeck && anteType !== 'none' && anteType !== 'three_blinds')) && (
             <div>
               <label className="text-xs text-slate-400 block mb-1">
                 Ante {isBBA ? '(= big blind)' : isBtnAnte ? '(= button ante 1 BB)' : isSBHalfAnte ? '(= BB half ante 0.5 BB)' : ''}

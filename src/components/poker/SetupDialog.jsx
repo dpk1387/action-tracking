@@ -149,7 +149,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
     if (initial?.blindSchedule?.length) return initial.blindSchedule;
     const denoms = initial?.chipDenominations || chipDenoms;
     const lowest = [...denoms].sort((a, b) => a - b)[0];
-    return initIsBomb ? bombPotScheduleFor(lowest) : defaultScheduleFor(lowest);
+    return initIsBomb ? bombPotScheduleFor(lowest) : defaultScheduleFor(lowest, initial?.defaultStructureType || 'balanced');
   });
   const omahaVariants = ['plo', 'plo5', 'plo6', 'plo8'];
   const degenVariantLabels = {
@@ -205,7 +205,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
         setAnteAmount(CASH_DEFAULT.anteAmount);
       } else {
         setAnteType('bba');
-        const defSched = defaultScheduleFor(lowest);
+        const defSched = defaultScheduleFor(lowest, defaultStructureType);
         setSchedule(defSched);
         setAnteAmount(Number(defSched[0]?.bigBlind) || 50);
       }
@@ -614,14 +614,19 @@ export default function SetupDialog({ initial, onSave, onClose }) {
       ? players.map((p, idx) => ({ ...p, seat: idx + 1, occupied: true }))
       : players.filter((p) => p.occupied);
     if (occupiedPlayers.length < 2) return failPlayers('At least 2 active players are required.');
-    const effAnte = parseAmount(anteAmount) ?? Number(anteAmount) ?? (isCash ? (isBombVariant ? 5 : 1) : 25);
-    if (isShortDeck && effAnte <= 0) return failBlinds('Ante must be positive.');
+    const shortDeckSB = isCash
+      ? (parseAmount(smallBlind) ?? Number(smallBlind))
+      : (parseAmount(schedFirst.smallBlind) ?? Number(schedFirst.smallBlind));
+    const effAnte = isShortDeck
+      ? shortDeckSB
+      : (parseAmount(anteAmount) ?? Number(anteAmount) ?? (isCash ? (isBombVariant ? 5 : 1) : 25));
+    if (isShortDeck && !(effAnte > 0)) return failBlinds('Ante must be positive.');
 
     const bombLvl1Ante = isBombVariant
       ? (isCash ? effAnte : (parseAmount(schedFirst.ante) ?? Number(schedFirst.ante) ?? 25))
       : 0;
-    const sb = isBombVariant ? 0 : isShortDeck ? 0 : isFL ? Math.max(1, Math.round((parseAmount(smallBet) ?? Number(smallBet)) / 2)) : useScheduleBlinds ? (parseAmount(schedFirst.smallBlind) ?? Number(schedFirst.smallBlind)) : (parseAmount(smallBlind) ?? Number(smallBlind));
-    const bb = isBombVariant ? 0 : isShortDeck ? effAnte : isFL ? (parseAmount(smallBet) ?? Number(smallBet)) : useScheduleBlinds ? (parseAmount(schedFirst.bigBlind) ?? Number(schedFirst.bigBlind)) : (parseAmount(bigBlind) ?? Number(bigBlind));
+    const sb = isBombVariant ? 0 : isFL ? Math.max(1, Math.round((parseAmount(smallBet) ?? Number(smallBet)) / 2)) : useScheduleBlinds ? (parseAmount(schedFirst.smallBlind) ?? Number(schedFirst.smallBlind)) : (parseAmount(smallBlind) ?? Number(smallBlind));
+    const bb = isBombVariant ? 0 : isFL ? (parseAmount(smallBet) ?? Number(smallBet)) : useScheduleBlinds ? (parseAmount(schedFirst.bigBlind) ?? Number(schedFirst.bigBlind)) : (parseAmount(bigBlind) ?? Number(bigBlind));
     const toChips = (val) => {
       let s = parseAmount(val);
       if (s == null) s = Number(val);
@@ -750,7 +755,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
           type: 'level',
           smallBlind: parseAmount(l.smallBlind) ?? Number(l.smallBlind),
           bigBlind: parseAmount(l.bigBlind) ?? Number(l.bigBlind),
-          ante: isBBA ? (parseAmount(l.bigBlind) ?? Number(l.bigBlind)) : anteType === 'none' ? 0 : anteType === 'traditional' ? (l.ante != null && l.ante !== '' ? (parseAmount(l.ante) ?? Number(l.ante)) : suggestAnte(l.bigBlind)) : (parseAmount(l.ante) ?? Number(l.ante || 0)),
+          ante: isShortDeck ? (parseAmount(l.smallBlind) ?? Number(l.smallBlind)) : isBBA ? (parseAmount(l.bigBlind) ?? Number(l.bigBlind)) : anteType === 'none' ? 0 : anteType === 'traditional' ? (l.ante != null && l.ante !== '' ? (parseAmount(l.ante) ?? Number(l.ante)) : suggestAnte(l.bigBlind)) : (parseAmount(l.ante) ?? Number(l.ante || 0)),
           minutes: l.minutes === '' || l.minutes == null ? '' : (Number(l.minutes) > 0 ? Number(l.minutes) : ''),
         };
       }),
@@ -1045,20 +1050,31 @@ export default function SetupDialog({ initial, onSave, onClose }) {
               </div>
             ) : isShortDeck ? (
               <div className="flex flex-wrap items-end gap-3 mb-4">
-                <div className="flex-1 min-w-[140px]">
-                  <label className="text-xs text-amber-300 font-semibold block mb-1">
-                    Ante {sym && `(${sym})`}
-                  </label>
+                <div className="flex-1 min-w-[120px]">
+                  <label className="text-xs text-amber-300 font-semibold block mb-1">Small blind / ante {sym && `(${sym})`}</label>
                   <input
                     type="text"
                     inputMode="decimal"
-                    value={anteAmount !== '' ? anteAmount : '1'}
-                    onChange={(e) => setAnteAmount(e.target.value)}
+                    value={smallBlind !== '' ? smallBlind : '1'}
+                    onChange={(e) => { setSmallBlind(e.target.value); setCashBlindsTouched(true); }}
                     placeholder="1"
                     className="w-full rounded-md bg-[#15181d] border border-amber-500/40 px-3 py-2 text-white text-sm focus:border-amber-400"
                   />
-                  <span className="text-[11px] text-slate-400 block mt-1">
-                    Everyone pays {sym}{anteAmount || '1'} ante; BTN pays double ({sym}{(Number(anteAmount) || 1) * 2}). Action starts left of button (UTG).
+                </div>
+                <div className="flex-1 min-w-[120px]">
+                  <label className="text-xs text-amber-300 font-semibold block mb-1">Big blind / BTN total {sym && `(${sym})`}</label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={bigBlind !== '' ? bigBlind : String((Number(smallBlind) || 1) * 2)}
+                    onChange={(e) => { setBigBlind(e.target.value); setCashBlindsTouched(true); }}
+                    placeholder={String((Number(smallBlind) || 1) * 2)}
+                    className="w-full rounded-md bg-[#15181d] border border-amber-500/40 px-3 py-2 text-white text-sm focus:border-amber-400"
+                  />
+                </div>
+                <div className="w-full">
+                  <span className="text-[11px] text-slate-400 block">
+                    Everyone posts the small blind as an ante; the button posts the big blind in total. Action starts left of the button.
                   </span>
                 </div>
               </div>
@@ -1341,33 +1357,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
 
           const buildPresetSchedule = (lowest, presetType) => {
             if (isBombVariant) return bombPotScheduleFor(lowest);
-            if (presetType === 'balanced') return defaultScheduleFor(lowest);
-            if (presetType === 'turbo') {
-              return generateBlindSchedule({
-                lowestChip: lowest,
-                startingStack: estStartingStack,
-                levelDurationMinutes: 15,
-                breakDurationMinutes: Number(breakDurationMinutes) || 10,
-                breakEveryLevels: 4,
-                desiredMinutes: 180,
-                chipDenominations: defaultDenomsFor(lowest),
-                speed: 'turbo',
-                anteType,
-                bombPot: false,
-              });
-            }
-            return generateBlindSchedule({
-              lowestChip: lowest,
-              startingStack: estStartingStack,
-              levelDurationMinutes: 20,
-              breakDurationMinutes: Number(breakDurationMinutes) || 10,
-              breakEveryLevels: 4,
-              desiredMinutes: 0,
-              chipDenominations: defaultDenomsFor(lowest),
-              speed: 'deep',
-              anteType,
-              bombPot: false,
-            });
+            return defaultScheduleFor(lowest, presetType);
           };
 
           const handleDenomsChange = (newDenoms) => {
@@ -1769,23 +1759,8 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                 </div>
 
                 {isShortDeck ? (
-                  <div className="flex flex-wrap items-end gap-3">
-                    <div className="flex-1 min-w-[140px]">
-                      <label className="text-xs text-amber-300 font-semibold block mb-1">
-                        Ante
-                      </label>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={anteAmount !== '' ? anteAmount : '25'}
-                        onChange={(e) => setAnteAmount(e.target.value)}
-                        placeholder="25"
-                        className="w-full rounded-md bg-[#15181d] border border-amber-500/40 px-3 py-2 text-white text-sm focus:border-amber-400"
-                      />
-                      <span className="text-[11px] text-slate-400 block mt-1">
-                        Everyone pays {anteAmount || '25'} ante; BTN pays double ({(Number(anteAmount) || 25) * 2}). Action starts left of button (UTG).
-                      </span>
-                    </div>
+                  <div className="text-[11px] text-slate-400 mb-3">
+                    Short Deck uses the blind schedule only: the small blind is the ante every player posts and the big blind is the button's total. Action starts left of the button.
                   </div>
                 ) : !isBombVariant && (
                   <div className="flex flex-wrap items-end gap-3">
@@ -2195,7 +2170,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                   </div>
                 </div>
 
-                <BlindScheduleEditor schedule={strippedSchedule} onChange={setSchedule} anteType={anteType} chipDenominations={chipDenoms} allowBreaks={!isGoMode} isBombPot={isBombVariant} />
+                <BlindScheduleEditor schedule={strippedSchedule} onChange={setSchedule} anteType={anteType} chipDenominations={chipDenoms} allowBreaks={!isGoMode} isBombPot={isBombVariant} shortDeck={isShortDeck} />
 
                 <div className="rounded-xl border border-emerald-500/30 bg-[#141c18] p-3.5 shadow-sm">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400 mb-2 flex items-center gap-1.5">

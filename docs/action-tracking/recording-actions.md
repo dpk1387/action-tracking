@@ -1,82 +1,56 @@
 # Recording Actions
 
-The **Action Recorder** tracks every player decision street by street, validates minimum raises and chip denominations, supports Pot-Limit and Fixed-Limit rules, and lets you record out-of-turn actions or undo mistakes.
+The action recorder validates minimum raises, chip denominations, pot-limit and fixed-limit rules, and records out-of-turn actions.
 
-## Standard Betting Controls
+## Betting controls
+- **Fold** — folds; if checking is free it first asks **Confirm muck?**.
+- **Check / Call** — checks, or calls the current bet; shows **All-in** when the player has less than the amount to call.
+- **Bet / Raise** — enter a total amount for the street (`1.5K` and `2M` shorthand accepted) and submit.
+- **Min** — bets or raises the legal minimum.
+- **Pot** — pot-limit maximum (or all-in if the stack is smaller).
+- **All-in** — commits the remaining stack; hidden when no other active player has chips behind.
+- **Straddle** — preflop in no-limit cash games when straddles are enabled and the seat is eligible.
 
-When a player is on the clock, the Action Recorder displays the valid options for their seat:
+Rules the tracker enforces:
+- Raise amounts are **totals for the street**: facing a $10 bet, typing 30 raises to $30.
+- A **short all-in** does not reopen betting for players who already acted.
+- Tournament bets must be makeable with the configured chip denominations.
 
-- **Fold**: Folds the player out of the hand. If the player can check for free, clicking **Fold** first asks **Confirm muck?** so you do not accidentally fold when checking is available.
-- **Check** / **Call**: Checks when facing no bet, or calls the current bet. When a player has fewer chips than the amount to call, the button displays **All-in** for their remaining chips.
-- **Bet / Raise**: Enter a total bet/raise-to amount (supports shorthand such as `1.5K` or `2M`) and click **Bet** / **Raise**.
-- **Min**: Immediately bets or raises to the legal minimum.
-- **Pot** (Pot-Limit games): Bets or raises the maximum legal pot size (or puts the player all-in if their stack is smaller).
-- **All-in**: Moves all remaining chips into the pot. (Disabled if no other active player still has chips behind.)
-- **Straddle**: Available preflop in No-Limit cash games when **Allow straddle** (and optionally **Allow multi-straddle**) is enabled in setup and the seat is eligible.
+## Presets
+- **Preflop multipliers** (left of the chips box) fill the amount without submitting:
+  - Unopened: tournament `2x 2.5x 3x 3.5x`, cash `2.5x 3x 4x 5x`.
+  - Facing a raise: `2.5x 3x 3.5x 4x`.
+- **Postflop**: `1/3`, `1/2`, `2/3`, `Pot`.
+- Tap the amount to type it directly; on phones an on-screen keypad is used instead of the system keyboard.
 
-> **Important rules enforced automatically:**
-> - **Total-to amounts**: Entering a raise amount sets the player's **total commitment on the current street** (for example, facing a `$10` bet, typing `30` raises to `$30` total).
-> - **Short all-ins**: If a player goes all-in for less than a full raise, action is not reopened for players who have already acted on the street.
-> - **Chip denominations (Tournaments)**: Bets must be makeable using the chip denominations configured for the tournament.
+## Layout
+- **Phone / narrow screens**: table on top, betting controls below, with the level clock and blinds in the betting header so nothing needs scrolling. **Full screen** hides the rest of the browser UI.
+- **Desktop**: controls sit beside the table; **All In** takes a full-width row and preflop shortcuts sit left of the chips box. When calling puts a player all-in, only **Fold** and **All In** are shown.
 
-## Quick Bet Presets & Preflop Shortcuts
+## Out-of-turn actions
+Tap the **Out-of-Turn** badge on a seat ahead of the current player to record their intended fold, call or raise; it is applied when action reaches them.
 
-- **Preflop Sizing Shortcuts**: Small shortcut buttons sit directly to the left of the chips text box in both standard and full-screen views. Tapping a shortcut fills the chips input immediately without submitting the action prematurely:
-  - **Unopened / Straddled Pot**:
-    - **Tournament**: `2x`, `2.5x`, `3x`, `3.5x`
-    - **Cash**: `2.5x`, `3x`, `4x`, `5x`
-  - **Opened Pot (Facing a Raise)**:
-    - **Tournament**: `2.5x`, `3x`, `3.5x`, `4x`
-    - **Cash**: `2.5x`, `3x`, `3.5x`, `4x`
-- **Postflop Sizing Presets**: Fractional pot buttons (`1/3`, `1/2`, `2/3`, `Pot`) quickly size postflop bets and raises.
-- **Inline Touch Keypad**: On mobile screens, an inline **BetKeypad** (`0–6` on row 1, `7–9`, `.`, `K`, `⌫` on row 2) lets you enter amounts without pulling up the operating system keyboard.
+## Keyboard shortcuts (desktop)
 
-## Adaptive Layouts & Sizing Flow
-
-The action recorder automatically optimizes its layout depending on screen orientation and viewport size:
-
-- **Mobile Vertical Layout (Full Screen & Standard)**:
-  - Eliminates vertical scrolling on mobile devices by presenting the table view on top and touch-optimized betting controls on the bottom.
-  - Keeps all key actions immediately reachable with inline touch number pads, quick preflop multipliers, and an embedded tournament level clock (level, blinds, and timer) right within the betting header.
-- **Equal Call & All-In Handling**:
-  - When the amount to call equals or exceeds the player's remaining stack (calling puts them all in), the interface automatically hides the Call button and displays only **Fold** and **All In**.
-- **Desktop & Wide-Screen Layout**:
-  - On wider screens where controls sit to the right of the table, **All In** spans a full-width row below Raise for quick targeting. If a straddle is available, **Straddle** takes the primary position and **Min** shares the row with **All In**.
-
-## Out-of-Turn Actions
-
-If a player acts out of turn at a live table, click the **Out-of-Turn** badge on their seat on the poker table (available in standard Action Tracker Mode for seated players ahead of the current turn). The tracker records their intended fold, check/call, or bet/raise commitment and enforces it cleanly when action reaches their seat.
-
-## Keyboard Shortcuts (Desktop)
-
-On desktop devices, Action Recorder and Compact Mode support single-key shortcuts while not typing inside a text field:
-
-| Shortcut | Standard View (`ActionRecorder`) | Compact Mode (`CompactModeView`) |
-| --- | --- | --- |
-| `F` | Fold (press twice to confirm muck if check is free) | Fold |
-| `X` | Check / Call | Check |
-| `C` | Check / Call | Call |
-| `R` | Focus the Bet/Raise box, or submit if an amount is entered | Focus / submit Bet or Raise |
-| `M` | Min Bet / Min Raise | Min Raise |
-| `S` | Straddle (when available) | Straddle (when available) |
-| `P` | Pot (Pot-Limit games) | Pot (Pot-Limit games) |
-| `Shift + A` | All-in | All-in |
-| `U` or `Ctrl/Cmd + Z` | Undo last action | Undo last action |
+| Key | Action |
+| --- | --- |
+| `F` | Fold (press again to confirm a muck when checking is free) |
+| `X` | Check / Call |
+| `C` | Check / Call |
+| `R` | Focus the bet box, or submit when an amount is entered |
+| `M` | Min |
+| `S` | Straddle when available |
+| `P` | Pot (pot-limit games) |
+| `Shift + A` | All-in |
+| `U` / `Ctrl+Z` / `Cmd+Z` | Undo |
 
 ## Compact Mode
+**Advanced → Compact Mode** gives a condensed stack strip, pot/street header, inline card entry, keypad and the same action buttons. The header toggle returns to the full table.
 
-Open **Advanced → Compact Mode** for a streamlined view tailored to one-handed mobile tracking or rapid keyboard entry:
+## All-in runouts
+- **All-In View** opens only when someone is all-in **and** all betting is complete.
+- The view shows win/chop equity, winning outs and chop outs for the exposed hands.
+- In cash games, choose **Run It 2x** or **Run It 3x** before the remaining streets are dealt.
 
-- Displays a compact stack bar across the top, the current pot and street header, inline community card entry, and direct keypad + action buttons.
-- You can return to the standard table layout anytime from the header toggle.
-
-## All-In Runouts & All-In View
-
-- **Automatic Transition**: The tracker automatically switches to **All-In View** only when there is an all-in **and all betting action is complete**. If one player is all-in but other players still have active decisions, the table view stays active.
-- **Board Dealing Animation**: Community cards deal in smoothly using a staggered drop-in animation (matching Bots Mode) without artificial delays.
-- **Outs & Live Equity**: Displays live **win/chop equity percentages**, clean **winning outs**, and **chop outs** (dirty outs are excluded for clarity).
-- **Multiple Runouts (Cash Games)**: For eligible cash-game all-ins, choose **Run It 2x** or **Run It 3x** before dealing the remaining streets.
-
-## Undoing Mistakes
-
-Click **Undo** in the top toolbar (or press `U` / `Ctrl+Z` / `Cmd+Z`) to step backward through actions, street transitions, and card entries in the current hand.
+## Undo
+**Undo** in the toolbar (or `U` / `Ctrl+Z` / `Cmd+Z`) steps back through actions, street changes and card entries in the current hand.

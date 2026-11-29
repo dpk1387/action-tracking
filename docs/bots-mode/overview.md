@@ -1,61 +1,39 @@
 # Play Bots Overview
 
-**Play Bots** lets you practice No-Limit Hold'em solo against computer-controlled opponents—from heads-up drills to full 10-max freezeout tables—using escalating Big Blind Ante (`BBA`) blind levels.
+Play Bots is solo No-Limit Hold'em practice against computer opponents, from heads-up to 10-max, with big blind ante levels.
 
-## Launching Play Bots
+## Launching
+**Start Poker → Play Bots**, or resume from the **Bot Sessions** tab.
 
-1. On the home screen, click **Start Poker → Play Bots** (or resume an active session under the **Bot Sessions** tab).
-2. Configure your table settings and click **Start Game**.
+## Setup
+- **Session name** (optional) — shown in saved sessions and exports.
+- **Difficulty**:
+  - **Easy** — wide, position-blind mistakes and erratic sizing.
+  - **Medium** (default) — position-aware, respects pot odds, c-bets dry boards, reads extreme HUD leaks after 20 hands.
+  - **Hard** — tighter preflop charts, stack-scaled sizing, texture-aware c-bets, HUD reads after 30 hands.
+  - **Pro** — push/fold and geometric sizing, blocker awareness, full HUD counter-exploits after 8 hands.
+- **Game type**:
+  - **Online** (default) — exact stacks and pot, chip-accurate betting, 3-bet/4-bet labels, **Bot stats** available.
+  - **Live** — pot hidden, bot stacks rounded by depth and chip denominations (yours and all-in stacks stay exact), bets rounded to the level's minimum chip, raises labelled **Raise**, **Bot stats** hidden.
+- **Seats**: 2 (heads-up) to 10, default 6-max. You are always **You**.
+- **Starting stack**: 10–300 BB via slider, box or 25/50/100/150/200 presets (default 100).
+- **Speed**: slow, regular (default), turbo or hyper-turbo — each sets hands per level by player count; hyper-turbo also uses a steeper blind ladder.
+- **Playstyles**: leave blank for a random mix, or set counts (`2`) or ranges (`2-3`) per style; spare seats fill randomly.
 
-## Table Setup Options
-
-### Session Name (Optional)
-Enter a custom name (such as `Heads-up Drills`) to identify the session in your saved **Bot Sessions** list and hand history exports.
-
-### Difficulty (`4` Tiers)
-Each difficulty level controls bot range accuracy, board-texture awareness, sizing logic, HUD counter-reads, and mistake frequency:
-
-| Difficulty | Behavior |
-| --- | --- |
-| **Easy** | Ignores position and pot odds, overvalues weak pairs, uses erratic bet sizing, and makes frequent mistakes. |
-| **Medium** *(Default)* | Position-aware, uses short-stack shove-or-fold logic, continuation-bets dry boards, respects pot odds, and starts reading extreme Hero HUD leaks after 20 hands. |
-| **Hard** | Uses cleaner preflop charts, stack-scaled sizing, texture-aware continuation bets, and core Hero HUD reads after 30 hands. |
-| **Pro** | Applies Nash push/fold logic, geometric bet sizing, blocker awareness, and full real-time Hero HUD counter-exploits after 8 hands. |
-
-### Game Type (`Online` vs `Live`)
-
-| Mode | Display & Betting Rules |
-| --- | --- |
-| **Online** *(Default)* | Shows exact stacks and pot totals, allows chip-accurate betting down to `1`, displays `3-bet`/`4-bet` action labels, and unlocks the **Bot stats** popup. |
-| **Live** | Simulates a live casino table: hides the pot total on the table, displays rounded stack estimates for bots based on stack depth and chip denominations (your stack and all-in stacks remain exact), rounds bets to the level's minimum chip, labels multi-raises as `Raise`, and hides **Bot stats**. |
-
-### Seats, Starting Stack & Speed
-- **Seats**: Drag the slider from **2 (Heads-up)** to **10 (10-max)** (default `6-max`). You always sit as **You**; all other seats are filled by named bot profiles.
-- **Starting Stack**: Choose **10–300 BB** using the slider, number box, or preset buttons (`25`, `50`, `100`, `150`, `200` BB; defaults to `100 BB`).
-- **Speed**: Controls how many hands each blind level lasts (scaled by active players; `0.7s` per bot action):
-  - **Slow**: `4.5 × players` hands per level
-  - **Regular** *(Default)*: `3 × players` hands per level
-  - **Turbo**: `1.75 × players` hands per level
-  - **Hyper-turbo**: `1 × players` hands per level (also uses an accelerated blind ladder)
-
-### Bot Playstyles
-Leave all boxes blank to seat a random mix of opponents, or enter exact counts (`2`) or ranges (`2-3`) for any of the **10 playstyles** (any uncovered seats are filled randomly):
-
-| Style | Short Badge | Tendency |
+| Style | Badge | Tendency |
 | --- | --- | --- |
-| **Nit** | `NIT` | Extremely tight preflop and postflop. |
-| **TAG** | `TAG` | Tight aggressive. |
-| **LAG** | `LAG` | Loose aggressive with frequent raises and bluffs. |
-| **Shark** | `SHARK` | Balanced, aggressive, and tricky. |
-| **Calling station** | `LP` | Loose passive; calls widely and rarely folds. |
-| **Rock** | `TP` | Tight passive; waits for strong hands. |
-| **Maniac** | `MANIAC` | Constantly raises and re-raises with very wide ranges. |
-| **Short stack specialist** | `SSS` | Plays push/fold below 20 BB and avoids tricky postflop spots. |
-| **Deep-stack specialist** | `DSS` | Thrives at `120+` BB with concealed-nut hands, single-pair discipline at high SPR, and polarized overbets (`125%–200%`); automatically transitions to **Shark** below `80` BB. |
-| **Donkey** | `DNK` | Plays `50%–70%` VPIP, open-limps monsters, min-clicks raises with air, frequently donk-bets with erratic sizing, and refuses to fold any pair or Ace-high. |
+| Nit | `NIT` | Very tight. |
+| TAG | `TAG` | Tight aggressive. |
+| LAG | `LAG` | Loose aggressive, frequent raises and bluffs. |
+| Shark | `SHARK` | Balanced and tricky. |
+| Calling station | `LP` | Loose passive, rarely folds. |
+| Rock | `TP` | Tight passive. |
+| Maniac | `MANIAC` | Constant raises with wide ranges. |
+| Short stack specialist | `SSS` | Push/fold under 20 BB. |
+| Deep stack specialist | `DSS` | Strong at 120+ BB; becomes a Shark under 80 BB. |
+| Donkey | `DNK` | Very loose, min-raises with air, never folds a pair or ace-high. |
 
-Each playstyle draws from `12` distinct named bot profiles (`6` male and `6` female names = `120` unique bots across all `10` archetypes) with slight frequency variations so two bots of the same style do not play identically.
+Each style is shared by 12 named profiles, so two bots of the same style do not play identically.
 
 ## Next
-
-Learn how to play hands, use shortcuts, inspect HUD stats, and export completed bot games in [Playing a Session](playing-a-session.md).
+[Playing a Session](playing-a-session.md).

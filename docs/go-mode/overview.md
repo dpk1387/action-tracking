@@ -1,40 +1,32 @@
 # GO Mode Overview
 
-**GO Mode (Deckless Pass & Play)** turns a single phone or tablet into an automated poker dealer and pot tracker for live home games. Instead of shuffling a physical deck or entering cards manually, the app deals private hole cards and community boards digitally while players pass the device around the table.
+**GO Mode** turns a phone or tablet into a dealer and pot tracker for pass-and-play home games: the app shuffles, deals private hole cards and runs the board while players pass the device.
 
-## How GO Mode Works
+## How it works
+1. A shuffled deck is dealt to every active seat.
+2. Between turns the screen locks on a handoff screen naming the next player.
+3. That player holds to open their turn, holds to peek at their cards, then folds, checks, calls, bets, raises or moves all-in.
+4. When betting closes the app deals the next street automatically.
 
-1. The app uses a **shuffled deck** each hand and deals private hole cards to every active seat.
-2. Between every action, the screen locks behind a **hold-to-open handoff screen** naming the next player to act so nobody sees the previous or next player's cards.
-3. On their turn, the acting player unlocks their screen, holds the **Hold to Show** button to privately view their hole cards, chooses Fold / Check / Call / Bet / Raise / All-In, and passes the device to the next player.
-4. Once betting closes on a street, the app deals the Flop, Turn, or River automatically and continues the hand.
-
-## Supported Variants (`10`)
-
-You can launch GO Mode with any of these **10** poker variants:
-
-| Variant | Betting Limit | Hole Cards | Special Rule |
+## Supported variants
+| Variant | Betting | Cards | Rule |
 | --- | --- | --- | --- |
-| **No-Limit Hold’em** (`nlh`) | No Limit | 2 | Standard Texas Hold'em. |
-| **Pot-Limit Omaha (4)** (`plo`) | Pot Limit | 4 | Must use exactly 2 hole cards and 3 board cards. |
-| **Pot-Limit Omaha (5)** (`plo5`) | Pot Limit | 5 | Must use exactly 2 hole cards and 3 board cards. |
-| **Pot-Limit Omaha (6)** (`plo6`) | Pot Limit | 6 | Must use exactly 2 hole cards and 3 board cards. |
-| **Omaha Hi/Lo (8-or-better)** (`plo8`) | Pot Limit | 4 | Pot split between best high hand and best qualifying low (`8` or lower). |
-| **Short Deck (6+)** (`short_deck`) | No Limit | 2 | 36-card deck (`2–5` removed); Flush beats Full House (`A-6-7-8-9` low straight beats trips). |
-| **Pineapple** (`pineapple`) | No Limit | 3 → 2 | Dealt 3 cards; discard 1 card **before the flop**. |
-| **Crazy Pineapple** (`crazy_pineapple`) | No Limit | 3 → 2 | Dealt 3 cards; discard 1 card **after the flop betting round**. |
-| **Lazy Pineapple** (`lazy_pineapple`) | No Limit | 3 → 2 | Dealt 3 cards; discard 1 card **on the river**. |
-| **Super Hold’em** (`super_holdem`) | No Limit | 3 | Keep all 3 hole cards; may use 1, 2, or all 3 with the board at showdown. |
+| No-Limit Hold'em | NL | 2 | Standard. |
+| PLO4 / PLO5 / PLO6 | PL | 4 / 5 / 6 | Use exactly 2 hole cards with 3 board cards. |
+| Omaha Hi/Lo (8+) | PL | 4 | Split between best high and best qualifying low. |
+| Short Deck (6+) | NL | 2 | 36-card deck; flush beats full house. |
+| Pineapple | NL | 3 → 2 | Discard before the flop. |
+| Crazy Pineapple | NL | 3 → 2 | Discard after the flop betting round. |
+| Lazy Pineapple | NL | 3 → 2 | Discard on the river. |
+| Super Hold'em | NL | 3 | Keep all three; use one, two or all three with the board. |
 
-## Key Differences from Action Tracker Mode
+## Differences from Action Tracker
+- Cards are dealt and shown by the app; there is no manual card entry.
+- Privacy: hold-to-open handoffs, hold-to-show cards, hide on window blur or screen lock, optional PIN, optional stack approximation in cash games.
+- Degen Variants are not available.
+- Fixed Limit runs as No Limit (Pot Limit for Omaha).
+- Tournament breaks and color-ups are skipped, and the action clock does not run during handoffs.
 
-- **Deckless auto-dealing**: Cards are shuffled and dealt automatically; manual card entry is not used.
-- **Privacy protections**: Includes hold-to-open turn handoffs, hold-to-show hole card peeking, window blur/screen sleep auto-hiding, and optional **Stack Approximation** (opponent stack rounding in cash games).
-- **Degen Variants not supported**: Degen Variants (`2nd Best`, `Deuces Wild`, `Red River`, etc.) require Action Tracker Mode and are not available in GO Mode.
-- **No Fixed Limit**: If a Fixed-Limit structure is switched into GO Mode, it runs as No Limit (or Pot Limit for Omaha).
-- **Tournament breaks & action clock**: In GO Mode tournaments, scheduled break rows and chip-race color-up rows are skipped automatically, and the Action Clock / Shot Clock does not run during pass-and-play handoffs.
-
-## Launching or Switching to GO Mode
-
-- **New Game**: Click **Start Poker → GO Mode (Deckless Pass & Play)** on the home screen, choose a variant, configure setup (**2–10** players, **Cash** or **Tournament**), and click **Save & Start Game**.
-- **Switch Mid-Session**: During any supported Action Tracker session, open **Advanced → GO Mode** to switch into pass-and-play (and switch back later if needed).
+## Launching
+- **Start Poker → GO Mode**, pick a variant, set seats (2–10) and cash or tournament, then **Save & Start Game**.
+- Mid-session: **Advanced → GO Mode** switches an Action Tracker session into pass-and-play and back.
