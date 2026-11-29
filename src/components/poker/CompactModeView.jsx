@@ -114,7 +114,7 @@ export default function CompactModeView({
   const othersHaveChips = otherNonFolded.some((p) => (p.stack || 0) > 0);
   const canReopenRaise = cp ? (!hand.shortAllinOpen || !cp.hasActed || cp.currentBet < hand.currentBet) : false;
   const canRaise = cp ? (cp.stack > toCall && canReopenRaise && othersHaveChips) : false;
-  const mustAllinToCall = cp ? (!canCheck && cp.stack < toCall) : false;
+  const mustAllinToCall = cp ? (!canCheck && cp.stack <= toCall) : false;
   const mandatoryBlock = mandatoryCallBlocker(hand);
   const disableCall = canCheck || mustAllinToCall || !!mandatoryBlock;
 

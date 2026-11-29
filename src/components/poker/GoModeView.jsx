@@ -178,8 +178,9 @@ export default function GoModeView({
 
   const toCall = cp ? Math.max(0, (hand?.currentBet || 0) - (cp.currentBet || 0)) : 0;
   const canCheck = toCall === 0;
+  const isAllInToCall = cp ? (!canCheck && (cp.stack || 0) <= toCall) : false;
   const mandatoryBlock = mandatoryCallBlocker(hand);
-  const disableCall = canCheck || !!mandatoryBlock;
+  const disableCall = canCheck || isAllInToCall || !!mandatoryBlock;
 
   const effBlind = hand?.bigBlind || hand?.bombAmount || hand?.anteAmount || 10;
   const minRaise = (hand?.currentBet || 0) + (hand?.lastRaiseAmount || effBlind);
@@ -525,6 +526,8 @@ export default function GoModeView({
         e.preventDefault();
         if (canCheck) {
           submitGoAction('check');
+        } else if (isAllInToCall) {
+          submitGoAction('raise', effectiveMaxRaise);
         } else if (!disableCall && toCall > 0) {
           submitGoAction('call');
         }
@@ -1325,7 +1328,7 @@ export default function GoModeView({
       ) : cp ? (
         /* Regular Action Area: If check is available, remove fold and show ONLY Check + All In. If check is not available, show Fold, Call, All In. */
         <div className="bg-[#151921] p-3 rounded-2xl border border-slate-700/80 space-y-2.5 shadow-2xl">
-          <div className={`grid ${canCheck ? 'grid-cols-2' : 'grid-cols-3'} gap-2`}>
+          <div className={`grid ${canCheck || isAllInToCall ? 'grid-cols-2' : 'grid-cols-3'} gap-2`}>
             {/* If check is NOT available, show Fold button */}
             {!canCheck && (
               <button
@@ -1348,7 +1351,7 @@ export default function GoModeView({
               >
                 Check <span className="kbd-shortcut-hint hidden md:inline text-[10px] text-emerald-200 font-mono font-normal">(C)</span>
               </button>
-            ) : (
+            ) : !isAllInToCall ? (
               <button
                 type="button"
                 disabled={disableCall}
@@ -1359,7 +1362,7 @@ export default function GoModeView({
                 Call {formatFullBetAmount(toCall, cur, hand, activeUnit)}{' '}
                 <span className="kbd-shortcut-hint hidden md:inline text-[10px] text-emerald-200 font-mono font-normal">(C)</span>
               </button>
-            )}
+            ) : null}
 
             {/* All In / Pot Limit Max Button */}
             <button

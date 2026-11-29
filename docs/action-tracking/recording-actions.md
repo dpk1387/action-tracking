@@ -31,24 +31,17 @@ When a player is on the clock, the Action Recorder displays the valid options fo
 - **Postflop Sizing Presets**: Fractional pot buttons (`1/3`, `1/2`, `2/3`, `Pot`) quickly size postflop bets and raises.
 - **Inline Touch Keypad**: On mobile screens, an inline **BetKeypad** (`0–6` on row 1, `7–9`, `.`, `K`, `⌫` on row 2) lets you enter amounts without pulling up the operating system keyboard.
 
-## Mobile Vertical & Desktop Layouts
+## Adaptive Layouts & Sizing Flow
 
 The action recorder automatically optimizes its layout depending on screen orientation and viewport size:
 
-- **Mobile Vertical Layout (Full Screen / Standard)**:
-  - Arranged vertically to eliminate the need to scroll: table view on top, betting layout on the bottom.
-  - Strict top-to-bottom layout hierarchy:
-    1. **Player to Act**
-    2. **[Player Name]**
-    3. **[Call X to stay in]** / **[Check is available]** (shows nothing if bet is `0`)
-    4. **[Fold] [Call] [Min]**
-    5. **(Chips input / Shortcuts) [Raise] [All in]**
-    6. **Keypad row 1 (`0–6`)**
-    7. **Keypad row 2 (`7–9`, `.`, `K`, `⌫`)**
-  - The tournament level clock (displaying level number, blinds, and timer) is embedded directly in the top-right corner of the betting layout.
-- **Desktop / Wide-Screen Layout**:
-  - When the betting layout sits to the right of the table, **All In** occupies its own full-width row below Raise. If a straddle is available, **Straddle** takes the `Min` position and **Min** shares the row with **All In**.
-  - **All-in to call**: When a player is facing an all-in and calling would put them all in, the action bar simplifies strictly to **Fold** and **All In** on a single row.
+- **Mobile Vertical Layout (Full Screen & Standard)**:
+  - Eliminates vertical scrolling on mobile devices by presenting the table view on top and touch-optimized betting controls on the bottom.
+  - Keeps all key actions immediately reachable with inline touch number pads, quick preflop multipliers, and an embedded tournament level clock (level, blinds, and timer) right within the betting header.
+- **Equal Call & All-In Handling**:
+  - When the amount to call equals or exceeds the player's remaining stack (calling puts them all in), the interface automatically hides the Call button and displays only **Fold** and **All In**.
+- **Desktop & Wide-Screen Layout**:
+  - On wider screens where controls sit to the right of the table, **All In** spans a full-width row below Raise for quick targeting. If a straddle is available, **Straddle** takes the primary position and **Min** shares the row with **All In**.
 
 ## Out-of-Turn Actions
 

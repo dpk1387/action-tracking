@@ -680,6 +680,7 @@ export default function BotsMode() {
   const isHeroTurn = !!hand && hand.phase === 'playing' && hand.currentPlayer === heroIndex;
   const pot = hand ? getContestedPotTotal(hand) : 0;
   const toCall = hero ? Math.max(0, (hand.currentBet || 0) - (hero.currentBet || 0)) : 0;
+  const isAllInToCall = Boolean(hero && toCall > 0 && hero.stack <= toCall);
   const minRaiseTo = hand ? (hand.currentBet || 0) + Math.max(hand.lastRaiseAmount || hand.bigBlind, hand.bigBlind) : 0;
   const maxRaiseTo = hero ? hero.currentBet + hero.stack : 0;
 
@@ -900,7 +901,13 @@ export default function BotsMode() {
         act('fold');
       } else if (key === 'c') {
         e.preventDefault();
-        act(toCall > 0 ? 'call' : 'check');
+        if (toCall <= 0) {
+          act('check');
+        } else if (isAllInToCall) {
+          act('raise', maxRaiseTo);
+        } else {
+          act('call');
+        }
       } else if (key === 'r') {
         e.preventDefault();
         const halfPotBet = isLive ? roundToNearest(pot * 0.5, minChip) : Math.round(pot * 0.5);
@@ -1440,9 +1447,11 @@ export default function BotsMode() {
                         <button type="button" data-action="fold" onClick={() => act('fold')} title="Fold (F)" className="flex-1 py-3 rounded-xl bg-[#222834] hover:bg-[#2d3545] border border-slate-700/60 text-rose-300 font-bold text-sm cursor-pointer">Fold</button>
                       )}
                       {toCall > 0 ? (
-                        <button type="button" data-action="call" onClick={() => act('call')} title="Call (C)" className="flex-1 py-3 rounded-xl bg-[#222834] hover:bg-[#2d3545] border border-slate-700/60 text-emerald-300 font-medium text-sm cursor-pointer">
-                          Call {betLabel(Math.min(toCall, hero.stack))}
-                        </button>
+                        !isAllInToCall && (
+                          <button type="button" data-action="call" onClick={() => act('call')} title="Call (C)" className="flex-1 py-3 rounded-xl bg-[#222834] hover:bg-[#2d3545] border border-slate-700/60 text-emerald-300 font-medium text-sm cursor-pointer">
+                            Call {betLabel(Math.min(toCall, hero.stack))}
+                          </button>
+                        )
                       ) : (
                         <button type="button" data-action="check" onClick={() => act('check')} title="Check (C)" className="flex-1 py-3 rounded-xl bg-[#222834] hover:bg-[#2d3545] border border-slate-700/60 text-emerald-300 font-medium text-sm cursor-pointer">Check</button>
                       )}
@@ -1450,58 +1459,62 @@ export default function BotsMode() {
                         All in
                       </button>
                     </div>
-                    <div className="flex gap-2 items-stretch md:items-center">
-                      <div className="flex flex-col md:flex-row gap-1.5 md:gap-2 shrink-0 w-[122px] sm:w-32 md:w-auto md:items-center">
-                        <div className="flex gap-1 items-center">
-                          <input
-                            ref={raiseInputRef}
-                            data-testid="raise-input"
-                            type="number"
-                            value={raiseTo}
-                            onChange={(e) => setRaiseTo(e.target.value)}
-                            placeholder={`${minRaiseTo}`}
-                            title="Bet size: M = min, R = half pot, +/- = half a big blind"
-                            className="w-full md:w-28 min-w-0 bg-[#0e1219] border border-slate-700 rounded-xl px-2.5 md:px-3 py-2 text-sm font-mono"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowKeypad(true)}
-                            title="Keypad"
-                            className="md:hidden shrink-0 px-2 py-2 rounded-xl bg-[#222834] hover:bg-[#2d3545] border border-slate-700/60 text-xs font-bold cursor-pointer"
-                          >
-                            123
-                          </button>
+                    {!isAllInToCall && (
+                      <>
+                        <div className="flex gap-2 items-stretch md:items-center">
+                          <div className="flex flex-col md:flex-row gap-1.5 md:gap-2 shrink-0 w-[122px] sm:w-32 md:w-auto md:items-center">
+                            <div className="flex gap-1 items-center">
+                              <input
+                                ref={raiseInputRef}
+                                data-testid="raise-input"
+                                type="number"
+                                value={raiseTo}
+                                onChange={(e) => setRaiseTo(e.target.value)}
+                                placeholder={`${minRaiseTo}`}
+                                title="Bet size: M = min, R = half pot, +/- = half a big blind"
+                                className="w-full md:w-28 min-w-0 bg-[#0e1219] border border-slate-700 rounded-xl px-2.5 md:px-3 py-2 text-sm font-mono"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowKeypad(true)}
+                                title="Keypad"
+                                className="md:hidden shrink-0 px-2 py-2 rounded-xl bg-[#222834] hover:bg-[#2d3545] border border-slate-700/60 text-xs font-bold cursor-pointer"
+                              >
+                                123
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => submitRaise(raiseTo)}
+                              className="w-full md:w-auto px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold cursor-pointer whitespace-nowrap"
+                            >
+                              {toCall > 0 ? 'Raise to' : 'Bet'}
+                            </button>
+                          </div>
+                          <div className="flex-1 min-w-0 grid grid-cols-3 md:flex md:flex-wrap items-center gap-1.5 content-center">
+                            {shortcuts.map((sc) => (
+                              <button
+                                key={sc.id}
+                                type="button"
+                                data-shortcut={sc.id}
+                                onClick={() => submitRaise(sc.amount)}
+                                title={isLive ? undefined : betLabel(sc.amount)}
+                                className="px-1.5 md:px-2.5 py-2 rounded-xl bg-[#222834] hover:bg-[#2d3545] border border-slate-700/60 text-[11px] font-semibold cursor-pointer text-center whitespace-nowrap"
+                              >
+                                {sc.label}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => submitRaise(raiseTo)}
-                          className="w-full md:w-auto px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold cursor-pointer whitespace-nowrap"
-                        >
-                          {toCall > 0 ? 'Raise to' : 'Bet'}
-                        </button>
-                      </div>
-                      <div className="flex-1 min-w-0 grid grid-cols-3 md:flex md:flex-wrap items-center gap-1.5 content-center">
-                        {shortcuts.map((sc) => (
-                          <button
-                            key={sc.id}
-                            type="button"
-                            data-shortcut={sc.id}
-                            onClick={() => submitRaise(sc.amount)}
-                            title={isLive ? undefined : betLabel(sc.amount)}
-                            className="px-1.5 md:px-2.5 py-2 rounded-xl bg-[#222834] hover:bg-[#2d3545] border border-slate-700/60 text-[11px] font-semibold cursor-pointer text-center whitespace-nowrap"
-                          >
-                            {sc.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    {showKeypad && (
-                      <BetKeypad
-                        value={raiseTo}
-                        onChange={setRaiseTo}
-                        onDone={() => setShowKeypad(false)}
-                        label={toCall > 0 ? 'Raise to' : 'Bet amount'}
-                      />
+                        {showKeypad && (
+                          <BetKeypad
+                            value={raiseTo}
+                            onChange={setRaiseTo}
+                            onDone={() => setShowKeypad(false)}
+                            label={toCall > 0 ? 'Raise to' : 'Bet amount'}
+                          />
+                        )}
+                      </>
                     )}
                   </>
                 ) : (() => {

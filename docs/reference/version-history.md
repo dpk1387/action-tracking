@@ -5,9 +5,9 @@ Release notes summarizing major updates to Poker Action Tracker & Tournament Dir
 ## 1.9.0 — 2026-11-28 — Mobile Full-Screen Layout, Preflop Shortcuts, Streamlined GO Mode, and Dealing Animations
 
 - **Added Mobile Vertical Full-Screen Layout**
-  - Zero-scroll vertical hierarchy for mobile devices: poker table on top and touch-optimized betting controls on the bottom.
-  - Clear top-to-bottom betting flow: Player to Act header, player name, call/check condition, Action Row (`Fold`, `Call`, `Min`), Bet Row (`Chips input`, `Raise`, `All In`), and two-row touch keypad.
+  - Zero-scroll vertical layout for mobile devices: poker table on top and touch-optimized betting controls on the bottom.
   - Embedded tournament level clock (displaying level number, active blinds, and countdown timer) directly in the mobile betting header.
+  - When calling equals or exceeds the player's remaining stack, the interface automatically hides Call and shows only **Fold** and **All In** across Action Tracking, GO Mode, and Bots Mode.
 - **Added Preflop Sizing Shortcuts**
   - Integrated quick preflop sizing buttons to the left of the chips text box that pre-fill the chips box without prematurely submitting the action.
   - Sizing presets tuned for unopened/straddled pots (`2x`, `2.5x`, `3x`, `3.5x` in tournaments; `2.5x`, `3x`, `4x`, `5x` in cash) and pots facing a raise (`2.5x`, `3x`, `3.5x`, `4x`).
