@@ -20,6 +20,7 @@ Rules the tracker enforces:
 - **Preflop multipliers** (left of the chips box) fill the amount without submitting:
   - Unopened: tournament `2x 2.5x 3x 3.5x`, cash `2.5x 3x 4x 5x`.
   - Facing a raise: `2.5x 3x 3.5x 4x`.
+  - Multiplier results round to the nearest multiple of the lowest chip in play (2.5x of 125 fills 325 at 25 chips, never 312.5).
 - **Postflop**: `1/3`, `1/2`, `2/3`, `Pot`.
 - Tap the amount to type it directly; on phones an on-screen keypad is used instead of the system keyboard.
 

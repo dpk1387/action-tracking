@@ -10,10 +10,12 @@ const SUIT_INFO = {
   c: { symbol: '♣', color: 'text-emerald-400', bg: 'bg-emerald-950/80 border-emerald-700/80', name: 'Clubs' },
 };
 
-const RANKS = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'];
+// Short deck has no 2-5, so those ranks are not offered at all.
+const ranksForVariant = (v) => [...variantRanks(v)].reverse();
 
 export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleChange }) {
   const variant = hand.variant || 'nlh';
+  const RANKS = useMemo(() => ranksForVariant(variant), [variant]);
   const holeSize = effectiveHoleSize(hand);
   const [text, setText] = useState({});
   const [activeSlot, setActiveSlot] = useState(null); // { pid, idx }
@@ -309,7 +311,7 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
             </div>
 
             {/* Rank Row */}
-            <div className="grid grid-cols-13 gap-1">
+            <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${RANKS.length}, minmax(0, 1fr))` }}>
               {RANKS.map((r) => {
                 const isSelected = selectedRank === r;
                 return (

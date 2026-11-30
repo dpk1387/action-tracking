@@ -191,7 +191,6 @@ export default function PokerTracker() {
   const [showSetLevel, setShowSetLevel] = useState(false);
   const [bonusApplied, setBonusApplied] = useState(false);
   const [sevenTwoFoldWinner, setSevenTwoFoldWinner] = useState(null);
-  const [showSwitchModeConfirm, setShowSwitchModeConfirm] = useState(null);
 
   // Compact Mode state (auto-enabled on small screens, persists preference)
   const [isCompactMode, setIsCompactMode] = useState(() => {
@@ -2562,7 +2561,6 @@ export default function PokerTracker() {
           onOpenReentry={canOfferReentry ? () => setShowReentry(true) : null}
           onEndSession={() => setShowEndSession(true)}
           showPosition={showPosition}
-          onToggleGoMode={() => setShowSwitchModeConfirm('action')}
           timerPaused={timerPaused}
           timerCanNudge={timerCanNudge}
           onPauseTimer={handlePauseTimer}
@@ -2708,20 +2706,6 @@ export default function PokerTracker() {
 
                 {showAdvanced && (
                   <div className="flex flex-wrap gap-2 pt-2 border-t border-[#2a2f37]">
-                    <button
-                      onClick={() => goModeSupported(hand?.variant) && setShowSwitchModeConfirm('go')}
-                      disabled={!goModeSupported(hand?.variant)}
-                      className={`rounded-lg text-white font-bold text-sm px-3 py-2 flex items-center gap-1.5 border transition-all ${
-                        goModeSupported(hand?.variant)
-                          ? 'bg-emerald-700 hover:bg-emerald-600 cursor-pointer shadow-md active:scale-95 border-emerald-500/50'
-                          : 'bg-[#2a2f37] border-slate-700/60 opacity-50 cursor-not-allowed'
-                      }`}
-                      title={goModeSupported(hand?.variant)
-                        ? 'Switch to GO Mode (fast live action with automatic card dealing & pot tracking)'
-                        : `${variantMeta(hand?.variant).label} is Action Tracking only for now.`}
-                    >
-                      <Zap size={16} /> GO Mode
-                    </button>
                     <button
                       onClick={() => setIsCompactMode(true)}
                       className="rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-sm px-3 py-2 flex items-center gap-1.5 cursor-pointer shadow-md transition-all active:scale-95"
@@ -3488,41 +3472,6 @@ export default function PokerTracker() {
           }
         }}
       />
-      {/* Mode Switch Confirmation Modal */}
-      {showSwitchModeConfirm && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#1c2026] border border-[#2a303c] rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl">
-            <h3 className="text-xl font-bold text-white flex items-center gap-2">
-              <Zap size={20} className="text-amber-400" />
-              {showSwitchModeConfirm === 'go' ? 'Switch to GO Mode?' : 'Switch to Action Tracking Mode?'}
-            </h3>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              {showSwitchModeConfirm === 'go'
-                ? 'GO Mode is designed for fast live gameplay with card peek security, automated pot tracking, and quick street dealing.'
-                : 'Action Tracking Mode lets you manually record actions, track complex side games, and edit table state step-by-step.'}
-            </p>
-            <div className="flex justify-end gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowSwitchModeConfirm(null)}
-                className="px-4 py-2 rounded-xl bg-[#2a303c] hover:bg-[#363e4e] text-slate-200 text-sm font-semibold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (showSwitchModeConfirm !== 'go' || goModeSupported(hand?.variant)) setIsGoMode(showSwitchModeConfirm === 'go');
-                  setShowSwitchModeConfirm(null);
-                }}
-                className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold shadow-lg cursor-pointer transition-all"
-              >
-                Confirm Switch
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import BetKeypadGrid from '@/components/poker/BetKeypadGrid';
-import { bettingFrozen, formatBlinds, isBombPotVariant, mandatoryCallBlocker, money, parseAmount, potTotal } from '@/lib/poker';
+import { bettingFrozen, formatBlinds, isBombPotVariant, mandatoryCallBlocker, minChipInPlay, money, parseAmount, potTotal } from '@/lib/poker';
 import { formatTimer, formatTimerLabel, levelTimerState, scheduledLevelNumber } from '@/lib/levelTimer';
 
 function KeyBadge({ label }) {
@@ -358,11 +358,16 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
   const preflopShortcutBase = isFacingRaisePreflop
     ? (hand.currentBet || effectiveLiveBlind)
     : (hand.currentBet > 0 ? hand.currentBet : effectiveLiveBlind);
-  const applyPreflopShortcut = (mult) => {
+  // Shortcut sizes land on a real bet: nearest multiple of the lowest chip in play
+  // (2.5x of 125 must be 300 or 325, never 312.5).
+  const shortcutChip = Math.max(1, Number(minChipInPlay(hand)) || 1);
+  const roundToChip = (value) => Math.round(value / shortcutChip) * shortcutChip;
+  const preflopShortcutTarget = (mult) => {
     const rawTarget = preflopShortcutBase * mult;
-    const clamped = Math.min(rawTarget, maxTotalCommitment);
-    const clean = Number(clamped.toFixed(2));
-    setAmount(String(clean));
+    return Math.min(roundToChip(rawTarget), maxTotalCommitment);
+  };
+  const applyPreflopShortcut = (mult) => {
+    setAmount(String(preflopShortcutTarget(mult)));
   };
 
   const renderAllInButton = ({ fullWidth = false, className = '' } = {}) => {
@@ -546,7 +551,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
                         type="button"
                         onClick={() => applyPreflopShortcut(m)}
                         className="h-[34px] px-1.5 rounded-md bg-[#2a2f37] hover:bg-[#363c45] active:bg-[#434a56] border border-[#3b434e] text-[11px] font-semibold text-slate-200 cursor-pointer tabular-nums whitespace-nowrap transition-colors"
-                        title={`Fill ${m}x (${Number((Math.min(preflopShortcutBase * m, maxTotalCommitment)).toFixed(2))})`}
+                        title={`Fill ${m}x (${preflopShortcutTarget(m)})`}
                       >
                         {m}x
                       </button>

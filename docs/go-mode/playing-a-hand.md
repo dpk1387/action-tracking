@@ -16,7 +16,7 @@
 - **Bet / Raise** — type an amount or use the − / + steppers (0.5 BB), then submit.
 - **Pot** (pot-limit variants), **All In**.
 - **Show Stacks** reveals opponents' stacks, rounded per the session's stack approximation.
-- **Advanced** in the header: timer nudges, **Switch Mode**, structure setup.
+- **Advanced** in the header: timer nudges and structure setup.
 
 ## Pineapple discards
 Each remaining player, privately in turn, taps the card to discard:

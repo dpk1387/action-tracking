@@ -5,6 +5,7 @@
 - **Session name** — rename at any time.
 - **Amounts** shown or hidden (hiding also hides the stacks row).
 - **Positions** shown or hidden.
+- **Stacks row** — the strip of every player's stack under the table.
 - **Stack units** — chips or big blinds.
 - **Suit colors** — 2-color or 4-color deck.
 - **Action display** — full street history or last action only.

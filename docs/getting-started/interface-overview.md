@@ -13,12 +13,12 @@ Top toolbar:
 - **Rebuy / Cash out** (cash) or **Pause / Resume** (tournaments).
 - **Hand history**, **Settings**, **Full screen**, and the **Advanced** menu.
 
-The **Advanced** menu holds GO Mode / Compact Mode switches, Share & TV, Variant & side games, Temp Game, Add player, Bomb pot, tournament controls (late reg, re-entry, rebuy/add-on, structure setup, clock controls, level jumps), End hand and End session.
+The **Advanced** menu holds Compact Mode, Share & TV, Variant & side games, Temp Game, Add player, Bomb pot, tournament controls (late reg, re-entry, rebuy/add-on, structure setup, clock controls, level jumps), End hand and End session.
 
 Table:
 - Seats show name, position badge, stack, last action, and hole cards.
 - The pot and street actions sit in the middle with the community cards; click any empty card slot to open the card picker.
-- In short deck, seat badges read **Ante _<amount>** for every player and **BTN _<amount>** for the button.
+- In short deck only the dealer badge (**D**) is shown; antes are posted from the blind schedule.
 
 Action recorder (when a player is on the clock):
 - **Fold**, **Check/Call**, **Min**, chips box, **Raise/Bet**, **All in/Pot**, plus a **Straddle** button when available.
@@ -32,7 +32,7 @@ Action recorder (when a player is on the clock):
 - Hold-to-open handoff screen naming the next player.
 - Turn screen with pot, board, opponent stacks (optional) and the betting buttons.
 - **Hold to Show** reveals hole cards only while held.
-- **Advanced** in the header gives timer nudges, mode switching and structure setup.
+- **Advanced** in the header gives timer nudges and structure setup.
 
 ## Tournament Director
 - **Clock** — level, countdown, blinds and antes, next level, players left, prize pool, average stack, breaks, payouts.
