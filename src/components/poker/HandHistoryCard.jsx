@@ -37,12 +37,17 @@ export default function HandHistoryCard({ h, displayUnit = 'chips', isLive = fal
     ? players.filter((p) => p && p.seat != null).sort((a, b) => a.seat - b.seat)
     : players.filter(Boolean);
   const resolvedActions = shouldResolveEffectiveActions(h, { live: isLive, hideAmounts })
-    ? resolveEffectiveOnlineActions(h, rawActions, seatedPlayers)
+    ? resolveEffectiveOnlineActions(h, rawActions, seatedPlayers, { live: isLive, hideAmounts })
     : rawActions;
   resolvedActions.forEach((a) => {
+    if (!a) return;
+    const actType = a.displayType || a.type || a.rawType;
+    const isZeroSuppressed = a.displaySuppressed || (!hideAmounts && ['bet', 'raise', 'allin', 'call', 'straddle', 'kill'].includes(actType) && !(Number(a.chips) > 0 || Number(a.displayAmount) > 0));
+    if (isZeroSuppressed || !a.action) return;
     if (!byStreet[a.street]) byStreet[a.street] = {};
     const amtStr = a.chips ? ` ${isBB ? fmtVal(a.chips) : money(a.chips, cur)}` : '';
     const label = `${a.action}${amtStr}`.trim();
+    if (!label) return;
     byStreet[a.street][a.player] = byStreet[a.street][a.player]
       ? `${byStreet[a.street][a.player]} → ${label}`
       : label;

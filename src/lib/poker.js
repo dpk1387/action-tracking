@@ -334,7 +334,7 @@ export function sortHoleCards(cards) {
   });
 }
 
-export function formatPlayerTagAmount(val, currency = '', hand = null, isSpectatorCash = false, displayUnit = 'chips') {
+export function formatPlayerTagAmount(val, currency = '', hand = null, _unused = false, displayUnit = 'chips') {
   if (val == null || val === '') return '';
   const n = Number(val);
   if (!isFinite(n)) return '';
@@ -346,7 +346,7 @@ export function formatPlayerTagAmount(val, currency = '', hand = null, isSpectat
 
   // 'both' is used at an all-in when players picked different stack units.
   if (activeUnit === 'both') {
-    const chipsStr = formatPlayerTagAmount(val, currency, hand, isSpectatorCash, 'chips');
+    const chipsStr = formatPlayerTagAmount(val, currency, hand, false, 'chips');
     const bbVal = Number(hand?.bigBlind) || 0;
     if (bbVal > 0) {
       const bbs = absN / bbVal;
@@ -390,7 +390,50 @@ export function formatPlayerTagAmount(val, currency = '', hand = null, isSpectat
     return `${sign}${sym}${numStr}`;
   }
 
-  return `${sign}${sym}${approxChips(absN)}`;
+  // 1K-99,999: K, 1 decimal without terminating .0
+  if (absN < 100000) {
+    const k = absN / 1000;
+    const rounded = Math.round(k * 10) / 10;
+    const kStr = rounded % 1 === 0 ? rounded.toFixed(0) : rounded.toFixed(1);
+    return `${sign}${sym}${kStr}K`;
+  }
+
+  // 100K-999,999: K, no decimal (1000K rolls over to 1M)
+  if (absN < 1000000) {
+    const roundedK = Math.round(absN / 1000);
+    if (roundedK >= 1000) {
+      return `${sign}${sym}1M`;
+    }
+    return `${sign}${sym}${roundedK}K`;
+  }
+
+  // 1M-9,999,999: M, 1 decimal without terminating .0
+  if (absN < 10000000) {
+    const m = absN / 1000000;
+    const rounded = Math.round(m * 10) / 10;
+    const mStr = rounded % 1 === 0 ? rounded.toFixed(0) : rounded.toFixed(1);
+    return `${sign}${sym}${mStr}M`;
+  }
+
+  // 10M-999,999,999: M, no decimal (1000M rolls over to 1B)
+  if (absN < 1000000000) {
+    const roundedM = Math.round(absN / 1000000);
+    if (roundedM >= 1000) {
+      return `${sign}${sym}1B`;
+    }
+    return `${sign}${sym}${roundedM}M`;
+  }
+
+  // 1B-9,999,999,999: B, 1 decimal without terminating .0
+  if (absN < 10000000000) {
+    const b = absN / 1000000000;
+    const rounded = Math.round(b * 10) / 10;
+    const bStr = rounded % 1 === 0 ? rounded.toFixed(0) : rounded.toFixed(1);
+    return `${sign}${sym}${bStr}B`;
+  }
+
+  // 10B+: B, no decimal
+  return `${sign}${sym}${Math.round(absN / 1000000000)}B`;
 }
 
 export function formatSidePotAmount(amt, currency = '', hand = null, displayUnit = 'chips') {
@@ -658,8 +701,61 @@ export function streetComplete(h) {
   return false;
 }
 
+export function getUncalledExcess(h) {
+  if (!h || !Array.isArray(h.players) || h.players.length === 0) return 0;
+  const nonFolded = h.players.filter((p) => p && p.status !== 'folded');
+  if (nonFolded.length === 0) return 0;
+
+  let top = null;
+  let topBet = 0;
+  for (const p of nonFolded) {
+    const cb = Number(p.currentBet) || 0;
+    if (cb > topBet) {
+      topBet = cb;
+      top = p;
+    }
+  }
+  if (top && topBet > 0) {
+    let maxMatch = 0;
+    for (const o of h.players) {
+      if (!o || o.id === top.id) continue;
+      const oBet = Number(o.currentBet) || 0;
+      const cap = (nonFolded.length >= 2 && o.status !== 'folded')
+        ? oBet + Math.max(0, Number(o.stack) || 0)
+        : oBet;
+      if (cap > maxMatch) maxMatch = cap;
+    }
+    const streetUncalled = Math.max(0, Math.round((topBet - maxMatch) * 100) / 100);
+    if (streetUncalled > 0) return streetUncalled;
+  }
+
+  // Fallback for hands after street bets reset or when checking full-hand live contributions
+  const opts = bbaPotOpts(h);
+  const liveEntries = h.players.map((p, idx) => {
+    const contrib = Math.max(0, (p.initialStack ?? p.stack ?? 0) - (p.stack ?? 0));
+    const deadAnte = Math.min(contrib, getDeadAnte(p, idx, opts));
+    return { p, live: Math.max(0, contrib - deadAnte) };
+  });
+  const topContender = liveEntries
+    .filter((e) => e.p.status !== 'folded')
+    .sort((a, b) => b.live - a.live)[0];
+  if (!topContender || topContender.live <= 0) return 0;
+  let secondMaxLive = 0;
+  for (const e of liveEntries) {
+    if (e.p.id === topContender.p.id) continue;
+    const cap = (nonFolded.length >= 2 && e.p.status !== 'folded')
+      ? e.live + Math.max(0, Number(e.p.stack) || 0)
+      : e.live;
+    if (cap > secondMaxLive) secondMaxLive = cap;
+  }
+  return Math.max(0, Math.round((topContender.live - secondMaxLive) * 100) / 100);
+}
+
 export function potTotal(h) {
-  return h.players.reduce((s, p) => s + p.totalBet, 0);
+  if (!h || !Array.isArray(h.players)) return 0;
+  const raw = h.players.reduce((s, p) => s + (Number(p.totalBet) || 0), 0);
+  const uncalled = getUncalledExcess(h);
+  return Math.max(0, Math.round((raw - uncalled) * 100) / 100);
 }
 
 export function hasSoleDeepestStack(h, playerId) {
@@ -858,6 +954,7 @@ export function startHand(config, buttonSeat, handNumber) {
     addOnPrice: config.addOnPrice,
     addOnChips: config.addOnChips,
     eliminatedPlayers: config.eliminatedPlayers || [],
+    simultaneousEliminationRule: config.simultaneousEliminationRule || 'equal',
     clockConfig: config.clockConfig || { clockSystem: 'call_clock', callClockSeconds: 30 },
     shotClockEnabled: config.shotClockEnabled !== undefined ? config.shotClockEnabled : true,
   };
@@ -1155,180 +1252,628 @@ export function startHand(config, buttonSeat, handNumber) {
   };
 }
 
-function maxContestableByOthers(h, excludeId) {
-  const others = h.players.filter((p) => p.id !== excludeId && p.status !== 'folded');
-  if (!others.length) return Infinity;
-  return Math.max(...others.map((o) => (o.currentBet || 0) + (o.stack || 0)));
+const NORM_STREET_ORDER = ['preflop', 'flop', 'turn', 'river', 'ocean'];
+const NORM_BLIND_TYPES = new Set(['sb', 'bb', 'bba', '3b', '4b', 'straddle', 'ante', 'btn_ante', 'kill']);
+
+function inferRawTypeFromAction(act) {
+  if (act?.rawType) return String(act.rawType).toLowerCase();
+  const label = String(act?.rawAction || act?.action || act?.type || '').trim().toLowerCase();
+  if (!label) return '';
+  if (label === 'fold') return 'fold';
+  if (label === 'check') return 'check';
+  if (label === 'call') return 'call';
+  if (/^all[- ]?in$/.test(label)) return 'allin';
+  if (label === 'bet') return 'bet';
+  if (label === 'raise' || /^\d+-bet$/.test(label)) return 'raise';
+  if (NORM_BLIND_TYPES.has(label)) return label;
+  return label;
 }
 
-function applyOversizedCap(h) {
-  const nonFolded = h.players.filter((p) => p.status !== 'folded');
-  if (nonFolded.length < 2) return;
+function inferRaiseLevelFromAction(act, rawType, currentRaiseLevel) {
+  if (Number.isFinite(Number(act?.rawRaiseLevel)) && Number(act.rawRaiseLevel) > 0) {
+    return Number(act.rawRaiseLevel);
+  }
+  const label = String(act?.rawAction || act?.action || '').trim().toLowerCase();
+  const m = label.match(/^(\d+)-bet$/);
+  if (m) return Number(m[1]);
+  if (Number.isFinite(Number(act?.raiseLevel)) && Number(act.raiseLevel) > 0) {
+    return Number(act.raiseLevel);
+  }
+  if (rawType === 'bet') return 1;
+  if (rawType === 'raise') return Math.max(2, (currentRaiseLevel || 1) + 1);
+  return currentRaiseLevel || 0;
+}
 
-  let maxPlayer = null;
-  let maxBetVal = 0;
-  for (const p of nonFolded) {
-    if ((p.currentBet || 0) > maxBetVal) {
-      maxBetVal = p.currentBet || 0;
-      maxPlayer = p;
+/**
+ * Shared single-source-of-truth normalization for both live gameplay and saved hand histories.
+ * Computes the maximum contestable display amount for every bet/raise/all-in/call on each street
+ * based on remaining eligible opponents (recalculating on subsequent folds without altering
+ * previous streets, turning bets into checks, or mutating actual chip commitments).
+ */
+export function normalizeActionsForDisplay(hand, rawHistory, seatedPlayersInput, options = {}) {
+  if (!hand || !Array.isArray(rawHistory)) {
+    return { actions: Array.isArray(rawHistory) ? rawHistory : [], currentStreetDisplayBets: {}, currentStreetLastActions: {} };
+  }
+  const seatedPlayers = Array.isArray(seatedPlayersInput) && seatedPlayersInput.length > 0
+    ? seatedPlayersInput
+    : (Array.isArray(hand.players) ? hand.players : []);
+  if (seatedPlayers.length === 0) {
+    return { actions: rawHistory, currentStreetDisplayBets: {}, currentStreetLastActions: {} };
+  }
+
+  const isLive = Boolean(options.live ?? (hand.gameType === 'live' || hand.isLive === true));
+  const hideAmounts = Boolean(options.hideAmounts ?? hand.hideAmounts === true);
+  const activeStreet = String(options.activeStreet ?? hand.street ?? 'preflop').toLowerCase();
+
+  const playerKey = (act) => {
+    if (!act) return -1;
+    if (act.playerId != null) {
+      const idx = seatedPlayers.findIndex((pl) => pl && pl.id === act.playerId);
+      if (idx >= 0) return idx;
     }
-  }
-  if (!maxPlayer || maxBetVal <= 0) return;
-
-  const isAggressor = (maxPlayer.lastAction && (
-    maxPlayer.lastAction.type === 'allin' ||
-    maxPlayer.lastAction.type === 'raise' ||
-    maxPlayer.lastAction.type === 'bet'
-  )) || maxPlayer._effectiveCapped || maxPlayer._wasCapped;
-  if (!isAggressor) return;
-
-  const cap = maxContestableByOthers(h, maxPlayer.id);
-  if (cap === Infinity || maxPlayer.currentBet <= cap) return;
-
-  const excess = Math.round((maxPlayer.currentBet - cap) * 100) / 100;
-  maxPlayer._cappedExcess = (maxPlayer._cappedExcess || 0) + excess;
-  if (maxPlayer._rawCurrentBet == null) maxPlayer._rawCurrentBet = maxPlayer.currentBet;
-  if (maxPlayer._rawStack == null) maxPlayer._rawStack = maxPlayer.stack;
-  if (maxPlayer._rawTotalBet == null) maxPlayer._rawTotalBet = maxPlayer.totalBet;
-  if (maxPlayer._rawAmount == null) {
-    maxPlayer._rawAmount = maxPlayer.lastAction?.rawAmount || maxPlayer.lastAction?.amount || maxPlayer.currentBet;
-  }
-  maxPlayer.stack = Math.round((maxPlayer.stack + excess) * 100) / 100;
-  maxPlayer.currentBet = Math.round(cap * 100) / 100;
-  maxPlayer.totalBet = Math.max(0, Math.round((maxPlayer.totalBet - excess) * 100) / 100);
-  maxPlayer._effectiveCapped = true;
-  maxPlayer._effectiveStack = maxPlayer.stack;
-  maxPlayer._effectiveCurrentBet = maxPlayer.currentBet;
-  maxPlayer._effectiveAmount = maxPlayer.currentBet;
-  if (maxPlayer.stack > 0) maxPlayer.status = 'active';
-
-  let targetEntryIdx = -1;
-  if (Array.isArray(h.actionHistory)) {
-    for (let idx = h.actionHistory.length - 1; idx >= 0; idx--) {
-      const entry = h.actionHistory[idx];
-      if (entry.player === maxPlayer.name && entry.street === h.street && entry.action !== 'Fold' && entry.action !== 'Check') {
-        targetEntryIdx = idx;
-        break;
-      }
+    if (act.player) {
+      const idx = seatedPlayers.findIndex((pl) => pl && pl.name === act.player);
+      if (idx >= 0) return idx;
     }
-  }
-  const targetEntry = targetEntryIdx >= 0 ? h.actionHistory[targetEntryIdx] : null;
-  const facingBefore = targetEntry?.facingBet ?? maxPlayer.lastAction?.facingBet ?? 0;
-  const prevPlayerBetBefore = targetEntry?.prevBet ?? 0;
-
-  const otherNonFolded = nonFolded.filter((p) => p.id !== maxPlayer.id);
-  const otherMaxBet = otherNonFolded.length > 0 ? Math.max(...otherNonFolded.map((p) => p.currentBet || 0)) : 0;
-  const opp = otherNonFolded.find((p) => (p.currentBet || 0) === otherMaxBet);
-
-  const prevRawMeta = maxPlayer.lastAction ? {
-    ...(maxPlayer.lastAction.rawType != null ? { rawType: maxPlayer.lastAction.rawType } : {}),
-    ...(maxPlayer.lastAction.rawAction != null ? { rawAction: maxPlayer.lastAction.rawAction } : {}),
-    ...(maxPlayer.lastAction.rawWentAllIn != null ? { rawWentAllIn: maxPlayer.lastAction.rawWentAllIn } : {}),
-    ...(maxPlayer.lastAction.rawRaiseLevel != null ? { rawRaiseLevel: maxPlayer.lastAction.rawRaiseLevel } : {}),
-    ...(maxPlayer.lastAction.rawDidIncrease != null ? { rawDidIncrease: maxPlayer.lastAction.rawDidIncrease } : {}),
-    rawAmount: maxPlayer._rawAmount,
-    rawBetTo: maxPlayer._rawCurrentBet,
-    rawStack: maxPlayer._rawStack,
-    cappedExcess: maxPlayer._cappedExcess,
-  } : {
-    rawAmount: maxPlayer._rawAmount,
-    rawBetTo: maxPlayer._rawCurrentBet,
-    rawStack: maxPlayer._rawStack,
-    cappedExcess: maxPlayer._cappedExcess,
+    if (act.seat != null) {
+      const idx = seatedPlayers.findIndex((pl) => pl && Number(pl.seat) === Number(act.seat));
+      if (idx >= 0) return idx;
+    }
+    return -1;
   };
 
-  if (maxPlayer.currentBet <= facingBefore && facingBefore > 0) {
-    const callChips = Math.max(0, Math.round((maxPlayer.currentBet - prevPlayerBetBefore) * 100) / 100);
-    const matchedLevel = opp?.lastAction?.raiseLevel ?? (h.street === 'preflop' ? 1 : 0);
-    maxPlayer.lastAction = {
-      ...prevRawMeta,
-      type: 'call',
-      amount: maxPlayer.currentBet,
-      callAmount: callChips,
-      raiseLevel: matchedLevel,
-      effectiveType: 'call',
-      effectiveAction: 'Call',
-      effectiveRaiseLevel: matchedLevel,
-      effectiveDidIncrease: false,
-      effectiveAmount: maxPlayer.currentBet,
-      effectiveBetTo: maxPlayer.currentBet,
-      effectiveStack: maxPlayer.stack,
-      isEffective: true,
-    };
-    if (targetEntry) {
-      if (targetEntry.rawBetTo == null) targetEntry.rawBetTo = targetEntry.betTo;
-      if (targetEntry.rawChips == null) targetEntry.rawChips = targetEntry.chips;
-      if (targetEntry.rawAmount == null) targetEntry.rawAmount = targetEntry.rawBetTo;
-      targetEntry.action = 'Call';
-      targetEntry.effectiveAction = 'Call';
-      targetEntry.effectiveType = 'call';
-      targetEntry.chips = callChips;
-      targetEntry.betTo = maxPlayer.currentBet;
-      targetEntry.effectiveChips = callChips;
-      targetEntry.effectiveBetTo = maxPlayer.currentBet;
-      targetEntry.effectiveAmount = maxPlayer.currentBet;
-      targetEntry.cappedExcess = maxPlayer._cappedExcess;
-      targetEntry.raiseLevel = matchedLevel;
-      targetEntry.isAggressive = false;
+  const initLiveStack = {};
+  const anteType = String(hand.effectiveAnteType || hand.anteType || '').toLowerCase();
+  const isBombPot = Boolean(hand.bombPot || isBombPotVariant(hand.variant));
+  const anteAmt = isBombPot ? (Number(hand.bombAmount ?? hand.anteAmount) || 0) : (Number(hand.anteAmount) || 0);
+  const bbAmt = Number(hand.bigBlind) || 0;
+  const sbAmt = Number(hand.smallBlind) || 0;
+
+  seatedPlayers.forEach((pl, idx) => {
+    if (!pl) {
+      initLiveStack[idx] = 0;
+      return;
     }
-  } else {
-    const isRaise = facingBefore > 0 || h.street === 'preflop';
-    const nextLevel = targetEntry?.raiseLevel ?? maxPlayer.lastAction?.raiseLevel ?? (isRaise ? 2 : 1);
-    const effType = (maxPlayer.stack === 0) ? 'allin' : (isRaise ? 'raise' : 'bet');
-    const effLabel = actionLabel({ type: effType, raiseLevel: nextLevel });
-    maxPlayer.lastAction = {
-      ...prevRawMeta,
-      type: effType,
-      amount: maxPlayer.currentBet,
-      raiseLevel: nextLevel,
-      didIncrease: true,
-      facingBet: facingBefore,
-      effectiveType: effType,
-      effectiveAction: effLabel,
-      effectiveRaiseLevel: nextLevel,
-      effectiveDidIncrease: true,
-      effectiveAmount: maxPlayer.currentBet,
-      effectiveBetTo: maxPlayer.currentBet,
-      effectiveStack: maxPlayer.stack,
-      isEffective: true,
-    };
-    if (targetEntry) {
-      if (targetEntry.rawBetTo == null) targetEntry.rawBetTo = targetEntry.betTo;
-      if (targetEntry.rawChips == null) targetEntry.rawChips = targetEntry.chips;
-      if (targetEntry.rawAmount == null) targetEntry.rawAmount = targetEntry.rawBetTo;
-      targetEntry.action = effLabel;
-      targetEntry.effectiveAction = effLabel;
-      targetEntry.effectiveType = effType;
-      targetEntry.chips = maxPlayer.currentBet;
-      targetEntry.betTo = maxPlayer.currentBet;
-      targetEntry.effectiveChips = maxPlayer.currentBet;
-      targetEntry.effectiveBetTo = maxPlayer.currentBet;
-      targetEntry.effectiveAmount = maxPlayer.currentBet;
-      targetEntry.cappedExcess = maxPlayer._cappedExcess;
-      targetEntry.raiseLevel = nextLevel;
-      targetEntry.isAggressive = true;
+    const startSt = pl.initialStack != null
+      ? Number(pl.initialStack)
+      : ((Number(pl.stack) || 0) + (Number(pl.totalBet) || 0) + (Number(pl.refunded) || 0));
+    let deadAnte = 0;
+    if (pl.antePaid != null) {
+      deadAnte = Math.min(startSt, Math.max(0, Number(pl.antePaid) || 0));
+    } else if (anteAmt > 0) {
+      if (isBombPot || anteType === 'traditional' || hand.variant === 'short_deck') {
+        deadAnte = Math.min(anteAmt, startSt);
+      } else if ((anteType === 'bba' || anteType === 'sb_half_ante') && hand.bbSeat != null && Number(pl.seat) === Number(hand.bbSeat)) {
+        const bbPost = Math.min(bbAmt, startSt);
+        deadAnte = Math.min(anteAmt, Math.max(0, startSt - bbPost));
+      } else if (anteType === 'btn_ante' && hand.buttonSeat != null && Number(pl.seat) === Number(hand.buttonSeat)) {
+        deadAnte = Math.min(anteAmt, startSt);
+      }
     }
+    initLiveStack[idx] = Math.max(0, Math.round((startSt - deadAnte) * 100) / 100);
+  });
+
+  const byStreet = {};
+  NORM_STREET_ORDER.forEach((st) => { byStreet[st] = []; });
+  rawHistory.forEach((act, seqIdx) => {
+    const st = String(act?.street || 'preflop').toLowerCase();
+    if (!byStreet[st]) byStreet[st] = [];
+    byStreet[st].push({ act, seqIdx });
+  });
+
+  const remLiveStack = { ...initLiveStack };
+  const foldedAtPreviousStreet = {};
+  seatedPlayers.forEach((_, idx) => { foldedAtPreviousStreet[idx] = false; });
+
+  const normalizedBySeq = {};
+  const streetDisplayBets = {};
+  const streetLastActions = {};
+
+  const streetsToProcess = [...new Set([
+    ...NORM_STREET_ORDER.filter((st) => (byStreet[st] && byStreet[st].length > 0) || st === 'preflop' || st === activeStreet),
+    ...Object.keys(byStreet).filter((st) => !NORM_STREET_ORDER.includes(st)),
+  ])];
+
+  streetsToProcess.forEach((st) => {
+    const list = byStreet[st] || [];
+    const remStart = { ...remLiveStack };
+    const foldedBeforeStreet = { ...foldedAtPreviousStreet };
+    const committed = {};
+    const foldedInStreet = {};
+    const committedAtFold = {};
+    seatedPlayers.forEach((_, idx) => {
+      committed[idx] = 0;
+      foldedInStreet[idx] = false;
+      committedAtFold[idx] = 0;
+    });
+
+    let lastFoldIdxInStreet = -1;
+
+    if (st === 'preflop' && !isBombPot) {
+      const hasBlindActs = list.some(({ act }) => NORM_BLIND_TYPES.has(inferRawTypeFromAction(act)));
+      if (!hasBlindActs) {
+        if (hand.variant === 'short_deck') {
+          if (hand.buttonSeat != null && anteAmt > 0) {
+            const btnIdx = seatedPlayers.findIndex((pl) => pl && Number(pl.seat) === Number(hand.buttonSeat));
+            if (btnIdx >= 0) committed[btnIdx] = Math.min(anteAmt, remStart[btnIdx]);
+          }
+        } else {
+          if (hand.sbSeat != null) {
+            const sbIdx = seatedPlayers.findIndex((pl) => pl && Number(pl.seat) === Number(hand.sbSeat));
+            if (sbIdx >= 0) committed[sbIdx] = Math.min(sbAmt, remStart[sbIdx]);
+          }
+          if (hand.bbSeat != null) {
+            const bbIdx = seatedPlayers.findIndex((pl) => pl && Number(pl.seat) === Number(hand.bbSeat));
+            if (bbIdx >= 0) committed[bbIdx] = Math.min(bbAmt, remStart[bbIdx]);
+          }
+          if (hand.anteType === 'three_blinds' && hand.tbSeat != null) {
+            const tbAmt = Number(hand.thirdBlind) || (bbAmt * 2);
+            const tbIdx = seatedPlayers.findIndex((pl) => pl && Number(pl.seat) === Number(hand.tbSeat));
+            if (tbIdx >= 0) committed[tbIdx] = Math.min(tbAmt, remStart[tbIdx]);
+          }
+          if (hand.anteType === 'four_blinds' && hand.fbSeat != null) {
+            const fbAmt = Number(hand.fourthBlind) || (bbAmt * 4);
+            const fbIdx = seatedPlayers.findIndex((pl) => pl && Number(pl.seat) === Number(hand.fbSeat));
+            if (fbIdx >= 0) committed[fbIdx] = Math.min(fbAmt, remStart[fbIdx]);
+          }
+        }
+      }
+      // Account for preflop live postings such as blind/straddle/kill even if hand is mid-action
+      if (st === activeStreet) {
+        seatedPlayers.forEach((pl, idx) => {
+          if (pl && !foldedBeforeStreet[idx]) {
+            const curB = Math.max(0, Number(pl.currentBet) || 0);
+            if (curB > committed[idx] && list.length === 0) {
+              committed[idx] = Math.min(remStart[idx], curB);
+            }
+          }
+        });
+      }
+    }
+
+    const initialStreetDisplayBet = { ...committed };
+    let runningMaxBet = Math.max(0, ...Object.values(committed));
+    let runningRaiseLevel = st === 'preflop' && !isBombPot ? (hand.straddleLevel > 0 ? 1 : 1) : 0;
+
+    const parsedActions = [];
+    list.forEach(({ act, seqIdx }) => {
+      const pIdx = playerKey(act);
+      const rawType = inferRawTypeFromAction(act);
+      if (pIdx < 0) {
+        parsedActions.push({ act, seqIdx, pIdx, rawType, isUnknownPlayer: true });
+        return;
+      }
+      if (rawType === 'fold') {
+        foldedInStreet[pIdx] = true;
+        committedAtFold[pIdx] = committed[pIdx];
+        lastFoldIdxInStreet = pIdx;
+        parsedActions.push({ act, seqIdx, pIdx, rawType, isFold: true, rawBetTo: committed[pIdx] });
+        return;
+      }
+      if (rawType === 'check') {
+        parsedActions.push({ act, seqIdx, pIdx, rawType, isCheck: true, rawBetTo: committed[pIdx] });
+        return;
+      }
+
+      const isBlind = NORM_BLIND_TYPES.has(rawType);
+      const prevCommitted = committed[pIdx];
+      let rawBetTo = prevCommitted;
+
+      if (act.rawBetTo != null) {
+        rawBetTo = Number(act.rawBetTo);
+      } else if (act.betTo != null) {
+        rawBetTo = Number(act.betTo);
+      } else if (rawType === 'call') {
+        const pay = Number(act.rawChips ?? act.callAmount ?? act.chips) || 0;
+        rawBetTo = prevCommitted + pay;
+      } else if (rawType === 'allin') {
+        rawBetTo = act.rawAmount != null ? Number(act.rawAmount) : remStart[pIdx];
+      } else if (isBlind) {
+        rawBetTo = Number(act.rawAmount ?? act.chips ?? act.amount) || prevCommitted;
+      } else {
+        rawBetTo = Number(act.rawAmount ?? act.chips ?? act.amount) || prevCommitted;
+      }
+
+      rawBetTo = Math.min(remStart[pIdx], Math.max(prevCommitted, Math.round((Number(rawBetTo) || 0) * 100) / 100));
+      const rawChips = Math.max(0, Math.round((rawBetTo - prevCommitted) * 100) / 100);
+      const rawWentAllIn = Boolean(act.rawWentAllIn) || rawType === 'allin' || (remStart[pIdx] > 0 && rawBetTo >= remStart[pIdx] - 1e-6);
+
+      const facingBefore = act.facingBet != null ? Number(act.facingBet) : runningMaxBet;
+      let rawRaiseLevel = inferRaiseLevelFromAction(act, rawType, runningRaiseLevel);
+      if (rawType === 'allin' && rawBetTo > runningMaxBet) {
+        const isRaiseSeq = runningMaxBet > 0 || st === 'preflop';
+        if (!(Number.isFinite(Number(act?.rawRaiseLevel)) && Number(act.rawRaiseLevel) > 0)) {
+          rawRaiseLevel = isRaiseSeq ? Math.max(2, runningRaiseLevel + 1) : 1;
+        }
+      }
+      if (rawBetTo > runningMaxBet) {
+        runningMaxBet = rawBetTo;
+        if (!isBlind) runningRaiseLevel = rawRaiseLevel;
+      }
+
+      const rawLabel = act.rawAction || (
+        rawWentAllIn
+          ? (isLive ? 'All in' : 'All-in')
+          : rawType === 'call'
+          ? 'Call'
+          : rawType === 'straddle'
+          ? 'Straddle'
+          : rawType === 'kill'
+          ? 'Kill'
+          : isBlind
+          ? rawType.toUpperCase()
+          : raiseLabel(rawRaiseLevel, isLive)
+      );
+
+      committed[pIdx] = rawBetTo;
+      parsedActions.push({
+        act,
+        seqIdx,
+        pIdx,
+        rawType,
+        rawLabel,
+        rawRaiseLevel,
+        rawWentAllIn,
+        isBlind,
+        facingBefore,
+        prevCommitted,
+        rawBetTo,
+        rawChips,
+      });
+    });
+
+    // Respect live player fold status on current active street (e.g. if folded out-of-turn or synced from player flags)
+    if (st === activeStreet) {
+      seatedPlayers.forEach((pl, idx) => {
+        if (pl && pl.status === 'folded' && !foldedBeforeStreet[idx] && !foldedInStreet[idx]) {
+          foldedInStreet[idx] = true;
+          committedAtFold[idx] = committed[idx];
+          lastFoldIdxInStreet = idx;
+        }
+      });
+    }
+
+    const endContenders = seatedPlayers
+      .map((_, idx) => idx)
+      .filter((idx) => !foldedBeforeStreet[idx] && !foldedInStreet[idx]);
+
+    // Calculate max amount opponents on this street can contest / already committed on this street
+    const oppCapForPlayer = (pIdx) => {
+      let maxCap = 0;
+      for (let qIdx = 0; qIdx < seatedPlayers.length; qIdx++) {
+        if (qIdx === pIdx || foldedBeforeStreet[qIdx]) continue;
+        let qCap = 0;
+        if (!foldedInStreet[qIdx]) {
+          qCap = remStart[qIdx];
+        } else if (endContenders.length <= 1 && qIdx === lastFoldIdxInStreet) {
+          // If the very last remaining opponent folded, preserve what they could contest when facing the bet
+          qCap = remStart[qIdx];
+        } else {
+          // Opponent folded while other contender(s) remained: only chips they already committed count
+          qCap = committedAtFold[qIdx];
+        }
+        if (qCap > maxCap) maxCap = qCap;
+      }
+      return Math.round(maxCap * 100) / 100;
+    };
+
+    const displayBetByPlayer = { ...initialStreetDisplayBet };
+    const lastNormalizedForPlayer = {};
+
+    parsedActions.forEach((item) => {
+      const { act, seqIdx, pIdx, rawType, isUnknownPlayer, isFold, isCheck, isBlind } = item;
+      if (isUnknownPlayer) {
+        normalizedBySeq[seqIdx] = act;
+        return;
+      }
+      if (isFold) {
+        const nextAct = {
+          ...act,
+          action: 'Fold',
+          rawAction: act.rawAction || 'Fold',
+          rawType: act.rawType || 'fold',
+          chips: 0,
+          betTo: displayBetByPlayer[pIdx] || 0,
+          displayAction: 'Fold',
+          displayType: 'fold',
+          displayAmount: 0,
+          displayChips: 0,
+          displayBetTo: displayBetByPlayer[pIdx] || 0,
+          uncalledAmount: 0,
+        };
+        normalizedBySeq[seqIdx] = nextAct;
+        lastNormalizedForPlayer[pIdx] = {
+          type: 'fold',
+          action: 'Fold',
+          amount: 0,
+          callAmount: 0,
+          uncalledAmount: 0,
+        };
+        return;
+      }
+      if (isCheck) {
+        const nextAct = {
+          ...act,
+          action: 'Check',
+          rawAction: act.rawAction || 'Check',
+          rawType: act.rawType || 'check',
+          chips: 0,
+          betTo: displayBetByPlayer[pIdx] || 0,
+          displayAction: 'Check',
+          displayType: 'check',
+          displayAmount: 0,
+          displayChips: 0,
+          displayBetTo: displayBetByPlayer[pIdx] || 0,
+          uncalledAmount: 0,
+        };
+        normalizedBySeq[seqIdx] = nextAct;
+        lastNormalizedForPlayer[pIdx] = {
+          type: 'check',
+          action: 'Check',
+          amount: 0,
+          callAmount: 0,
+          uncalledAmount: 0,
+        };
+        return;
+      }
+
+      const {
+        rawLabel,
+        rawRaiseLevel,
+        rawWentAllIn,
+        facingBefore,
+        rawBetTo,
+        rawChips,
+      } = item;
+
+      const prevDisplayBet = displayBetByPlayer[pIdx] || 0;
+      const cap = isBlind ? rawBetTo : oppCapForPlayer(pIdx);
+      const uncapped = rawBetTo;
+      const cappedBetTo = isBlind
+        ? rawBetTo
+        : Math.max(prevDisplayBet, Math.min(rawBetTo, Math.max(prevDisplayBet, cap)));
+      const displayBetTo = hideAmounts ? uncapped : cappedBetTo;
+      const displayAdded = Math.max(0, Math.round((displayBetTo - prevDisplayBet) * 100) / 100);
+      const uncalledAmount = Math.max(0, Math.round((rawBetTo - displayBetTo) * 100) / 100);
+
+      let displayType = rawType;
+      let displayAction = rawLabel;
+      let displayRaiseLevel = rawRaiseLevel;
+
+      if (hideAmounts) {
+        displayType = rawWentAllIn ? 'allin' : rawType;
+        displayAction = rawWentAllIn ? (isLive ? 'All in' : 'All-in') : rawLabel;
+      } else if (isBlind) {
+        displayType = rawWentAllIn && displayBetTo >= remStart[pIdx] - 1e-6 ? 'allin' : rawType;
+        displayAction = rawLabel;
+      } else if (rawType === 'call') {
+        displayType = 'call';
+        displayAction = 'Call';
+      } else {
+        // Aggressive action (bet / raise / 3-bet / 4-bet / allin):
+        // Never turn into Check or Call simply because opponents had fewer chips or folded.
+        const effectivelyAllIn = rawWentAllIn && displayBetTo > 0 && displayBetTo >= remStart[pIdx] - 1e-6;
+        if (effectivelyAllIn) {
+          displayType = 'allin';
+          displayAction = isLive ? 'All in' : 'All-in';
+        } else if (rawType === 'bet' || (facingBefore <= 0 && st !== 'preflop' && rawRaiseLevel <= 1)) {
+          displayType = 'bet';
+          displayRaiseLevel = 1;
+          displayAction = 'Bet';
+        } else {
+          displayType = 'raise';
+          displayRaiseLevel = Math.max(2, rawRaiseLevel || 2);
+          displayAction = raiseLabel(displayRaiseLevel, isLive);
+        }
+      }
+
+      displayBetByPlayer[pIdx] = displayBetTo;
+
+      const displayChips = (displayType === 'call') ? displayAdded : displayBetTo;
+      const displayAmount = displayBetTo;
+      const isZeroEffectiveBet = !hideAmounts && !isBlind && (
+        (displayType === 'call' && displayAdded <= 0 && displayBetTo <= 0)
+        || (displayType !== 'call' && displayBetTo <= 0)
+      );
+      if (isZeroEffectiveBet) {
+        displayAction = '';
+      }
+
+      const nextAct = {
+        ...act,
+        rawAction: act.rawAction || rawLabel,
+        rawType: act.rawType || rawType,
+        rawRaiseLevel: act.rawRaiseLevel ?? rawRaiseLevel,
+        rawWentAllIn,
+        rawBetTo,
+        rawChips: act.rawChips ?? (rawType === 'call' ? rawChips : rawBetTo),
+        rawAmount: act.rawAmount ?? rawBetTo,
+        action: displayAction,
+        chips: displayChips,
+        betTo: displayBetTo,
+        raiseLevel: displayRaiseLevel,
+        effectiveAction: displayAction,
+        effectiveType: displayType,
+        effectiveRaiseLevel: displayRaiseLevel,
+        effectiveBetTo: displayBetTo,
+        effectiveChips: displayChips,
+        effectiveAmount: displayAmount,
+        displayAction,
+        displayType,
+        displayAmount,
+        displayCallAmount: displayType === 'call' ? displayAdded : displayBetTo,
+        displayChips,
+        displayBetTo,
+        displaySuppressed: isZeroEffectiveBet,
+        contestableCap: cap,
+        cappedExcess: uncalledAmount,
+        uncalledAmount,
+        isAggressive: isBlind ? Boolean(act.isAggressive) : (displayType !== 'call'),
+      };
+      normalizedBySeq[seqIdx] = nextAct;
+      lastNormalizedForPlayer[pIdx] = {
+        type: displayType,
+        action: displayAction,
+        amount: displayAmount,
+        callAmount: displayType === 'call' ? displayAdded : displayBetTo,
+        raiseLevel: displayRaiseLevel,
+        rawType,
+        rawAction: nextAct.rawAction,
+        rawAmount: nextAct.rawAmount,
+        rawBetTo,
+        rawWentAllIn,
+        uncalledAmount,
+        displaySuppressed: isZeroEffectiveBet,
+        isEffective: !hideAmounts,
+      };
+    });
+
+    if (st === activeStreet) {
+      seatedPlayers.forEach((pl, idx) => {
+        if (!pl) return;
+        const pid = pl.id ?? idx;
+        if (parsedActions.length === 0 && !foldedBeforeStreet[idx]) {
+          // Even before voluntary action on this street, compute display street bet cleanly
+          streetDisplayBets[pid] = committed[idx] || 0;
+        } else {
+          streetDisplayBets[pid] = displayBetByPlayer[idx] || 0;
+        }
+        if (lastNormalizedForPlayer[idx]) {
+          streetLastActions[pid] = lastNormalizedForPlayer[idx];
+        }
+      });
+    }
+
+    seatedPlayers.forEach((_, idx) => {
+      if (foldedInStreet[idx]) foldedAtPreviousStreet[idx] = true;
+      remLiveStack[idx] = Math.max(0, Math.round((remStart[idx] - committed[idx]) * 100) / 100);
+    });
+  });
+
+  const actions = rawHistory.map((act, idx) => normalizedBySeq[idx] || act);
+  return { actions, currentStreetDisplayBets: streetDisplayBets, currentStreetLastActions: streetLastActions };
+}
+
+export function getDisplayStreetBet(hand, player, options = {}) {
+  if (!player) return 0;
+  if (!hand) return Number(player.currentBet) || 0;
+  if (player.displayStreetBet != null && !options.forceRecompute && options.hideAmounts == null) {
+    return Number(player.displayStreetBet) || 0;
+  }
+  const { currentStreetDisplayBets } = normalizeActionsForDisplay(
+    hand,
+    hand.actionHistory || hand.actions || [],
+    hand.players || [],
+    options,
+  );
+  const val = currentStreetDisplayBets[player.id];
+  return val != null ? val : (Number(player.currentBet) || 0);
+}
+
+export function getDisplayLastAction(hand, player, options = {}) {
+  if (!player) return null;
+  const la = player.lastAction;
+  if (!hand) return la || null;
+  const isLive = Boolean(options.live ?? (hand.gameType === 'live' || hand.isLive === true));
+  const hideAmounts = Boolean(options.hideAmounts ?? hand.hideAmounts === true);
+
+  if (la && (la.displayType || la.displayAction !== undefined || la.displaySuppressed) && options.hideAmounts == null && options.live == null) {
+    return {
+      ...la,
+      type: la.displayType || la.type,
+      action: la.displaySuppressed ? '' : (la.displayAction || la.action || actionLabel(la, isLive)),
+      amount: la.displayAmount != null ? la.displayAmount : la.amount,
+      callAmount: la.displayCallAmount != null ? la.displayCallAmount : la.callAmount,
+      raiseLevel: la.displayRaiseLevel != null ? la.displayRaiseLevel : la.raiseLevel,
+    };
   }
 
-  if (Array.isArray(h.actionHistory) && targetEntryIdx >= 0) {
-    for (let idx = targetEntryIdx; idx < h.actionHistory.length; idx++) {
-      const entry = h.actionHistory[idx];
-      if (entry.street === h.street && typeof entry.pot === 'number') {
-        entry.pot = Math.max(0, Math.round((entry.pot - excess) * 100) / 100);
+  const { currentStreetLastActions } = normalizeActionsForDisplay(
+    hand,
+    hand.actionHistory || hand.actions || [],
+    hand.players || [],
+    { live: isLive, hideAmounts },
+  );
+  const norm = currentStreetLastActions[player.id];
+  if (norm) return norm;
+  if (!la) return null;
+  return {
+    ...la,
+    action: actionLabel(la, isLive),
+  };
+}
+
+export function normalizeHandActions(hand, options = {}) {
+  if (!hand) return hand;
+  const h = clone(hand);
+  const isLive = Boolean(options.live ?? (h.gameType === 'live' || h.isLive === true));
+  const hideAmounts = Boolean(options.hideAmounts ?? h.hideAmounts === true);
+  h.hideAmounts = hideAmounts;
+
+  const { actions, currentStreetDisplayBets, currentStreetLastActions } = normalizeActionsForDisplay(
+    h,
+    h.actionHistory || [],
+    h.players || [],
+    { live: isLive, hideAmounts, activeStreet: h.street },
+  );
+  h.actionHistory = actions;
+
+  // Keep running pot snapshots on the active street accurate (excluding uncalled excess)
+  if (Array.isArray(h.actionHistory) && h.actionHistory.length > 0 && Array.isArray(h.players)) {
+    const activeUncalled = getUncalledExcess(h);
+    const curPot = potTotal(h);
+    for (let i = h.actionHistory.length - 1; i >= 0; i--) {
+      const entry = h.actionHistory[i];
+      if (!entry || entry.street !== h.street) break;
+      if (i === h.actionHistory.length - 1) {
+        entry.pot = curPot;
+      } else if (activeUncalled > 0 && typeof entry.rawPot === 'number') {
+        entry.pot = Math.max(0, Math.round((entry.rawPot - (entry.uncalledAmount || 0)) * 100) / 100);
       }
     }
   }
 
-  h.currentBet = Math.max(0, ...nonFolded.map((p) => p.currentBet || 0));
-  if (maxPlayer.currentBet <= facingBefore && facingBefore > 0) {
-    h.raiseLevel = opp?.lastAction?.raiseLevel ?? (h.street === 'preflop' ? 1 : 0);
-    h.lastRaiseAmount = h.bigBlind || h.bombAmount || 10;
-  } else {
-    h.lastRaiseAmount = Math.max(
-      maxPlayer.currentBet - facingBefore,
-      h.bigBlind || h.bombAmount || 10
-    );
+  if (Array.isArray(h.players)) {
+    h.players = h.players.map((p) => {
+      if (!p) return p;
+      const nextP = { ...p };
+      const dispBet = currentStreetDisplayBets[nextP.id];
+      if (dispBet != null) {
+        nextP.displayStreetBet = dispBet;
+      } else {
+        nextP.displayStreetBet = Number(nextP.currentBet) || 0;
+      }
+      const normLa = currentStreetLastActions[nextP.id];
+      if (normLa && nextP.lastAction) {
+        nextP.lastAction = {
+          ...nextP.lastAction,
+          rawType: normLa.rawType || nextP.lastAction.rawType || nextP.lastAction.type,
+          rawAction: normLa.rawAction || nextP.lastAction.rawAction,
+          rawAmount: normLa.rawAmount ?? nextP.lastAction.rawAmount ?? nextP.lastAction.amount,
+          rawBetTo: normLa.rawBetTo ?? nextP.lastAction.rawBetTo,
+          rawWentAllIn: normLa.rawWentAllIn ?? nextP.lastAction.rawWentAllIn,
+          effectiveType: normLa.type,
+          effectiveAction: normLa.action,
+          effectiveAmount: normLa.amount,
+          effectiveBetTo: normLa.amount,
+          effectiveRaiseLevel: normLa.raiseLevel,
+          displayType: normLa.type,
+          displayAction: normLa.action,
+          displayAmount: normLa.amount,
+          displayCallAmount: normLa.callAmount,
+          displayRaiseLevel: normLa.raiseLevel,
+          uncalledAmount: normLa.uncalledAmount || 0,
+          type: normLa.type,
+          amount: normLa.amount,
+          ...(normLa.type === 'call' ? { callAmount: normLa.callAmount } : {}),
+          raiseLevel: normLa.raiseLevel ?? nextP.lastAction.raiseLevel,
+          isEffective: !hideAmounts,
+        };
+      }
+      return nextP;
+    });
   }
+  return h;
 }
 
 const MANDATORY_LABEL = {
@@ -1373,20 +1918,22 @@ export function mandatoryCallBlocker(hand, playerIndex) {
 }
 
 export function applyAction(hand, playerId, type, amount, opts = {}) {
-  const h = clone(hand);
+  let h = clone(hand);
   h._refundsApplied = false;
   if (h.ootActions) h.ootActions = h.ootActions.filter((o) => o.playerId !== playerId);
   const p = h.players[playerId];
-  const resolveEffective = Boolean(opts && opts.resolveEffective);
+  if (!p) return { error: 'Invalid player.' };
+  const isLive = Boolean(opts.live ?? (h.gameType === 'live' || h.isLive === true));
+  const hideAmounts = opts.hideAmounts != null
+    ? Boolean(opts.hideAmounts)
+    : (opts.resolveEffective != null ? !opts.resolveEffective : Boolean(h.hideAmounts));
 
   const prevPlayerBet = p.currentBet || 0;
   const prevPlayerStack = p.stack || 0;
   const prevGlobalBet = h.currentBet || 0;
   const prevGlobalRaiseLevel = h.raiseLevel || (h.street === 'preflop' ? 1 : 0);
   const otherNonFolded = h.players.filter((o) => o.id !== p.id && o.status !== 'folded');
-  const othersHaveChips = otherNonFolded.some((o) => (o.stack || 0) > 0);
   const otherMaxBet = otherNonFolded.length > 0 ? Math.max(...otherNonFolded.map((o) => o.currentBet || 0)) : 0;
-  const maxOther = otherNonFolded.length > 0 ? Math.max(...otherNonFolded.map((o) => (o.currentBet || 0) + (o.stack || 0))) : Infinity;
   const toCall = Math.max(0, prevGlobalBet - prevPlayerBet);
 
   const rawInputType = type;
@@ -1398,14 +1945,14 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
     ? Math.min(prevPlayerBet + toCall, prevPlayerBet + prevPlayerStack)
     : 0;
   const rawWentAllIn = (rawInputType === 'allin' && prevPlayerStack > 0)
-    || ((rawInputType === 'bet' || rawInputType === 'raise' || rawInputType === 'call') && prevPlayerStack > 0 && rawDesiredTotal >= prevPlayerBet + prevPlayerStack);
+    || ((rawInputType === 'bet' || rawInputType === 'raise' || rawInputType === 'call') && prevPlayerStack > 0 && rawDesiredTotal >= prevPlayerBet + prevPlayerStack - 1e-6);
   const rawIsRaise = prevGlobalBet > 0 || h.street === 'preflop';
   const rawIncreased = (rawInputType === 'bet' || rawInputType === 'raise' || rawInputType === 'allin') && rawDesiredTotal > prevGlobalBet;
   const rawLevelGuess = rawIncreased ? (rawIsRaise ? (prevGlobalRaiseLevel || 1) + 1 : 1) : prevGlobalRaiseLevel;
 
-  let convertedCapLimit = null;
+  // Only convert to 'call' when facing a bet and the submitted amount does NOT exceed the facing bet itself
   if ((type === 'bet' || type === 'raise') && toCall > 0) {
-    if (!othersHaveChips || (amount != null && (amount <= otherMaxBet || amount <= toCall + prevPlayerBet))) {
+    if (amount != null && amount <= Math.max(otherMaxBet, toCall + prevPlayerBet) && rawDesiredTotal <= prevGlobalBet) {
       type = 'call';
     }
   }
@@ -1417,31 +1964,9 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
     }
   }
 
-  if (resolveEffective && (type === 'bet' || type === 'raise' || type === 'allin')) {
-    const desiredTotal = type === 'allin'
-      ? prevPlayerBet + p.stack
-      : Math.min(Number(amount) || 0, prevPlayerBet + p.stack);
-    if (maxOther < Infinity && desiredTotal > maxOther) {
-      const cappedTotal = Math.max(prevPlayerBet, maxOther);
-      p._cappedExcess = desiredTotal - cappedTotal;
-      p._rawAmount = desiredTotal;
-      p._rawStack = (rawWentAllIn ? 0 : Math.max(0, (prevPlayerBet + prevPlayerStack) - desiredTotal));
-      p._rawCurrentBet = desiredTotal;
-      p._rawTotalBet = p.totalBet + (desiredTotal - prevPlayerBet);
-      p._effectiveCapped = true;
-      if (cappedTotal <= prevGlobalBet && toCall > 0) {
-        type = 'call';
-        convertedCapLimit = maxOther;
-      } else if (cappedTotal <= prevPlayerBet && prevGlobalBet === 0) {
-        type = 'check';
-        amount = undefined;
-      } else if (cappedTotal < prevPlayerBet + p.stack) {
-        type = (prevGlobalBet > 0 || h.street === 'preflop') ? 'raise' : 'bet';
-        amount = cappedTotal;
-      }
-    } else if (type === 'allin' && toCall > 0 && prevPlayerBet + p.stack <= prevGlobalBet) {
-      type = 'call';
-    }
+  // Never pre-cap or convert bet/raise/allin into check; record the original chip commitment in full
+  if (type === 'allin' && toCall > 0 && prevPlayerBet + prevPlayerStack <= prevGlobalBet) {
+    type = 'call';
   }
 
   if (type !== 'straddle') h.straddleOpen = false;
@@ -1456,27 +1981,23 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
   } else if (type === 'call') {
     const mandatoryBlock = mandatoryCallBlocker(h, h.players.findIndex((o) => o.id === p.id));
     if (mandatoryBlock) return { error: mandatoryBlock.reason };
-    const targetPay = convertedCapLimit != null
-      ? Math.min(toCall, Math.max(0, convertedCapLimit - prevPlayerBet))
-      : toCall;
-    const pay = Math.min(targetPay, p.stack);
+    const pay = Math.min(toCall, p.stack);
     p.stack = Math.max(0, Math.round((p.stack - pay) * 100) / 100);
     p.currentBet = Math.round((p.currentBet + pay) * 100) / 100;
     p.totalBet = Math.round((p.totalBet + pay) * 100) / 100;
     const isShortAllinCall = p.stack === 0 && p.currentBet < h.currentBet;
-    const actionType = (isShortAllinCall && !resolveEffective) ? 'allin' : 'call';
     p.lastAction = {
-      type: actionType,
+      type: (isShortAllinCall && hideAmounts) ? 'allin' : 'call',
       amount: p.currentBet,
       callAmount: pay,
       raiseLevel: h.raiseLevel || 1,
-      ...(resolveEffective ? { isEffective: true } : {}),
+      facingBet: prevGlobalBet,
     };
     p.hasActed = true;
     if (p.stack === 0) p.status = 'allin';
     if (h.ootActions) h.ootActions = h.ootActions.filter((o) => o.playerId !== p.id);
   } else if (type === 'bet' || type === 'raise') {
-    const raiseTo = amount;
+    const raiseTo = Math.max(prevPlayerBet, Number(amount) || 0);
     const pay = Math.max(0, raiseTo - p.currentBet);
     const actual = Math.min(pay, p.stack);
     p.stack = Math.max(0, Math.round((p.stack - actual) * 100) / 100);
@@ -1509,59 +2030,15 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
         });
       }
     }
-    if (wentAllin && !resolveEffective) {
-      p.lastAction = { type: 'allin', amount: p.currentBet, raiseLevel: level, didIncrease: increased };
-      p.status = 'allin';
-    } else if (wentAllin && resolveEffective) {
-      if (!increased) {
-        p.lastAction = {
-          type: 'call',
-          amount: p.currentBet,
-          callAmount: actual,
-          raiseLevel: prevGlobalRaiseLevel || 1,
-          isEffective: true,
-        };
-      } else if (p.stack === 0) {
-        p.lastAction = {
-          type: 'allin',
-          amount: p.currentBet,
-          raiseLevel: level,
-          didIncrease: true,
-          facingBet: prevGlobalBet,
-          isEffective: true,
-        };
-      } else if (isRaise) {
-        p.lastAction = {
-          type: 'raise',
-          amount: p.currentBet,
-          raiseLevel: level,
-          didIncrease: true,
-          facingBet: prevGlobalBet,
-          isEffective: true,
-        };
-      } else {
-        p.lastAction = {
-          type: 'allin',
-          amount: p.currentBet,
-          raiseLevel: level,
-          didIncrease: true,
-          facingBet: 0,
-          isEffective: true,
-        };
-      }
-      p.status = 'allin';
-    } else {
-      const actionType = !increased && resolveEffective ? 'call' : (isRaise ? 'raise' : 'bet');
-      p.lastAction = {
-        type: actionType,
-        amount: p.currentBet,
-        ...(actionType === 'call' ? { callAmount: actual } : {}),
-        raiseLevel: level,
-        didIncrease: increased,
-        facingBet: prevGlobalBet,
-        ...(resolveEffective ? { isEffective: true } : {}),
-      };
-    }
+    const baseType = wentAllin ? 'allin' : (isRaise ? 'raise' : 'bet');
+    p.lastAction = {
+      type: baseType,
+      amount: p.currentBet,
+      raiseLevel: level || (isRaise ? 2 : 1),
+      didIncrease: increased,
+      facingBet: prevGlobalBet,
+    };
+    if (wentAllin) p.status = 'allin';
     p.hasActed = true;
   } else if (type === 'allin') {
     const pay = p.stack;
@@ -1572,7 +2049,7 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
     const newBet = p.currentBet;
     const increased = newBet > prevGlobalBet;
     const isShortRaise = increased && (newBet - prevGlobalBet) < prevLastRaise;
-    const isCoveredCall = newBet <= prevGlobalBet;
+    const isCoveredCall = newBet <= prevGlobalBet && prevGlobalBet > 0;
     const isRaise = prevGlobalBet > 0 || h.street === 'preflop';
     let level = h.raiseLevel;
     if (increased && !isCoveredCall) {
@@ -1596,46 +2073,14 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
         });
       }
     }
-    if (resolveEffective) {
-      if (isCoveredCall) {
-        p.lastAction = {
-          type: 'call',
-          amount: newBet,
-          callAmount: pay,
-          raiseLevel: prevGlobalRaiseLevel || 1,
-          isEffective: true,
-        };
-      } else if (p.stack === 0) {
-        p.lastAction = {
-          type: 'allin',
-          amount: newBet,
-          raiseLevel: level,
-          didIncrease: true,
-          facingBet: prevGlobalBet,
-          isEffective: true,
-        };
-      } else if (isRaise) {
-        p.lastAction = {
-          type: 'raise',
-          amount: newBet,
-          raiseLevel: level,
-          didIncrease: true,
-          facingBet: prevGlobalBet,
-          isEffective: true,
-        };
-      } else {
-        p.lastAction = {
-          type: 'allin',
-          amount: newBet,
-          raiseLevel: level,
-          didIncrease: true,
-          facingBet: 0,
-          isEffective: true,
-        };
-      }
-    } else {
-      p.lastAction = { type: 'allin', amount: newBet, raiseLevel: level, didIncrease: increased && !isCoveredCall };
-    }
+    p.lastAction = {
+      type: isCoveredCall && !hideAmounts ? 'call' : 'allin',
+      amount: newBet,
+      ...(isCoveredCall ? { callAmount: pay } : {}),
+      raiseLevel: isCoveredCall ? (prevGlobalRaiseLevel || 1) : (level || (isRaise ? 2 : 1)),
+      didIncrease: increased && !isCoveredCall,
+      facingBet: prevGlobalBet,
+    };
     p.hasActed = true;
     p.status = 'allin';
   } else if (type === 'straddle') {
@@ -1646,7 +2091,7 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
       Number(h.fourthBlind) || 0
     );
     const baseTarget = Number(h.straddleAmount) || (highestBlind * 2);
-    let target = amount != null && amount > 0
+    const target = amount != null && amount > 0
       ? Number(amount)
       : (baseTarget * Math.pow(2, newLevel - 1));
     const pay = Math.min(target - p.currentBet, p.stack);
@@ -1660,15 +2105,16 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
     h.currentBet = p.currentBet;
     if (p.stack === 0) {
       p.status = 'allin';
-      p.lastAction = { type: 'allin', amount: p.currentBet, raiseLevel: 1, didIncrease };
+      p.lastAction = { type: 'allin', amount: p.currentBet, raiseLevel: 1, didIncrease, facingBet: prevGlobalBet };
     } else {
-      p.lastAction = { type: 'straddle', amount: p.currentBet, raiseLevel: 1, didIncrease };
+      p.lastAction = { type: 'straddle', amount: p.currentBet, raiseLevel: 1, didIncrease, facingBet: prevGlobalBet };
     }
     h.players.forEach((o) => {
       if (o.id !== p.id && o.status === 'active') o.hasActed = false;
     });
   }
 
+  const rawPotAfter = h.players.reduce((s, pl) => s + (Number(pl.totalBet) || 0), 0);
   const potAfter = potTotal(h);
   const chips = p.lastAction && (p.lastAction.type === 'fold' || p.lastAction.type === 'check')
     ? 0
@@ -1676,24 +2122,26 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
   const isAggressive = Boolean(
     p.lastAction && (
       p.lastAction.didIncrease ||
-      p.lastAction.type === 'kill'
+      p.lastAction.type === 'bet' ||
+      p.lastAction.type === 'raise' ||
+      p.lastAction.type === 'kill' ||
+      (p.lastAction.type === 'allin' && (rawInputType === 'bet' || rawInputType === 'raise' || rawIncreased))
     )
   );
 
-  // Compute both raw (amounts hidden) and effective (amounts shown) labels/types so
-  // toggling hideAmounts mid-hand cleanly updates previous actions in either direction.
-  let rawActionStr = actionLabel(p.lastAction);
+  // Record original raw action and amount separately from normalized display fields
+  let rawActionStr = actionLabel(p.lastAction, isLive);
   let rawLastType = p.lastAction?.type || rawInputType;
   if (rawInputType !== 'fold' && rawInputType !== 'check') {
-    if (rawWentAllIn) {
-      rawActionStr = 'All-in';
+    if (rawWentAllIn && (rawInputType === 'allin' || rawInputType === 'bet' || rawInputType === 'raise')) {
+      rawActionStr = isLive ? 'All in' : 'All-in';
       rawLastType = 'allin';
     } else if (rawInputType === 'call' || type === 'call') {
       rawActionStr = 'Call';
       rawLastType = 'call';
     } else if (rawInputType === 'bet' || rawInputType === 'raise') {
       const rType = rawIsRaise ? 'raise' : 'bet';
-      rawActionStr = actionLabel({ type: rType, raiseLevel: rawLevelGuess });
+      rawActionStr = actionLabel({ type: rType, raiseLevel: rawLevelGuess }, isLive);
       rawLastType = rType;
     } else if (rawInputType === 'straddle') {
       rawActionStr = 'Straddle';
@@ -1701,35 +2149,8 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
     }
   }
 
-  let effActionStr = actionLabel(p.lastAction);
-  let effLastType = p.lastAction?.type || rawInputType;
-  let effRaiseLevel = p.lastAction?.raiseLevel ?? h.raiseLevel ?? 0;
-  let effDidIncrease = Boolean(p.lastAction?.didIncrease);
-  if (rawInputType !== 'fold' && rawInputType !== 'check' && rawInputType !== 'straddle') {
-    if (!resolveEffective && rawWentAllIn) {
-      const coveredCall = (p.currentBet || 0) <= prevGlobalBet && prevGlobalBet > 0;
-      if (coveredCall) {
-        effLastType = 'call';
-        effActionStr = 'Call';
-        effRaiseLevel = prevGlobalRaiseLevel || 1;
-        effDidIncrease = false;
-      } else if (p.stack === 0) {
-        effLastType = 'allin';
-        effActionStr = 'All-in';
-        effRaiseLevel = p.lastAction?.raiseLevel ?? rawLevelGuess;
-        effDidIncrease = true;
-      } else if (rawIsRaise) {
-        effLastType = 'raise';
-        effRaiseLevel = p.lastAction?.raiseLevel ?? rawLevelGuess;
-        effActionStr = actionLabel({ type: 'raise', raiseLevel: effRaiseLevel });
-        effDidIncrease = true;
-      } else {
-        effLastType = 'allin';
-        effActionStr = 'All-in';
-        effDidIncrease = true;
-      }
-    }
-  }
+  const rawBetToVal = p.currentBet || 0;
+  const rawChipsVal = rawLastType === 'call' ? Math.max(0, rawBetToVal - prevPlayerBet) : rawBetToVal;
 
   if (p.lastAction) {
     p.lastAction.rawType = rawLastType;
@@ -1737,55 +2158,38 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
     p.lastAction.rawWentAllIn = rawWentAllIn;
     p.lastAction.rawRaiseLevel = rawLevelGuess;
     p.lastAction.rawDidIncrease = rawIncreased;
-    p.lastAction.rawAmount = p._rawAmount != null ? p._rawAmount : (rawWentAllIn ? rawDesiredTotal : (p.lastAction.amount ?? p.currentBet));
-    p.lastAction.rawBetTo = p._rawCurrentBet != null ? p._rawCurrentBet : (p.lastAction.rawAmount ?? p.currentBet);
-    p.lastAction.rawStack = p._rawStack != null ? p._rawStack : (rawWentAllIn ? 0 : p.stack);
-    p.lastAction.cappedExcess = p._cappedExcess || 0;
-    p.lastAction.effectiveType = effLastType;
-    p.lastAction.effectiveAction = effActionStr;
-    p.lastAction.effectiveRaiseLevel = effRaiseLevel;
-    p.lastAction.effectiveDidIncrease = effDidIncrease;
-    p.lastAction.effectiveAmount = p.currentBet;
-    p.lastAction.effectiveBetTo = p.currentBet;
-    p.lastAction.effectiveStack = p.stack;
+    p.lastAction.rawAmount = rawBetToVal;
+    p.lastAction.rawBetTo = rawBetToVal;
+    p.lastAction.rawStack = p.stack;
     if (p.lastAction.facingBet == null && rawInputType !== 'fold' && rawInputType !== 'check') {
       p.lastAction.facingBet = prevGlobalBet;
     }
   }
 
-  const displayedActionStr = actionLabel(p.lastAction);
-  const rawActionBetTo = p.lastAction?.rawBetTo ?? rawDesiredTotal;
-  const rawActionChips = rawActionBetTo - prevPlayerBet;
-
   h.actionHistory.push({
     street: h.street,
     player: p.name,
     playerId: p.id,
-    action: displayedActionStr,
+    action: rawActionStr,
     rawAction: rawActionStr,
     rawType: rawLastType,
     rawWentAllIn,
-    rawAmount: p.lastAction?.rawAmount ?? rawDesiredTotal,
-    rawBetTo: rawActionBetTo,
-    rawChips: rawActionChips,
-    effectiveAction: effActionStr,
-    effectiveType: effLastType,
-    effectiveAmount: p.currentBet || 0,
-    effectiveBetTo: p.currentBet || 0,
-    effectiveChips: chips,
-    cappedExcess: p._cappedExcess || 0,
+    rawRaiseLevel: rawLevelGuess,
+    rawAmount: rawBetToVal,
+    rawBetTo: rawBetToVal,
+    rawChips: rawChipsVal,
     chips,
-    betTo: p.currentBet || 0,
+    betTo: rawBetToVal,
     prevBet: prevPlayerBet,
     facingBet: prevGlobalBet,
     raiseLevel: p.lastAction?.raiseLevel ?? h.raiseLevel ?? 0,
     isAggressive,
+    rawPot: rawPotAfter,
     pot: potAfter,
   });
 
-  if (resolveEffective) {
-    applyOversizedCap(h);
-  }
+  // Dynamically normalize all active-street actions (recalculates caps on folds too)
+  h = normalizeHandActions(h, { live: isLive, hideAmounts });
 
   if (h.variant === 'crazy_pineapple' && h.street === 'preflop' && p.status === 'allin') {
     h.cpNeedsDiscard = true;
@@ -1812,7 +2216,13 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
           if (!h.communityCards.some((c) => c.hidden)) {
             h.communityCards.push({ hidden: true });
           }
-          h.players.forEach((p) => { if (p.status === 'active') { p.currentBet = 0; p.hasActed = false; } });
+          h.players.forEach((pl) => {
+            if (pl.status === 'active') {
+              pl.currentBet = 0;
+              pl.displayStreetBet = 0;
+              pl.hasActed = false;
+            }
+          });
           h.currentBet = 0;
           h.lastRaiseAmount = h.bigBlind || h.bombAmount || 10;
           h.raiseLevel = 0;
@@ -1837,6 +2247,7 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
         }
         h.players.forEach((pl) => {
           pl.currentBet = 0;
+          pl.displayStreetBet = 0;
           pl._oversizedCap = undefined;
           pl._effectiveCapped = false;
           const isCapped = pl._wasCapped || pl._allInCapped;
@@ -1873,122 +2284,7 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
 
 export function reconcileHandHideAmounts(hand, nextHideAmounts) {
   if (!hand) return hand;
-  const h = clone(hand);
-  const hide = Boolean(nextHideAmounts);
-
-  if (Array.isArray(h.actionHistory)) {
-    h.actionHistory = h.actionHistory.map((entry) => {
-      if (!entry) return entry;
-      const nextEntry = { ...entry };
-      if (hide) {
-        if (nextEntry.effectiveAction == null) nextEntry.effectiveAction = nextEntry.action;
-        if (nextEntry.effectiveBetTo == null) nextEntry.effectiveBetTo = nextEntry.betTo;
-        if (nextEntry.effectiveChips == null) nextEntry.effectiveChips = nextEntry.chips;
-        if (nextEntry.rawAction != null) {
-          nextEntry.action = nextEntry.rawAction;
-        } else if (nextEntry.rawWentAllIn || nextEntry.rawType === 'allin') {
-          nextEntry.action = 'All-in';
-        }
-        if (nextEntry.rawBetTo != null) nextEntry.betTo = nextEntry.rawBetTo;
-        else if (nextEntry.cappedExcess) nextEntry.betTo += nextEntry.cappedExcess;
-        if (nextEntry.rawChips != null) nextEntry.chips = nextEntry.rawChips;
-        else if (nextEntry.cappedExcess) nextEntry.chips += nextEntry.cappedExcess;
-      } else {
-        if (nextEntry.rawAction == null) nextEntry.rawAction = nextEntry.action;
-        if (nextEntry.rawBetTo == null) nextEntry.rawBetTo = nextEntry.betTo;
-        if (nextEntry.rawChips == null) nextEntry.rawChips = nextEntry.chips;
-        if (nextEntry.effectiveAction != null) {
-          nextEntry.action = nextEntry.effectiveAction;
-        }
-        if (nextEntry.effectiveBetTo != null) nextEntry.betTo = nextEntry.effectiveBetTo;
-        if (nextEntry.effectiveChips != null) nextEntry.chips = nextEntry.effectiveChips;
-      }
-      return nextEntry;
-    });
-  }
-
-  if (Array.isArray(h.players)) {
-    h.players = h.players.map((p) => {
-      if (!p) return p;
-      const nextP = { ...p };
-      const la = nextP.lastAction ? { ...nextP.lastAction } : null;
-
-      if (hide) {
-        const hasCappedExcess = (nextP._cappedExcess && nextP._cappedExcess > 0) || (la && la.cappedExcess > 0);
-        if (nextP._effectiveCapped || hasCappedExcess || (la && la.rawAmount > la.amount)) {
-          const excess = nextP._cappedExcess || la?.cappedExcess || 0;
-          const rawAmt = nextP._rawAmount || la?.rawAmount || (nextP.currentBet + excess);
-          const rawStk = nextP._rawStack != null ? nextP._rawStack : Math.max(0, nextP.stack - excess);
-          const rawCurBet = nextP._rawCurrentBet != null ? nextP._rawCurrentBet : (nextP.currentBet + excess);
-          const rawTotBet = nextP._rawTotalBet != null ? nextP._rawTotalBet : (nextP.totalBet + excess);
-
-          nextP.stack = rawStk;
-          nextP.currentBet = rawCurBet;
-          nextP.totalBet = rawTotBet;
-          if (rawStk === 0 || la?.rawWentAllIn || la?.rawType === 'allin') {
-            nextP.status = 'allin';
-          }
-          if (la) {
-            la.amount = rawAmt;
-            la.type = 'allin';
-            la.isEffective = false;
-          }
-        }
-
-        if (la) {
-          if (la.effectiveType == null && la.isEffective) la.effectiveType = la.type;
-          if (la.effectiveAction == null && la.isEffective) la.effectiveAction = actionLabel(la);
-          if (la.effectiveRaiseLevel == null && la.isEffective) la.effectiveRaiseLevel = la.raiseLevel;
-          if (la.effectiveDidIncrease == null && la.isEffective) la.effectiveDidIncrease = la.didIncrease;
-
-          if (la.type !== 'fold' && la.type !== 'check') {
-            if (la.rawWentAllIn || la.rawType === 'allin' || nextP.status === 'allin' || (nextP.stack || 0) <= 0) {
-              la.type = 'allin';
-              if (la.rawAmount != null) la.amount = la.rawAmount;
-            } else if (la.rawType) {
-              la.type = la.rawType;
-              if (la.rawAmount != null) la.amount = la.rawAmount;
-              if (la.rawRaiseLevel != null) la.raiseLevel = la.rawRaiseLevel;
-              if (la.rawDidIncrease != null) la.didIncrease = la.rawDidIncrease;
-            }
-          }
-          la.isEffective = false;
-        }
-      } else {
-        if (la) {
-          if (la.effectiveType) {
-            la.type = la.effectiveType;
-            if (la.effectiveAmount != null) la.amount = la.effectiveAmount;
-            if (la.effectiveRaiseLevel != null) la.raiseLevel = la.effectiveRaiseLevel;
-            if (la.effectiveDidIncrease != null) la.didIncrease = la.effectiveDidIncrease;
-            la.isEffective = true;
-          } else if (
-            (nextP.status === 'allin' || (nextP.stack || 0) <= 0 || la.type === 'allin') &&
-            la.type !== 'fold' &&
-            la.type !== 'check' &&
-            la.facingBet != null
-          ) {
-            if ((la.amount || 0) <= (la.facingBet || 0) && la.facingBet > 0) {
-              la.type = 'call';
-              la.isEffective = true;
-            } else if ((la.facingBet || 0) > 0 || h.street === 'preflop') {
-              la.type = (nextP.stack === 0) ? 'allin' : 'raise';
-              la.isEffective = true;
-            }
-          }
-        }
-      }
-      return { ...nextP, lastAction: la };
-    });
-  }
-
-  h.currentBet = Math.max(0, ...h.players.filter((p) => p.status !== 'folded').map((p) => p.currentBet || 0));
-
-  if (!hide && h.phase !== 'awarded') {
-    applyOversizedCap(h);
-  }
-
-  return h;
+  return normalizeHandActions(hand, { hideAmounts: Boolean(nextHideAmounts) });
 }
 
 export function getOotAggressiveLevel(hand, targetBet) {
@@ -2544,41 +2840,84 @@ function getDeadAnte(p, idx, opts = {}) {
 export function computePots(players, opts = {}) {
   // Dead antes (BBA, BTN ante, traditional antes) are dead money in the pot
   // and can be won by any non-folded contender regardless of whether they cover
-  // the ante. Side-pot layers are derived solely from live (non-ante) bets.
-  const contribs = players.map((p, idx) => {
+  // the ante. Side-pot layers are derived solely from contested live bets between
+  // remaining non-folded players; uncalled excess and shortest-stack all-ins never
+  // create spurious 1-player or empty side pots.
+  const contribs = (players || []).map((p, idx) => {
     const contrib = Math.max(0, (p.initialStack ?? p.stack ?? 0) - (p.stack ?? 0));
     const deadAnte = Math.min(contrib, getDeadAnte(p, idx, opts));
-    const liveContrib = Math.max(0, contrib - deadAnte);
+    const liveContrib = Math.max(0, Math.round((contrib - deadAnte) * 100) / 100);
     return { id: p.id, name: p.name, contrib, deadAnte, liveContrib, status: p.status };
   });
-  const totalPot = Math.round(contribs.reduce((s, c) => s + c.contrib, 0) * 100) / 100;
-  const totalDeadAnte = Math.round(contribs.reduce((s, c) => s + c.deadAnte, 0) * 100) / 100;
-  const hasAllIn = contribs.some((c) => c.status === 'allin' && c.contrib > 0);
-  const allNonFoldedWithContrib = contribs.filter((c) => c.contrib > 0 && c.status !== 'folded').map((c) => c.id);
-  const liveLevels = [...new Set(contribs.filter((c) => c.liveContrib > 0).map((c) => c.liveContrib))].sort((a, b) => a - b);
 
-  if (!hasAllIn || liveLevels.length === 0) {
-    return [{ amount: totalPot, eligible: allNonFoldedWithContrib }];
+  const nonFolded = contribs.filter((c) => c.status !== 'folded');
+  // Identify and strip uncalled live excess above the highest other contributor
+  if (nonFolded.length >= 1) {
+    const sortedContenders = [...nonFolded].sort((a, b) => b.liveContrib - a.liveContrib);
+    const topContender = sortedContenders[0];
+    if (topContender && topContender.liveContrib > 0) {
+      const others = contribs.filter((c) => c.id !== topContender.id);
+      const secondMaxLive = others.length > 0 ? Math.max(...others.map((o) => o.liveContrib)) : 0;
+      if (topContender.liveContrib > secondMaxLive) {
+        topContender.liveContrib = secondMaxLive;
+      }
+    }
+  }
+
+  const totalDeadAnte = Math.round(contribs.reduce((s, c) => s + c.deadAnte, 0) * 100) / 100;
+  const allNonFoldedWithContrib = contribs
+    .filter((c) => c.status !== 'folded' && (c.contrib > 0 || nonFolded.length === 1))
+    .map((c) => c.id);
+  const totalContestedPot = Math.round(
+    (contribs.reduce((s, c) => s + c.liveContrib, 0) + totalDeadAnte) * 100
+  ) / 100;
+
+  if (nonFolded.length <= 1) {
+    return [{ amount: totalContestedPot, eligible: nonFolded.map((c) => c.id) }];
+  }
+
+  // Only non-folded contenders' distinct live levels define pot eligibility slices.
+  // Any live money from folded players above the highest contender level stays dead
+  // money in the top contested pot rather than creating an empty side pot.
+  const contenderLevels = [...new Set(
+    nonFolded.filter((c) => c.liveContrib > 0).map((c) => c.liveContrib)
+  )].sort((a, b) => a - b);
+
+  const hasAllIn = nonFolded.some((c) => c.status === 'allin');
+  if (!hasAllIn || contenderLevels.length <= 1) {
+    return [{ amount: totalContestedPot, eligible: allNonFoldedWithContrib }];
   }
 
   const pots = [];
   let prev = 0;
-  for (const level of liveLevels) {
-    const amount = level - prev;
-    const contributors = contribs.filter((c) => c.liveContrib >= level);
-    const potAmount = Math.round(amount * contributors.length * 100) / 100;
-    const eligible = contribs
-      .filter((c) => c.liveContrib >= level && c.status !== 'folded')
+  for (let li = 0; li < contenderLevels.length; li++) {
+    const level = contenderLevels[li];
+    const isTopLevel = li === contenderLevels.length - 1;
+    let potAmount = 0;
+    for (const c of contribs) {
+      const slice = Math.max(0, Math.min(c.liveContrib, level) - prev);
+      potAmount += slice;
+      if (isTopLevel && c.status === 'folded' && c.liveContrib > level) {
+        potAmount += (c.liveContrib - level);
+      }
+    }
+    potAmount = Math.round(potAmount * 100) / 100;
+    const eligible = nonFolded
+      .filter((c) => c.liveContrib >= level)
       .map((c) => c.id);
-    pots.push({ amount: potAmount, eligible });
+    if (potAmount > 0 && eligible.length > 0) {
+      pots.push({ amount: potAmount, eligible });
+    }
     prev = level;
   }
 
   if (totalDeadAnte > 0) {
     if (pots.length > 0 && JSON.stringify(pots[0].eligible) === JSON.stringify(allNonFoldedWithContrib)) {
       pots[0].amount = Math.round((pots[0].amount + totalDeadAnte) * 100) / 100;
-    } else {
+    } else if (pots.length > 0) {
       pots.unshift({ amount: totalDeadAnte, eligible: allNonFoldedWithContrib });
+    } else {
+      pots.push({ amount: totalDeadAnte, eligible: allNonFoldedWithContrib });
     }
   }
 
@@ -2591,52 +2930,50 @@ export function computePots(players, opts = {}) {
       merged.push({ ...pot });
     }
   }
-  return merged;
+  return merged.length > 0 ? merged : [{ amount: totalContestedPot, eligible: allNonFoldedWithContrib }];
 }
 
-// Returns the part of a live bet no other player could match (an all-in shove
-// covered by a shorter stack, or an active player's blind/bet against a short
-// all-in) to the player who made it. Dead antes stay in the pot for everyone.
+// Returns the part of a live bet no other player matched (whether opponents folded,
+// an all-in shoved over shorter stacks, or a covering player posted/bet more than
+// a short all-in) to the player who made it. Dead antes stay in the pot.
 export function refundUncontestedPots(hand) {
-  const h = clone(hand);
+  let h = clone(hand);
   if (h._refundsApplied) return h;
   const opts = bbaPotOpts(h);
   const entries = h.players.map((p, idx) => {
     const contrib = Math.max(0, (p.initialStack ?? p.stack ?? 0) - (p.stack ?? 0));
     const deadAnte = Math.min(contrib, getDeadAnte(p, idx, opts));
-    const live = Math.max(0, contrib - deadAnte);
+    const live = Math.max(0, Math.round((contrib - deadAnte) * 100) / 100);
     return { p, live };
   });
-  entries.sort((a, b) => b.live - a.live);
-  const top = entries[0];
-  const second = entries[1];
-  const uncalled = top ? Math.max(0, top.live - (second ? second.live : 0)) : 0;
-  const nonFolded = h.players.filter((p) => p.status !== 'folded');
-  const isAllInPot = nonFolded.length >= 2 && nonFolded.some((p) => p.status === 'allin');
-  // Only refund when the top bettor is all-in (e.g. shoved over a shorter stack
-  // who called or folded) OR in a multi-way/heads-up all-in showdown where a
-  // covering player put in more live chips (including a big blind vs short SB).
-  if (!top || uncalled <= 0 || top.p.status === 'folded' || (top.p.status !== 'allin' && !isAllInPot)) {
+  const top = entries
+    .filter((e) => e.p.status !== 'folded')
+    .sort((a, b) => b.live - a.live)[0];
+  if (!top) {
     h._refundsApplied = true;
     return h;
   }
+  const secondMaxLive = entries
+    .filter((e) => e.p.id !== top.p.id)
+    .reduce((m, e) => Math.max(m, e.live), 0);
+  const uncalled = Math.max(0, Math.round((top.live - secondMaxLive) * 100) / 100);
+  if (uncalled <= 0) {
+    h._refundsApplied = true;
+    return h;
+  }
+
   const excess = Math.round(uncalled * 100) / 100;
   const hadStreetBet = (top.p.currentBet || 0) > 0;
   top.p.stack = Math.round((top.p.stack + excess) * 100) / 100;
   top.p.totalBet = Math.max(0, Math.round(((top.p.totalBet || 0) - excess) * 100) / 100);
   if (hadStreetBet) {
     top.p.currentBet = Math.max(0, Math.round(((top.p.currentBet || 0) - excess) * 100) / 100);
-    if (top.p.lastAction && typeof top.p.lastAction.amount === 'number') {
-      top.p.lastAction = {
-        ...top.p.lastAction,
-        amount: Math.max(0, Math.round((top.p.lastAction.amount - excess) * 100) / 100),
-      };
-    }
     h.currentBet = Math.max(0, ...h.players.filter((pl) => pl.status !== 'folded').map((pl) => pl.currentBet || 0));
   }
   top.p.refunded = Math.round(((top.p.refunded || 0) + excess) * 100) / 100;
   h.refunds = [{ playerId: top.p.id, amount: excess }];
   h._refundsApplied = true;
+  h = normalizeHandActions(h);
   return h;
 }
 
@@ -2728,7 +3065,10 @@ export function resolveBountyHunter(h, victim) {
 }
 
 export function awardPots(hand, winnersMap, options = {}) {
-  const h = clone(hand);
+  let h = clone(hand);
+  if (!h._refundsApplied && !(Array.isArray(options.bonuses) && options.bonuses.length > 0 && (!winnersMap || Object.keys(winnersMap).length === 0))) {
+    h = refundUncontestedPots(h);
+  }
   const pots = computePots(h.players, bbaPotOpts(h));
   h.pots = pots;
   h.winners = [];
@@ -2979,9 +3319,73 @@ export function nextHand(hand) {
   const pending = hand.pendingPlayers || [];
   const remaining = [...live, ...pending].sort((a, b) => a.seat - b.seat);
   const remainingNames = new Set(remaining.map((p) => p.name));
-  const newlyBusted = hand.players
+  const newlyBustedRaw = hand.players
     .filter((p) => p.stack + (adj[p.id] || 0) <= 0)
-    .map((p) => ({ name: p.name, seat: p.seat, reentries: p.reentries || 0 }));
+    .map((p) => ({
+      name: p.name,
+      seat: p.seat,
+      reentries: p.reentries || 0,
+      stackAtElimination: p.initialStack != null
+        ? Number(p.initialStack)
+        : (Number(p.stack || 0) + Number(p.totalBet || 0)),
+      bustedHandNumber: hand.handNumber,
+    }));
+  const elimRule = hand.simultaneousEliminationRule || 'equal';
+  const finishPlacesStart = remaining.length + 1;
+  const ordSuffix = (n) => {
+    const s = ['th', 'st', 'nd', 'rd'];
+    const v = n % 100;
+    return s[(v - 20) % 10] || s[v] || s[0];
+  };
+  let newlyBusted = newlyBustedRaw;
+  if (newlyBustedRaw.length > 0) {
+    const count = newlyBustedRaw.length;
+    const places = Array.from({ length: count }, (_, idx) => finishPlacesStart + idx);
+    if (elimRule === 'stack') {
+      const sorted = [...newlyBustedRaw].sort(
+        (a, b) => (Number(b.stackAtElimination) || 0) - (Number(a.stackAtElimination) || 0)
+      );
+      const ranked = [];
+      let i = 0;
+      while (i < sorted.length) {
+        const stk = Number(sorted[i].stackAtElimination) || 0;
+        let j = i + 1;
+        while (j < sorted.length && (Number(sorted[j].stackAtElimination) || 0) === stk) {
+          j++;
+        }
+        const groupPlaces = places.slice(i, j);
+        const assignedPlace = groupPlaces[0];
+        const tied = groupPlaces.length > 1;
+        const placeLabel = tied
+          ? `T-${assignedPlace}${ordSuffix(assignedPlace)}`
+          : `${assignedPlace}${ordSuffix(assignedPlace)}`;
+        for (let k = i; k < j; k++) {
+          ranked.push({
+            ...sorted[k],
+            place: assignedPlace,
+            finishPlaces: groupPlaces,
+            placeLabel,
+            tied,
+          });
+        }
+        i = j;
+      }
+      newlyBusted = ranked;
+    } else {
+      const assignedPlace = places[0];
+      const tied = count > 1;
+      const placeLabel = tied
+        ? `T-${assignedPlace}${ordSuffix(assignedPlace)}`
+        : `${assignedPlace}${ordSuffix(assignedPlace)}`;
+      newlyBusted = newlyBustedRaw.map((p) => ({
+        ...p,
+        place: assignedPlace,
+        finishPlaces: places,
+        placeLabel,
+        tied,
+      }));
+    }
+  }
   const stillEliminated = (hand.eliminatedPlayers || []).filter((e) => !remainingNames.has(e.name));
   const eliminatedPlayers = [...stillEliminated, ...newlyBusted].filter((e) => !remainingNames.has(e.name));
 
@@ -3093,6 +3497,7 @@ export function nextHand(hand) {
     addOnPrice: hand.addOnPrice,
     addOnChips: hand.addOnChips,
     eliminatedPlayers,
+    simultaneousEliminationRule: hand.simultaneousEliminationRule || 'equal',
     clockConfig: hand.clockConfig,
     shotClockEnabled: hand.shotClockEnabled,
     temporaryGames: hand.temporaryGames || [],
@@ -3839,82 +4244,12 @@ export function calculateAllInOuts(hand, holeCards) {
     return lowGame ? c > 0 : c < 0;
   };
 
-  const isValidDirtyOut = (myHole, curBoard, card, myCandidateScore) => {
-    if (lowGame || !myCandidateScore) return false;
-    const cat = myCandidateScore[0];
-    // Rule A (Board-Pair Trap): Card C pairs the board AND Hero's best hand is only One Pair -> brick
-    const pairsBoard = curBoard.some((b) => b && !b.hidden && b.rank === card.rank);
-    if (pairsBoard && cat === 1) return false;
-    // Rule B (True Dirty Out Definition): Must give Hero Straight, Flush, Full House, Trips, or Two Pair (or better) using Hero's own hole cards
-    if (cat < 2) return false;
-    if (variant === 'deuces_wild' && (myHole || []).some((c) => c && c.rank === '2')) {
-      return true;
-    }
-    const candidateBoard = [...curBoard, card];
-    const isShort = meta.deck === 'short';
-    const holeRankVals = new Set((myHole || []).filter(Boolean).map((c) => RV[c.rank]));
-    const boardRankVals = new Set(candidateBoard.filter(Boolean).map((c) => RV[c.rank]));
-    const fullHouseCat = isShort ? 5 : 6;
-    const flushCat = isShort ? 6 : 5;
-
-    if (meta.group === 'omaha') {
-      if (cat === 3 || cat === 7) return holeRankVals.has(myCandidateScore[1]);
-      if (cat === fullHouseCat) return holeRankVals.has(myCandidateScore[1]) || holeRankVals.has(myCandidateScore[2]);
-      return true;
-    }
-
-    if (cat === 2) {
-      return holeRankVals.has(myCandidateScore[1]) || holeRankVals.has(myCandidateScore[2]);
-    }
-    if (cat === 3 || cat === 7) {
-      return holeRankVals.has(myCandidateScore[1]);
-    }
-    if (cat === fullHouseCat) {
-      return holeRankVals.has(myCandidateScore[1]) || holeRankVals.has(myCandidateScore[2]);
-    }
-    if (cat === 4) {
-      const h = myCandidateScore[1];
-      const needed = [h, h - 1, h - 2, h - 3, h - 4].map((v) => (v === 1 ? 14 : v));
-      return needed.some((v) => holeRankVals.has(v) && !boardRankVals.has(v));
-    }
-    if (cat === flushCat) {
-      const combined = [
-        ...(myHole || []).filter(Boolean).map((c) => ({ ...c, _h: true })),
-        ...candidateBoard.filter(Boolean).map((c) => ({ ...c, _h: false })),
-      ];
-      for (const s of SUITS) {
-        const suited = combined.filter((c) => c.suit === s);
-        if (suited.length >= 5) {
-          suited.sort((a, b) => RV[b.rank] - RV[a.rank]);
-          return suited.slice(0, 5).some((c) => c._h);
-        }
-      }
-      return false;
-    }
-    if (cat >= 8) {
-      if (cat >= 8.5 && variant === 'deuces_wild') return true;
-      const sfHigh = myCandidateScore[1];
-      const sfNeeded = new Set([sfHigh, sfHigh - 1, sfHigh - 2, sfHigh - 3, sfHigh - 4].map((v) => (v === 1 ? 14 : v)));
-      for (const s of SUITS) {
-        const holeSuited = new Set((myHole || []).filter((c) => c && c.suit === s).map((c) => RV[c.rank]));
-        const boardSuited = new Set(candidateBoard.filter((c) => c && c.suit === s).map((c) => RV[c.rank]));
-        const allMatch = [...sfNeeded].every((v) => holeSuited.has(v) || boardSuited.has(v));
-        if (allMatch) {
-          return [...sfNeeded].some((v) => holeSuited.has(v) && !boardSuited.has(v));
-        }
-      }
-      return false;
-    }
-    return false;
-  };
-
   const results = [];
   for (const item of candidates) {
     const p = item.player;
     const currentScore = item.currentScore;
     const winOuts = [];
     const chopOuts = [];
-    const dirtyOuts = [];
     const myHole = holeCards[p.id];
 
     for (const card of remainingDeck) {
@@ -3954,16 +4289,11 @@ export function calculateAllInOuts(hand, holeCards) {
             continue;
           }
 
-          // Check 2 (The "Clean vs. Dirty" Test): Does Hero's new hand (with card C) also beat Villain's new hand (evaluated with card C)?
-          // • If YES: Card C is a Clean Out.
-          // • If TIE: Card C is a Chop Out.
-          // • If NO: Card C is a Dirty Out (only if Rule A & Rule B pass).
+          // Check 2: Classify clean winning outs vs chop outs (dirty outs excluded).
           if (beats(myCandidateScore, oppCandidateScore)) {
-            winOuts.push({ ...card, isDirty: false, isChop: false });
+            winOuts.push({ ...card, isChop: false });
           } else if (ties(myCandidateScore, oppCandidateScore)) {
-            chopOuts.push({ ...card, isDirty: false, isChop: true });
-          } else if (isValidDirtyOut(myHole, board, card, myCandidateScore)) {
-            dirtyOuts.push({ ...card, isDirty: true, isChop: false });
+            chopOuts.push({ ...card, isChop: true });
           }
         }
       } else {
@@ -4020,15 +4350,12 @@ export function calculateAllInOuts(hand, holeCards) {
 
     sortCards(winOuts);
     sortCards(chopOuts);
-    sortCards(dirtyOuts);
 
     const isChopOnly = !item.isTied && winOuts.length === 0 && chopOuts.length > 0;
     let outs = [];
     if (item.isTied) {
       // If tied at the moment, only show outs for player with a chance to win
       outs = [...winOuts];
-    } else if (isHeadsUp) {
-      outs = [...winOuts, ...chopOuts, ...dirtyOuts];
     } else if (isChopOnly) {
       outs = [...chopOuts];
     } else {
@@ -4041,7 +4368,6 @@ export function calculateAllInOuts(hand, holeCards) {
         outs,
         winOuts,
         chopOuts,
-        dirtyOuts,
         isChopOnly,
         isHeadsUp,
       });

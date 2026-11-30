@@ -44,7 +44,7 @@ import { saveCompletedSession } from '@/lib/completedSessionsStore';
 import { saveHandHistory, findHandHistoryByCode, deleteHandHistory } from '@/lib/handHistoriesStore';
 import {
   startHand, applyAction, reconcileHandHideAmounts, dealNextStreet, fillBoard, endHand, computePots, awardPots, nextHand,
-  positionForSeat, getButtonIndex, money, formatPotAmount, formatPotOutcome, formatSessionName, getMultipleBoardWinPercentages, potTotal, STREET_LABEL, calcEquity, VARIANTS, GAME_TYPES, variantMeta, tryAutoWinners, winningHandCards, refundUncontestedPots, effectiveHoleSize, holeCardsComplete, recomputeBlindsForLevel, postBlinds, bbaPotOpts, recordOutOfTurn, formatBlinds, bettingFrozen, isAllInShowdown, parseAmount, clone, calcAnteForType,
+  positionForSeat, getButtonIndex, firstActiveAfter, money, formatPotAmount, formatPotOutcome, formatSessionName, getMultipleBoardWinPercentages, potTotal, STREET_LABEL, calcEquity, VARIANTS, GAME_TYPES, variantMeta, tryAutoWinners, winningHandCards, refundUncontestedPots, effectiveHoleSize, holeCardsComplete, recomputeBlindsForLevel, postBlinds, bbaPotOpts, recordOutOfTurn, formatBlinds, bettingFrozen, isAllInShowdown, parseAmount, clone, calcAnteForType,
   goDiscardStage, rebuyBlocker, isPotLimitVariant, goModeSupported, isBombPotVariant,
 } from '@/lib/poker';
 import { rewardFor } from '@/lib/sevenTwoPatterns';
@@ -83,7 +83,7 @@ export default function PokerTracker() {
   const [holeCards, setHoleCards] = useState(() => sessionStore.get().holeCards || {});
   const [equity, setEquity] = useState(null);
   const [hideAmounts, setHideAmounts] = useState(() => Boolean(sessionStore.get().hideAmounts));
-  const [showStacksRow, setShowStacksRow] = useState(() => sessionStore.get().showStacksRow ?? true);
+  const [showStacksRow, setShowStacksRow] = useState(() => sessionStore.get().showStacksRow ?? false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [isFullScreen, setIsFullScreen] = useState(() => Boolean(sessionStore.get().isFullScreen));
   const updateHideAmounts = (nextVal) => {
@@ -206,15 +206,6 @@ export default function PokerTracker() {
       localStorage.setItem('poker_compact_mode', String(isCompactMode));
     } catch (_) {}
   }, [isCompactMode]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onResize = () => {
-      if (window.innerWidth < 1024) setIsFullScreen(false);
-    };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
 
   useEffect(() => {
     if (hand) {
@@ -736,6 +727,7 @@ export default function PokerTracker() {
           pendingLevelIdx: Math.min(prev.pendingLevelIdx || 0, Math.max(0, newSchedule.length - 1)),
           tLevel: Math.min(prev.tLevel || 0, Math.max(0, newSchedule.length - 1)),
           clockConfig: cfg.clockConfig || prev.clockConfig,
+          simultaneousEliminationRule: cfg.simultaneousEliminationRule || prev.simultaneousEliminationRule || 'equal',
         };
         if (cfg.firstButton && cfg.firstButton !== 'random') {
           const chosenSeat = Number(cfg.firstButton);
@@ -1401,6 +1393,8 @@ export default function PokerTracker() {
     setHistory([]);
     if (res.gameOver) {
       const winner = res.remaining[0];
+      const elimList = res.eliminatedPlayers || currentHand?.eliminatedPlayers || [];
+      const winnerPayload = winner ? { ...winner, eliminatedPlayers: elimList } : winner;
       const busted = (res.eliminatedPlayers || []).filter(Boolean).map((e) => (
         // Cash games buy the busted player back in for their own table buy-in.
         currentHand?.mode === 'cash' ? { ...e, chips: Number(frozenStacks?.[e.seat]) || 0 } : e
@@ -1408,9 +1402,9 @@ export default function PokerTracker() {
       const plan = buildBustRecovery(currentHand, busted);
       const isFreezeout = (currentHand?.tournamentFormat || config?.tournamentFormat || 'freezeout') === 'freezeout';
       if (!isFreezeout && plan.anyAllowed && busted.length > 0) {
-        setBustRecovery({ winner, busted, baseHand: currentHand, appliedHand: res.appliedHand, plan });
+        setBustRecovery({ winner: winnerPayload, busted, baseHand: currentHand, appliedHand: res.appliedHand, plan });
       } else {
-        endTournament(winner, currentHand);
+        endTournament(winnerPayload, currentHand);
       }
     } else {
       const snap = {};
@@ -1575,7 +1569,7 @@ export default function PokerTracker() {
     if (hand && hand.variant === 'deuces_wild' && cards && cards.filter((c) => c && c.rank === '2').length >= 2) {
       const p = hand.players.find((item) => item.id === pid);
       const name = p ? p.name : `Player ${pid}`;
-      alert(`${name} was dealt 22 in Deuces Wild! Hole cards must be shown immediately, hand is redealt, and ${name} wins the blinds and antes.`);
+      setRuleNotice(`${name} was dealt 22 in Deuces Wild! Hole cards must be shown immediately, hand is redealt, and ${name} wins the blinds and antes.`);
       const awarded = awardPots(hand, { 0: pid }, { holeCards: { [pid]: cards } });
       setHand(awarded);
       setTimeout(() => proceedToNextHand(), 600);
@@ -1903,7 +1897,7 @@ export default function PokerTracker() {
     setNow(Date.now());
   };
   const handleResumeTimer = () => {
-    setHand((prev) => resumeLevelTimer(prev));
+    setHand((prev) => resumeLevelTimer(prev ? { ...prev, pausedBySessionSave: false } : prev));
     setNow(Date.now());
   };
   const timerPaused = !!hand?.pauseStart;
@@ -2152,8 +2146,12 @@ export default function PokerTracker() {
     setConfig(cfg);
     const restoredIsGo = saved.isGoMode ?? saved.config?.isGoMode ?? saved.hand?.isGoMode ?? false;
     setIsGoMode(restoredIsGo && goModeSupported(saved.hand?.variant ?? saved.config?.variant));
-    const restoredHand = saved.hand.levelConfig ? saved.hand : { ...saved.hand, levelConfig: cfg?.levelConfig || undefined, levelStartEpoch: saved.hand.levelStartEpoch || Date.now(), levelHandsCompleted: saved.hand.levelHandsCompleted || 0, levelCount: saved.hand.levelCount || Math.max(1, (saved.hand.players || []).length) };
+    let restoredHand = saved.hand.levelConfig ? saved.hand : { ...saved.hand, levelConfig: cfg?.levelConfig || undefined, levelStartEpoch: saved.hand.levelStartEpoch || Date.now(), levelHandsCompleted: saved.hand.levelHandsCompleted || 0, levelCount: saved.hand.levelCount || Math.max(1, (saved.hand.players || []).length) };
+    if (restoredHand?.pausedBySessionSave) {
+      restoredHand = resumeLevelTimer({ ...restoredHand, pausedBySessionSave: false });
+    }
     setHand(restoredHand);
+    setNow(Date.now());
     setGameOver(saved.gameOver || null);
     setHoleCards(saved.holeCards || {});
     if (saved.sessionToken) setSessionToken(saved.sessionToken);
@@ -2161,7 +2159,7 @@ export default function PokerTracker() {
     const resumeFrozen = {};
     (restoredHand.players || []).forEach((p) => { resumeFrozen[p.seat] = p.initialStack != null ? p.initialStack : p.stack; });
     setFrozenStacks(resumeFrozen);
-    sessionStore.set({ config: cfg, hand: saved.hand, gameOver: saved.gameOver || null, history: savedHistory });
+    sessionStore.set({ config: cfg, hand: restoredHand, gameOver: saved.gameOver || null, history: savedHistory });
     setSavedSession(null);
   };
 
@@ -2181,8 +2179,12 @@ export default function PokerTracker() {
       setConfig(cfg);
       const restoredIsGo = res.saved.isGoMode ?? res.saved.config?.isGoMode ?? res.saved.hand?.isGoMode ?? false;
       setIsGoMode(restoredIsGo && goModeSupported(res.saved.hand?.variant ?? res.saved.config?.variant));
-      const restoredHand = res.saved.hand?.levelConfig ? res.saved.hand : { ...res.saved.hand, levelConfig: cfg?.levelConfig || undefined, levelStartEpoch: res.saved.hand?.levelStartEpoch || Date.now(), levelHandsCompleted: res.saved.hand?.levelHandsCompleted || 0, levelCount: res.saved.hand?.levelCount || Math.max(1, (res.saved.hand?.players || []).length) };
+      let restoredHand = res.saved.hand?.levelConfig ? res.saved.hand : { ...res.saved.hand, levelConfig: cfg?.levelConfig || undefined, levelStartEpoch: res.saved.hand?.levelStartEpoch || Date.now(), levelHandsCompleted: res.saved.hand?.levelHandsCompleted || 0, levelCount: res.saved.hand?.levelCount || Math.max(1, (res.saved.hand?.players || []).length) };
+      if (restoredHand?.pausedBySessionSave) {
+        restoredHand = resumeLevelTimer({ ...restoredHand, pausedBySessionSave: false });
+      }
       setHand(restoredHand);
+      setNow(Date.now());
       setGameOver(res.saved.gameOver || null);
       setHoleCards(res.saved.holeCards || {});
       if (res.saved?.sessionToken) setSessionToken(res.saved.sessionToken);
@@ -2226,15 +2228,6 @@ export default function PokerTracker() {
     try {
       localStorage.removeItem('poker-live-state');
       localStorage.removeItem('poker-live-share-code');
-      const raw = localStorage.getItem('poker_saved_sessions_store');
-      if (raw) {
-        const store = JSON.parse(raw);
-        const filtered = {};
-        Object.entries(store).forEach(([k, v]) => {
-          if (v && v.hostId) filtered[k] = v;
-        });
-        localStorage.setItem('poker_saved_sessions_store', JSON.stringify(filtered));
-      }
     } catch {}
     handleNewSession();
   };
@@ -2245,6 +2238,7 @@ export default function PokerTracker() {
     setResumeChecked(true);
     recordedHandNumbers.current.clear();
     sessionStore.reset();
+    setShareCode(null);
     setSessionToken(null);
     setSessionHandCount(0);
     setConfig(overrides ? { ...overrides } : null);
@@ -2257,6 +2251,7 @@ export default function PokerTracker() {
     setSevenTwoFoldWinner(null);
     setFrozenStacks({});
     setFreezeStacks(true);
+    setShowStacksRow(false);
   };
 
   const isSessionComplete = () => {
@@ -2310,7 +2305,21 @@ export default function PokerTracker() {
             hands: hands,
           });
         }
-        await saveNow({ config, hand, gameOver, equity, hideAmounts, holeCards, isGoMode, history: sessionStore.get().history });
+        let handToSave = hand;
+        if (hand && hand.mode === 'tournament') {
+          if (hand.pauseStart == null) {
+            handToSave = {
+              ...pauseLevelTimer(hand, { force: true, includeBreak: true }),
+              pausedBySessionSave: true,
+            };
+          } else {
+            handToSave = {
+              ...hand,
+              pausedBySessionSave: Boolean(hand.pausedBySessionSave),
+            };
+          }
+        }
+        await saveNow({ config, hand: handToSave, gameOver, equity, hideAmounts, holeCards, isGoMode, history: sessionStore.get().history });
       }
     } finally { setEndingSession(false); }
     setShowEndSession(false);
@@ -2346,7 +2355,7 @@ export default function PokerTracker() {
     setGoPlayerPrefs({});
     setIsFullScreen(false);
     setShowAdvanced(false);
-    setShowStacksRow(true);
+    setShowStacksRow(false);
     navigate('/');
   };
 
@@ -2359,9 +2368,9 @@ export default function PokerTracker() {
   let mainPot = 0;
   if (hand) {
     if (hand.phase === 'awarded' && hand.pots?.length) {
-      pots = hand.pots; sidePots = pots.slice(1); mainPot = pots[0]?.amount ?? 0;
+      pots = hand.pots; sidePots = pots.slice(1).filter((pt) => (pt.eligible?.length || 0) >= 2); mainPot = pots[0]?.amount ?? 0;
     } else if (showBreakdown) {
-      pots = computePots(hand.players, bbaPotOpts(hand)); sidePots = pots.slice(1); mainPot = pots[0]?.amount ?? 0;
+      pots = computePots(hand.players, bbaPotOpts(hand)); sidePots = pots.slice(1).filter((pt) => (pt.eligible?.length || 0) >= 2); mainPot = pots[0]?.amount ?? 0;
     } else {
       sidePots = []; mainPot = potTotal(hand);
     }
@@ -2495,7 +2504,7 @@ export default function PokerTracker() {
         savedGuestSession={isAuthenticated ? null : savedSession}
         savedGuestUpdatedAt={savedUpdatedAt}
         onNewSession={handleNewSession}
-        onResumeSession={isAuthenticated ? handleResumeFromCode : () => handleResume()}
+        onResumeSession={(code) => (code ? handleResumeFromCode(code) : handleResume())}
         onDismissGuest={handleDismissSavedGuest}
       />
     );
@@ -2578,40 +2587,51 @@ export default function PokerTracker() {
           />
         </div>
       ) : (
-        <div className={isFullScreen ? 'max-w-7xl mx-auto px-4 sm:px-6 pt-2 pb-3 space-y-2' : 'max-w-7xl mx-auto p-4 sm:p-6 space-y-4'}>
+        <div className={isFullScreen ? 'h-[100dvh] flex flex-col overflow-hidden px-2 py-1.5 lg:block lg:h-auto lg:max-w-7xl lg:mx-auto lg:px-6 lg:pt-2 lg:pb-3 lg:space-y-2' : 'max-w-7xl mx-auto p-4 sm:p-6 space-y-4'}>
           {!isFullScreen && (
             <>
               {/* Header */}
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <h1 className="text-xl font-semibold">{formatSessionName(hand)}</h1>
                     <span className="text-xs text-slate-500 uppercase">{GAME_TYPES[hand.gameType] || 'No Limit'}{hand.doubleBoard ? ' · Double board' : ''}{hand.bombPot ? ' · Bomb pot' : ''}</span>
-                    {hand.blindSchedule?.length > 0 && (
-                      <span className="text-xs text-slate-400">
-                        Level {scheduledLevelNumber(hand)}{hand.inBreak ? ' · Break' : ''}
-                      </span>
-                    )}
-                    {levelTimerState(hand, now).active && (() => {
-                      const st = levelTimerState(hand, now);
+                    {(() => {
+                      const timerSt = hand.mode === 'tournament' ? levelTimerState(hand, now) : { active: false };
                       const lvlNum = scheduledLevelNumber(hand);
-                      const blindsStr = formatBlinds(hand);
-                      return (
-                        <span className={`text-xs font-semibold px-2.5 py-1 rounded-lg border flex items-center gap-2 ${
-                          st.expired
-                            ? 'bg-[#3a2020] border-[#c94c4c] text-rose-300'
-                            : st.method === 'minutes' && (st.remainingMs || 0) <= 60000
-                            ? 'bg-[#3a3320] border-[#8a7a3a] text-amber-300'
-                            : 'bg-[#1e2a1e] border-[#4a5a4a] text-emerald-300'
-                        }`}>
-                          <span className="font-mono text-sm font-black">
-                            {formatTimer(st)}
-                            {st.phase === 'level' && formatTimerLabel(st) ? ` ${formatTimerLabel(st)}` : ''}
+                      const blindsText = formatBlinds(hand);
+                      if (!timerSt.active) {
+                        return hand.blindSchedule?.length > 0 ? (
+                          <span className="text-xs text-slate-400 tabular-nums">
+                            Level {lvlNum}{blindsText ? ` · ${blindsText}` : ''}{hand.inBreak ? ' · Break' : ''}
                           </span>
-                          <span className="text-slate-400">•</span>
-                          <span>{st.phase === 'break' || hand.inBreak ? 'Break' : `Level ${lvlNum}`}</span>
-                          <span className="text-slate-400">•</span>
-                          <span className="font-mono text-emerald-300 font-bold">{blindsStr}</span>
+                        ) : null;
+                      }
+                      const phaseText = timerSt.phase === 'color_up'
+                        ? `Level ${lvlNum} · Color Up`
+                        : (timerSt.phase === 'break' || hand.inBreak)
+                        ? `Level ${lvlNum} · Break`
+                        : `Level ${lvlNum}`;
+                      const timeText = `${formatTimer(timerSt)}${timerSt.phase === 'level' && formatTimerLabel(timerSt) ? ` ${formatTimerLabel(timerSt)}` : ''}`;
+                      return (
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-semibold border tabular-nums ${
+                          timerSt.expired
+                            ? 'bg-rose-950/60 border-rose-700/60 text-rose-300'
+                            : timerSt.paused || (timerSt.method === 'minutes' && (timerSt.remainingMs || 0) <= 60000)
+                            ? 'bg-amber-950/50 border-amber-700/50 text-amber-300'
+                            : 'bg-emerald-950/50 border-emerald-700/50 text-emerald-300'
+                        }`}>
+                          <Clock size={12} className="shrink-0" />
+                          <span>{phaseText}</span>
+                          {blindsText && (
+                            <>
+                              <span className="opacity-50" aria-hidden="true">·</span>
+                              <span className="font-mono">{blindsText}</span>
+                            </>
+                          )}
+                          <span className="opacity-50" aria-hidden="true">·</span>
+                          <span className="font-mono font-bold">{timeText}</span>
+                          {timerSt.paused && <span className="text-[10px] uppercase tracking-wider font-sans">· Paused</span>}
                         </span>
                       );
                     })()}
@@ -2645,7 +2665,7 @@ export default function PokerTracker() {
                         setShowAdvanced(false);
                         setIsFullScreen(true);
                       }}
-                      className="hidden lg:flex rounded-lg bg-[#2a2f37] hover:bg-[#363c45] text-sm px-3 py-2 items-center gap-1.5 cursor-pointer"
+                      className="flex rounded-lg bg-[#2a2f37] hover:bg-[#363c45] text-sm px-3 py-2 items-center gap-1.5 cursor-pointer"
                       title="Full screen view (hides control menu and settings)"
                     >
                       <Maximize2 size={15} />
@@ -2875,7 +2895,7 @@ export default function PokerTracker() {
 
           {/* Stacks Bar Header with Chip Count / Big Blinds selector */}
           {showStacksRow && !hideAmounts && (
-            <>
+            <div className={isFullScreen ? 'hidden lg:block' : ''}>
               <div className={`flex items-center justify-between ${isFullScreen ? 'mb-0.5' : 'mb-1'}`}>
                 <span className="text-xs text-slate-500 uppercase tracking-wider">Stacks</span>
                 {!isFullScreen && (
@@ -2917,12 +2937,12 @@ export default function PokerTracker() {
                 frozenStacks={frozenStacks}
                 displayUnit={displayUnit}
               />
-            </>
+            </div>
           )}
 
-        {/* Desktop: Table/List View on left, Action Entry right beside it so no scrolling is needed */}
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px] gap-4 items-start">
-          <div className="min-w-0">
+        {/* Desktop: Table/List View on left, Action Entry right beside it; Mobile fullscreen: Table on top, betting on bottom with no scrolling */}
+        <div className={isFullScreen ? 'flex-1 min-h-0 flex flex-col gap-1.5 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px] lg:gap-4 lg:items-start' : 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px] gap-4 items-start'}>
+          <div className={isFullScreen ? 'flex-1 min-h-0 lg:flex-none lg:min-w-0' : 'min-w-0'}>
             <PokerTable
               hand={{ ...hand, displayUnit }}
               positions={positions(hand)}
@@ -2939,6 +2959,8 @@ export default function PokerTracker() {
               winningPlayerIds={winningPlayerIds}
               displayUnit={displayUnit}
               helpMode={false}
+              isFullScreen={isFullScreen}
+              onExitFullScreen={() => setIsFullScreen(false)}
               clockSecondsLeft={actionClockSecondsLeft}
               clockActive={actionClockSecondsLeft != null}
               clockType={actionClockType}
@@ -2947,54 +2969,29 @@ export default function PokerTracker() {
             />
           </div>
 
-          <div className={isFullScreen ? 'space-y-2 lg:max-h-[480px] lg:overflow-y-auto pr-0.5' : 'space-y-3'}>
-            {isFullScreen && (() => {
-              const st = levelTimerState(hand, now);
-              const lvlNum = scheduledLevelNumber(hand);
-              return (
-                <div className="flex items-start justify-between gap-2 pb-1 pt-0.5">
-                  <div className="flex flex-col gap-1 min-w-0">
-                    <div className="text-sm font-medium text-slate-300">
-                      {hand.bombPot ? formatBlinds(hand) : `Blinds: ${formatBlinds(hand)}`}
-                    </div>
-                    {st.active && (
-                      <div className={`inline-flex items-center gap-2 text-xs font-semibold px-2.5 py-0.5 rounded-lg border w-fit ${
-                        st.expired
-                          ? 'bg-[#3a2020] border-[#c94c4c] text-rose-300'
-                          : st.method === 'minutes' && (st.remainingMs || 0) <= 60000
-                          ? 'bg-[#3a3320] border-[#8a7a3a] text-amber-300'
-                          : 'bg-[#1e2a1e] border-[#4a5a4a] text-emerald-300'
-                      }`}>
-                        <span className="font-mono text-sm font-black">
-                          {formatTimer(st)}
-                          {st.phase === 'level' && formatTimerLabel(st) ? ` ${formatTimerLabel(st)}` : ''}
-                        </span>
-                        <span className="text-slate-400">•</span>
-                        <span>
-                          {st.phase === 'color_up' ? 'Color Up' : (st.phase === 'break' || hand.inBreak) ? 'Break' : `Level ${lvlNum}`}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsFullScreen(false)}
-                    className="rounded-lg bg-[#2a2f37] hover:bg-[#363c45] border border-slate-700 text-slate-200 text-xs font-semibold px-3 py-1.5 flex items-center gap-1.5 cursor-pointer shrink-0"
-                  >
-                    <Minimize2 size={14} />
-                    <span>Exit full screen</span>
-                  </button>
-                </div>
-              );
-            })()}
+          <div className={isFullScreen ? 'shrink-0 max-h-[58dvh] overflow-y-auto lg:max-h-[480px] space-y-1.5 lg:space-y-2 pr-0.5' : 'space-y-3'}>
+            {isFullScreen && (
+              <div className="hidden lg:flex items-center justify-end pb-1 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setIsFullScreen(false)}
+                  className="rounded-lg bg-[#2a2f37] hover:bg-[#363c45] border border-slate-700 text-slate-200 text-xs font-semibold px-3 py-1.5 flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Minimize2 size={14} />
+                  <span>Exit full screen</span>
+                </button>
+              </div>
+            )}
             {hand.phase !== 'awarded' ? (
-              <div className={isFullScreen ? 'space-y-2' : 'space-y-3'}>
+              <div className={isFullScreen ? 'space-y-1.5 lg:space-y-2' : 'space-y-3'}>
                 {/* 1. Primary Action Buttons right next to Table / List View */}
-                <ActionRecorder hand={hand} onAction={handleAction} onUndo={handleUndo} canUndo={history.length > 0} onSelectRedRiverColor={handleSelectRedRiverColor} compact={isFullScreen} />
+                <ActionRecorder hand={hand} onAction={handleAction} onUndo={handleUndo} canUndo={history.length > 0} onSelectRedRiverColor={handleSelectRedRiverColor} compact={isFullScreen} now={now} />
                 {actionError && <div className="text-sm text-rose-400">{actionError}</div>}
 
-                {/* Out of Turn directly below betting buttons */}
-                <OutOfTurnRecorder hand={hand} onFoldOutOfTurn={handleFoldOutOfTurn} onRecordOutOfTurn={handleRecordOutOfTurn} />
+                {/* Out of Turn directly below betting buttons (hidden on mobile fullscreen to keep zero-scroll fit) */}
+                <div className={isFullScreen ? 'hidden lg:block' : ''}>
+                  <OutOfTurnRecorder hand={hand} onFoldOutOfTurn={handleFoldOutOfTurn} onRecordOutOfTurn={handleRecordOutOfTurn} />
+                </div>
 
                 {/* 2. Active Clock Banner */}
                 {actionClockSecondsLeft != null && hand?.currentPlayer >= 0 && (
@@ -3442,10 +3439,6 @@ export default function PokerTracker() {
         isCompactMode={isCompactMode}
         goPlayerName={goSettingsPlayer?.name || ''}
         goPlayerPrefs={goSettingsPlayer ? (goPlayerPrefs[goSettingsPlayer.id] || {}) : {}}
-        takenPins={(hand?.players || [])
-          .filter((p) => p.id !== goSettingsPlayer?.id)
-          .map((p) => goPlayerPrefs[p.id]?.pin)
-          .filter((pin) => pin && pin !== 'SET')}
         onUpdateGoPlayerPrefs={(patch) => updateGoPlayerPrefs(goSettingsPlayer?.id, patch)}
         settings={{
           sessionName: hand?.sessionName || config?.sessionName || '',

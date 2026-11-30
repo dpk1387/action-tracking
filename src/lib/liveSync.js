@@ -169,15 +169,18 @@ export async function loadSavedSession(code) {
 }
 
 export async function discardSavedSession(code) {
-  const c = code || getShareCode();
+  const activeCode = getShareCode();
+  const c = code || activeCode;
   try {
     await db.functions.invoke('discardSavedSession', { shareCode: c || '' });
   } catch (e) {}
-  try {
-    localStorage.removeItem(codeKey);
-    localStorage.removeItem(storageKey);
-    localStorage.removeItem(tokenKey);
-  } catch (e) {}
+  if (!code || code === activeCode) {
+    try {
+      localStorage.removeItem(codeKey);
+      localStorage.removeItem(storageKey);
+      localStorage.removeItem(tokenKey);
+    } catch (e) {}
+  }
   return { ok: true };
 }
 

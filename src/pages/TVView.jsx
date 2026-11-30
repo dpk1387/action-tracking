@@ -21,6 +21,9 @@ import {
   bettingFrozen,
   positions,
   getLastActionPlayerName,
+  getDisplayLastAction,
+  getDisplayStreetBet,
+  potTotal as getContestedPotTotal,
 } from '@/lib/poker';
 import { levelTimerState, formatTimer, formatTimerLabel, scheduledLevelNumber } from '@/lib/levelTimer';
 import { Maximize2, Minimize2, Tv } from 'lucide-react';
@@ -96,13 +99,14 @@ function getPlayerEquity(equity, p, hand, holeCards) {
 function getBroadcastActionText(p, isTurn, hand, cur, isSoleDeepest, actionEnded, viewOption = 'grid', lastActionPlayerName = null, activeUnit = 'chips', hideAmounts = false) {
   if (p.status === 'folded') return 'FOLDED';
 
-  const allin = p.status === 'allin' || p.stack <= 0 || p.lastAction?.type === 'allin';
-  const hasEffectiveType = Boolean(!hideAmounts && p.lastAction?.isEffective && (p.lastAction.type === 'call' || p.lastAction.type === 'bet' || p.lastAction.type === 'raise'));
-  if (actionEnded && isSoleDeepest) {
+  const la = getDisplayLastAction(hand, p, { hideAmounts });
+  const allin = p.status === 'allin' || p.stack <= 0 || la?.type === 'allin';
+  const hasEffectiveType = Boolean(!hideAmounts && la && (la.type === 'call' || la.type === 'bet' || la.type === 'raise'));
+  if (actionEnded && isSoleDeepest && (!la || la.type === 'allin')) {
     return '';
   }
   if (allin && !hasEffectiveType) {
-    const amt = p.lastAction?.amount || p.currentBet;
+    const amt = la?.amount || (hideAmounts ? p.currentBet : getDisplayStreetBet(hand, p));
     return amt ? `ALL IN FOR ${formatBetAmount(amt, cur, hand, activeUnit)}` : 'ALL-IN';
   }
 
@@ -121,24 +125,37 @@ function getBroadcastActionText(p, isTurn, hand, cur, isSoleDeepest, actionEnded
     return 'TO ACT';
   }
 
-  const la = p.lastAction;
   if (la) {
+    if (la.displaySuppressed) return '';
     if (la.type === 'check') return 'CHECK';
     if (la.type === 'fold') return 'FOLDED';
-    if (la.type === 'call') return `CALL ${formatBetAmount(la.callAmount != null ? la.callAmount : la.amount, cur, hand, activeUnit)}`;
+    if (la.type === 'call') {
+      const cVal = Number(la.callAmount != null ? la.callAmount : la.amount) || 0;
+      if (!hideAmounts && cVal <= 0) return '';
+      return `CALL ${formatBetAmount(la.callAmount != null ? la.callAmount : la.amount, cur, hand, activeUnit)}`;
+    }
     if (la.type === 'bet' || la.type === 'raise') {
-      const lbl = raiseLabelLocal(la.raiseLevel).toUpperCase();
+      const aVal = Number(la.amount) || 0;
+      if (!hideAmounts && aVal <= 0) return '';
+      const lbl = (la.action || raiseLabelLocal(la.raiseLevel)).toUpperCase();
       return `${lbl} ${formatBetAmount(la.amount, cur, hand, activeUnit)}`;
     }
     if (la.type === 'sb' || la.type === 'bb' || la.type === '3b' || la.type === '4b') {
       return `${la.type.toUpperCase()} ${formatBetAmount(la.amount, cur, hand, activeUnit)}`;
     }
-    if (la.type === 'straddle') return `STRADDLE ${formatBetAmount(la.amount, cur, hand, activeUnit)}`;
-    if (la.type === 'kill') return `KILL ${formatBetAmount(la.amount, cur, hand, activeUnit)}`;
+    if (la.type === 'straddle') {
+      if (!hideAmounts && !(Number(la.amount) > 0)) return '';
+      return `STRADDLE ${formatBetAmount(la.amount, cur, hand, activeUnit)}`;
+    }
+    if (la.type === 'kill') {
+      if (!hideAmounts && !(Number(la.amount) > 0)) return '';
+      return `KILL ${formatBetAmount(la.amount, cur, hand, activeUnit)}`;
+    }
   }
 
-  if (p.currentBet > 0 && viewOption !== 'last_action') {
-    return `POSTED ${formatBetAmount(p.currentBet, cur, hand, activeUnit)}`;
+  const dispBet = hideAmounts ? (p.currentBet || 0) : getDisplayStreetBet(hand, p);
+  if (dispBet > 0 && viewOption !== 'last_action') {
+    return `POSTED ${formatBetAmount(dispBet, cur, hand, activeUnit)}`;
   }
 
   return '';
@@ -228,12 +245,13 @@ export default function TVView() {
     );
   }
 
-  // Reliable all-in detection
+  // Reliable all-in detection (only true when at least one player is all-in with 2+ contestants)
+  const nonFoldedTV = (hand?.players || []).filter((p) => p.status !== 'folded');
   const inAllIn = Boolean(
-    hand && (
+    hand && nonFoldedTV.length >= 2 && (
       isAllInShowdown(hand) ||
       isAllInSituation(hand, holeCards) ||
-      (hand.players?.some((p) => p.status === 'allin') && hand.players?.filter((p) => p.status !== 'folded').length >= 2)
+      nonFoldedTV.some((p) => p.status === 'allin' || p.stack <= 0 || p.lastAction?.type === 'allin')
     )
   );
 
@@ -270,15 +288,15 @@ export default function TVView() {
   }
 
   const timer = levelTimerState(hand, now);
-  const totalPot = hand.players ? hand.players.reduce((s, p) => s + (p.totalBet || 0), 0) : 0;
-  const actionEnded = hand.currentPlayer === -1 || bettingFrozen(hand) || hand.phase === 'ended' || hand.phase === 'awarded';
+  const totalPot = hand.players ? getContestedPotTotal(hand) : 0;
+  const actionEnded = bettingFrozen(hand) || hand.phase === 'ended' || hand.phase === 'awarded';
 
   const boardA = (hand.communityCards || []).filter((c) => c && !c.hidden);
   const boardB = (hand.boardB || []).filter((c) => c && !c.hidden);
   const boardC = (hand.boardC || []).filter((c) => c && !c.hidden);
   const numBoards = boardC.length > 0 ? 3 : boardB.length > 0 ? 2 : 1;
 
-  const showListView = actionEnded && inAllIn;
+  const showAllInView = actionEnded && inAllIn;
 
   return (
     <div className="min-h-screen bg-[#090b0e] text-white flex flex-col select-none overflow-x-hidden p-3 sm:p-5">
@@ -383,8 +401,8 @@ export default function TVView() {
 
       {/* Main TV Display Area */}
       <div className="flex-1 flex flex-col justify-start max-w-6xl w-full mx-auto py-2">
-        {/* Pot Size Display - Respected by hideAmounts, hidden for TABLE VIEW and LIST VIEW */}
-        {viewOption !== 'table' && !showListView && (
+        {/* Pot Size Display - Respected by hideAmounts, hidden for TABLE VIEW and ALL-IN VIEW */}
+        {viewOption !== 'table' && !showAllInView && (
           <div className="flex flex-col items-center justify-center py-2 mb-4">
             <div className="text-xs uppercase tracking-widest text-amber-300 font-extrabold mb-0.5">
               Total Pot
@@ -418,9 +436,9 @@ export default function TVView() {
               displayUnit={activeUnit}
             />
           </div>
-        ) : showListView ? (
+        ) : showAllInView ? (
           /* ========================================================= */
-          /* LIST VIEW: Displayed when action ends and there is an all-in */
+          /* ALL-IN VIEW: Displayed when action ends and there is an all-in */
           /* ========================================================= */
           <div className="w-full max-w-3xl mx-auto space-y-4">
             {/* Community Cards */}
@@ -497,7 +515,7 @@ export default function TVView() {
                           {hideAmounts ? '—' : formatPlayerTagAmount(p.stack, stackCurrency, hand, false, activeUnit)}
                         </span>
                         {/* Profit or All-in Outcome Badge */}
-                        {hasWon ? (
+                        {hasWon && profit != null ? (
                           <span className="px-2 py-0.5 rounded bg-emerald-950 border border-emerald-500 text-emerald-300 text-xs font-black shrink-0 flex items-center gap-1 shadow">
                             ✓ {profit >= 0 ? `+${money(profit, cur)}` : money(profit, cur)}
                           </span>

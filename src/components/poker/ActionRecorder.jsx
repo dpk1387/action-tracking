@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { bettingFrozen, mandatoryCallBlocker, money, parseAmount } from '@/lib/poker';
+import { bettingFrozen, formatBlinds, isBombPotVariant, mandatoryCallBlocker, money, parseAmount, potTotal } from '@/lib/poker';
+import { formatTimer, formatTimerLabel, levelTimerState, scheduledLevelNumber } from '@/lib/levelTimer';
 
 function KeyBadge({ label }) {
   return (
@@ -9,14 +10,23 @@ function KeyBadge({ label }) {
   );
 }
 
-export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false, onSelectRedRiverColor, compact = false }) {
+export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false, onSelectRedRiverColor, compact = false, now: nowProp = null }) {
   const [amount, setAmount] = useState('');
   const [muckArmed, setMuckArmed] = useState(false);
   const [isDesktop, setIsDesktop] = useState(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return true;
     return window.matchMedia('(min-width: 768px) and (hover: hover) and (pointer: fine)').matches;
   });
+  const [localNow, setLocalNow] = useState(() => Date.now());
   const raiseInputRef = useRef(null);
+
+  useEffect(() => {
+    if (nowProp != null || hand?.mode !== 'tournament') return undefined;
+    const id = setInterval(() => setLocalNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [nowProp, hand?.mode]);
+
+  const now = nowProp != null ? nowProp : localNow;
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -49,7 +59,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
   const othersHaveChips = otherNonFolded.some((p) => (p.stack || 0) > 0);
   const canReopenRaise = cp ? (!hand.shortAllinOpen || !cp.hasActed || cp.currentBet < hand.currentBet) : false;
   const canRaise = cp ? (cp.stack > toCall && canReopenRaise && othersHaveChips) : false;
-  const mustAllinToCall = cp ? (!canCheck && cp.stack < toCall) : false;
+  const mustAllinToCall = cp ? (!canCheck && cp.stack <= toCall) : false;
   const mandatoryBlock = mandatoryCallBlocker(hand);
   const disableCall = mustAllinToCall || !!mandatoryBlock;
   const effectiveLiveBlind = (hand.street === 'preflop')
@@ -66,7 +76,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
     : (hand.currentBet + Math.max(hand.lastRaiseAmount || 0, hand.bigBlind || hand.bombAmount || hand.anteAmount || 1));
   const isBet = hand.currentBet === 0;
 
-  const potNow = hand.players.reduce((s, p) => s + (p.totalBet || 0), 0);
+  const potNow = potTotal(hand);
   const facingBet = hand.currentBet;
   const potRaiseTo = isBet ? potNow : (potNow - facingBet) + 3 * facingBet;
   const potChips = cp ? potRaiseTo - cp.currentBet : 0;
@@ -105,8 +115,9 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
   const playerStack = cp ? cp.stack : 0;
   const showKeypadK = playerStack >= 1000;
   const showKeypadM = playerStack >= 1000000;
-  const keypadKeys = [
-    '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '.',
+  const keypadRow1 = ['0', '1', '2', '3', '4', '5', '6'];
+  const keypadRow2 = [
+    '7', '8', '9', '.',
     ...(showKeypadK ? ['K'] : []),
     ...(showKeypadM ? ['M'] : []),
     '⌫',
@@ -182,7 +193,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
     if (!canMinRaise) return;
     onAction(isBet ? 'bet' : 'raise', minRaise);
   };
-  const minRaiseLabel = `${isBet ? 'Min bet' : 'Min raise'} ${money(minRaise, cur)}`;
+  const minRaiseLabel = `Min ${money(minRaise, cur)}`;
 
   const handleFold = () => {
     if (canCheck) {
@@ -237,6 +248,8 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
         e.preventDefault();
         if (canCheck) {
           onAction('check');
+        } else if (mustAllinToCall) {
+          submitAllin();
         } else if (!disableCall) {
           onAction('call');
         }
@@ -322,166 +335,347 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
     );
   }
 
+  const timerSt = levelTimerState(hand, now);
+  const lvlNum = scheduledLevelNumber(hand);
+  const blindsText = formatBlinds(hand);
+  const isButton = hand.players.findIndex((p) => p.id === cp.id) === hand.players.findIndex((p) => p.seat === hand.buttonSeat);
+  const showRaiseControls = !isFL && !mustAllinToCall && canMinRaise && !ootPassiveBound;
+  const showFlRaise = isFL && !mustAllinToCall && flCanRaise && !ootPassiveBound;
+  const showRow1MinOrFl = (!isFL && showMinRaise && !mustAllinToCall) || showFlRaise;
+  const showStraddleAction = !isFL && canStraddle && !mustAllinToCall && !ootPassiveBound;
+  const showRow1StraddleNonCompact = !compact && showStraddleAction;
+  const showRow1StraddleCompactDesktop = compact && showStraddleAction;
+  const mobileRow1Cols = 2 + (showRow1MinOrFl ? 1 : 0) + (showRow1StraddleNonCompact ? 1 : 0);
+  const desktopRow1Cols = compact
+    ? (showStraddleAction ? 3 : 2 + (showRow1MinOrFl ? 1 : 0))
+    : mobileRow1Cols;
+  const colClassMap = { 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4' };
+  const mdColClassMap = { 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-4' };
+  const row1GridClass = compact && mobileRow1Cols !== desktopRow1Cols
+    ? `${colClassMap[mobileRow1Cols] || 'grid-cols-2'} ${mdColClassMap[desktopRow1Cols] || 'md:grid-cols-3'}`
+    : (colClassMap[mobileRow1Cols] || 'grid-cols-2');
+  const keypadRow2Cols = keypadRow2.length === 7 ? 'grid-cols-7' : keypadRow2.length === 6 ? 'grid-cols-6' : 'grid-cols-5';
+
+  const isPreflopShortcutsVisible = showRaiseControls
+    && hand.street === 'preflop'
+    && !isBombPotVariant(hand.variant)
+    && !hand.bombPot;
+  const isFacingRaisePreflop = (hand.raiseLevel || 1) >= 2;
+  const isTourney = hand.mode === 'tournament';
+  const preflopShortcutMults = isFacingRaisePreflop
+    ? (isTourney ? [2.5, 3, 3.5, 4] : [2.5, 3, 4, 5])
+    : (isTourney ? [2, 2.5, 3, 3.5] : [2.5, 3, 4, 5]);
+  const preflopShortcutBase = isFacingRaisePreflop
+    ? (hand.currentBet || effectiveLiveBlind)
+    : (hand.currentBet > 0 ? hand.currentBet : effectiveLiveBlind);
+  const applyPreflopShortcut = (mult) => {
+    const rawTarget = preflopShortcutBase * mult;
+    const clamped = Math.min(rawTarget, maxTotalCommitment);
+    const clean = Number(clamped.toFixed(2));
+    setAmount(String(clean));
+  };
+
+  const renderAllInButton = ({ fullWidth = false, className = '' } = {}) => {
+    const widthCls = fullWidth ? 'w-full' : (showRaiseControls ? 'shrink-0' : 'flex-1');
+    if (isPL) {
+      return (
+        <button
+          onClick={potAction}
+          disabled={!mustAllinToCall && ootPassiveBound}
+          className={`${widthCls} rounded-lg bg-[#c94c4c] hover:bg-[#d95959] text-white text-xs sm:text-sm px-2.5 sm:px-3 py-2 min-h-[38px] disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer whitespace-nowrap tabular-nums ${className}`}
+        >
+          <span>{mustAllinToCall ? `All-in ${money(maxTotalCommitment, cur)}` : potLabel}</span>
+          <KeyBadge label="P" />
+        </button>
+      );
+    }
+    return (
+      <button
+        onClick={submitAllin}
+        disabled={!mustAllinToCall && ootPassiveBound}
+        className={`${widthCls} rounded-lg bg-[#c94c4c] hover:bg-[#d95959] text-white text-xs sm:text-sm px-2.5 sm:px-3 py-2 min-h-[38px] disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer whitespace-nowrap tabular-nums ${className}`}
+      >
+        <span>All-in {money(maxTotalCommitment, cur)}</span>
+        <KeyBadge label="⇧A" />
+      </button>
+    );
+  };
+
   return (
-    <div className={`rounded-xl border border-[#2a2f37] bg-[#1e2227] ${compact ? 'p-3' : 'p-4'}`}>
-      <div className="text-xs text-slate-400 mb-0.5">Player to act</div>
-      <div className={`text-base font-semibold text-white ${compact ? 'mb-1' : 'mb-2'}`}>
-        {cp.name} {hand.players.findIndex((p) => p.id === cp.id) === hand.players.findIndex((p) => p.seat === hand.buttonSeat) ? ' – BTN' : ''}
+    <div className={`rounded-xl border border-[#2a2f37] bg-[#1e2227] ${compact ? 'p-2.5 sm:p-3' : 'p-3 sm:p-4'}`}>
+      {/* Top Info Row: Left = Player to act / Name / Call prompt | Right = Blinds & Level clock */}
+      <div className="flex items-start justify-between gap-2 mb-2">
+        <div className="min-w-0 flex-1">
+          <div className="text-[11px] sm:text-xs text-slate-400 leading-tight">Player to Act</div>
+          <div className="text-sm sm:text-base font-semibold text-white leading-tight truncate mt-0.5">
+            {cp.name}{isButton ? ' – BTN' : ''}
+          </div>
+          <div className="text-[11px] sm:text-xs text-slate-400 leading-tight mt-0.5">
+            {canCheck
+              ? 'Check is available.'
+              : mustAllinToCall
+              ? `Call ${money(callAmt, cur)} (all-in or fold)`
+              : `Call ${money(callAmt, cur)} to stay in.`}
+          </div>
+        </div>
+        <div className="shrink-0 text-right flex flex-col items-end gap-0.5">
+          {blindsText && (
+            <div className="text-[11px] sm:text-xs font-semibold text-slate-300 tabular-nums whitespace-nowrap">
+              {blindsText}
+            </div>
+          )}
+          {timerSt.active && (
+            <div className={`text-[11px] sm:text-xs font-semibold tabular-nums whitespace-nowrap flex items-center gap-1 ${
+              timerSt.expired
+                ? 'text-rose-300'
+                : timerSt.paused || (timerSt.method === 'minutes' && (timerSt.remainingMs || 0) <= 60000)
+                ? 'text-amber-300'
+                : 'text-emerald-300'
+            }`}>
+              <span className="font-mono font-bold">
+                {formatTimer(timerSt)}
+                {timerSt.phase === 'level' && formatTimerLabel(timerSt) ? ` ${formatTimerLabel(timerSt)}` : ''}
+              </span>
+              <span className="text-slate-500">·</span>
+              <span className="text-slate-300">
+                {timerSt.phase === 'color_up' ? 'Color Up' : (timerSt.phase === 'break' || hand.inBreak) ? 'Break' : `Lvl ${lvlNum}`}
+              </span>
+            </div>
+          )}
+        </div>
       </div>
-      <div className={`text-xs text-slate-400 ${compact ? 'mb-2' : 'mb-3'}`}>
-        {canCheck ? 'No bet to call. Check is available.' : mustAllinToCall
-          ? `Call is ${money(callAmt, cur)} – that's your whole stack. All-in or fold.`
-          : `Call ${money(callAmt, cur)} to stay in.`}
-      </div>
+
       {ootPassiveBound && (
-        <div className="text-[11px] text-amber-300/90 mb-2">
+        <div className="text-[11px] text-amber-300/90 mb-1.5">
           {passiveBoundThisStreet && !(ootForCurrent && ootForCurrent.kind === 'passive')
             ? `${cp.name} acted out of turn (check/call) earlier this street – only passive moves are allowed${mustAllinToCall ? ' (all-in to call permitted)' : ''}.`
             : `${cp.name} acted out of turn (check/call) – action is binding, so only a passive move is allowed${mustAllinToCall ? ' (all-in to call permitted)' : ''}.`}
         </div>
       )}
-      <div className={`flex flex-wrap gap-2 ${compact ? 'mb-0' : 'mb-3'}`}>
-        <button
-          onClick={handleFold}
-          className={`rounded-lg text-white text-sm px-3 py-2 transition-colors flex items-center ${
-            canCheck && muckArmed
-              ? 'bg-[#c94c4c] hover:bg-[#d95959]'
-              : canCheck
-              ? 'bg-[#2a2f37] hover:bg-[#363c45] opacity-40'
-              : 'bg-[#2a2f37] hover:bg-[#363c45]'
-          }`}
-        >
-          <span>{canCheck && muckArmed ? 'Confirm muck?' : 'Fold'}</span>
-          <KeyBadge label="F" />
-        </button>
-        {canCheck ? (
+
+      {mustAllinToCall ? (
+        /* When calling puts player all-in (< toCall), show ONLY Fold and All-in on the same row */
+        <div className="grid grid-cols-2 gap-1.5">
           <button
-            onClick={() => onAction('check')}
-            className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-3.5 py-2 font-normal flex items-center shadow cursor-pointer"
+            onClick={handleFold}
+            className="rounded-lg bg-[#2a2f37] hover:bg-[#363c45] text-white text-xs sm:text-sm px-2 sm:px-3 py-2 min-h-[38px] transition-colors flex items-center justify-center whitespace-nowrap cursor-pointer"
           >
-            <span>Check</span>
-            <KeyBadge label="C" />
+            <span className="truncate">Fold</span>
+            <KeyBadge label="F" />
           </button>
-        ) : (
           <button
-            onClick={() => onAction('call')}
-            disabled={disableCall}
+            onClick={submitAllin}
+            disabled={!!mandatoryBlock}
             title={mandatoryBlock ? mandatoryBlock.reason : ''}
-            className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-3.5 py-2 font-normal disabled:opacity-30 disabled:cursor-not-allowed flex items-center shadow cursor-pointer"
+            className="rounded-lg bg-[#c94c4c] hover:bg-[#d95959] text-white text-xs sm:text-sm px-2.5 sm:px-3 py-2 min-h-[38px] disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer whitespace-nowrap tabular-nums"
           >
-            <span>{callLabel}</span>
-            <KeyBadge label="C" />
+            <span className="truncate">All-in {money(maxTotalCommitment, cur)}</span>
+            <KeyBadge label="⇧A" />
           </button>
-        )}
-        {isFL ? (
-          !mustAllinToCall && flCanRaise && !ootPassiveBound && (
+        </div>
+      ) : (
+        <>
+          {/* Row 1 */}
+          <div className={`grid ${row1GridClass} gap-1.5 mb-1.5`}>
             <button
-              onClick={() => onAction(isBet ? 'bet' : 'raise', flRaiseTo)}
-              className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-3 py-2 flex items-center"
+              onClick={handleFold}
+              className={`rounded-lg text-white text-xs sm:text-sm px-2 sm:px-3 py-2 min-h-[38px] transition-colors flex items-center justify-center whitespace-nowrap cursor-pointer ${
+                canCheck && muckArmed
+                  ? 'bg-[#c94c4c] hover:bg-[#d95959]'
+                  : canCheck
+                  ? 'bg-[#2a2f37] hover:bg-[#363c45] opacity-40'
+                  : 'bg-[#2a2f37] hover:bg-[#363c45]'
+              }`}
             >
-              <span>{flLabel}{flCap ? ' (capped)' : ''}</span>
-              <KeyBadge label="R" />
+              <span className="truncate">{canCheck && muckArmed ? 'Confirm muck?' : 'Fold'}</span>
+              <KeyBadge label="F" />
             </button>
-          )
-        ) : (
-          <>
-            {!mustAllinToCall && canMinRaise && !ootPassiveBound && (
-              <div className="flex flex-col gap-1 w-full sm:w-auto">
-                <div className="flex items-center gap-2">
-                  <input
-                    ref={raiseInputRef}
-                    type="text"
-                    inputMode="decimal"
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        submitRaise();
-                      } else if (e.key === 'Escape') {
-                        e.target.blur();
-                      }
-                    }}
-                    placeholder={isDesktop ? 'Chips (R)' : 'Chips'}
-                    className="w-28 rounded-lg bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm"
-                  />
-                  <button
-                    onClick={submitRaise}
-                    disabled={overLimit}
-                    className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-3 py-2 disabled:opacity-30 disabled:cursor-not-allowed flex items-center cursor-pointer"
-                  >
-                    <span>{isBet ? 'Bet' : 'Raise'}</span>
-                    <KeyBadge label="R" />
-                  </button>
-                </div>
-                {/* Mobile Keypad row for chips text box */}
-                <div className="flex items-center gap-1 overflow-x-auto py-1 sm:hidden">
-                  {keypadKeys.map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => handleKeypadPress(k)}
-                      className={`h-8 min-w-[28px] px-2 rounded-md text-xs font-bold transition-colors shrink-0 flex items-center justify-center cursor-pointer ${
-                        k === 'K' || k === 'M'
-                          ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-700/60 active:bg-emerald-800'
-                          : k === '⌫'
-                          ? 'bg-rose-950/70 text-rose-300 border border-rose-800/60 active:bg-rose-900'
-                          : 'bg-[#2a2f37] text-white border border-[#3b434e] active:bg-[#3f4754]'
-                      }`}
-                    >
-                      {k}
-                    </button>
-                  ))}
-                </div>
-                {isPL && overLimit && (
-                  <div className="text-[10px] text-rose-400">
-                    {`Over pot limit – max ${money(potRaiseTo, cur)}`}
-                  </div>
-                )}
-              </div>
-            )}
-            {showMinRaise && !mustAllinToCall && (
+
+            {canCheck ? (
               <button
-                onClick={submitMinRaise}
-                className="rounded-lg bg-[#3a4a3a] hover:bg-[#4a5a4a] text-white text-sm px-3 py-2 flex items-center cursor-pointer"
+                onClick={() => onAction('check')}
+                className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-xs sm:text-sm px-2 sm:px-3 py-2 min-h-[38px] font-normal flex items-center justify-center shadow cursor-pointer whitespace-nowrap"
               >
-                <span>{minRaiseLabel}</span>
-                <KeyBadge label="M" />
-              </button>
-            )}
-            {canStraddle && !mustAllinToCall && !ootPassiveBound && (
-              <button
-                onClick={() => onAction(straddlePutsAllIn ? 'allin' : 'straddle', straddleAmt)}
-                className={`rounded-lg text-white text-sm px-3 py-2 cursor-pointer transition-colors flex items-center ${
-                  straddlePutsAllIn ? 'bg-[#c94c4c] hover:bg-[#d95959] font-bold' : 'bg-[#6b4a2a] hover:bg-[#7d5934]'
-                }`}
-              >
-                <span>{straddleLabel}</span>
-                <KeyBadge label="S" />
-              </button>
-            )}
-            {isPL ? (
-              <button
-                onClick={potAction}
-                disabled={!mustAllinToCall && ootPassiveBound}
-                className="rounded-lg bg-[#c94c4c] hover:bg-[#d95959] text-white text-sm px-3 py-2 disabled:opacity-30 disabled:cursor-not-allowed flex items-center"
-              >
-                <span>{mustAllinToCall ? `All-in ${money(maxTotalCommitment, cur)}` : potLabel}</span>
-                <KeyBadge label="P" />
+                <span>Check</span>
+                <KeyBadge label="C" />
               </button>
             ) : (
               <button
-                onClick={submitAllin}
-                disabled={!mustAllinToCall && ootPassiveBound}
-                className="rounded-lg bg-[#c94c4c] hover:bg-[#d95959] text-white text-sm px-3 py-2 disabled:opacity-30 disabled:cursor-not-allowed flex items-center"
+                onClick={() => onAction('call')}
+                disabled={disableCall}
+                title={mandatoryBlock ? mandatoryBlock.reason : ''}
+                className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-xs sm:text-sm px-2 sm:px-3 py-2 min-h-[38px] font-normal disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center shadow cursor-pointer whitespace-nowrap tabular-nums"
               >
-                <span>All-in {money(maxTotalCommitment, cur)}</span>
-                <KeyBadge label="⇧A" />
+                <span className="truncate">{callLabel}</span>
+                <KeyBadge label="C" />
               </button>
             )}
-          </>
-        )}
-      </div>
+
+            {showFlRaise && (
+              <button
+                onClick={() => onAction(isBet ? 'bet' : 'raise', flRaiseTo)}
+                className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-xs sm:text-sm px-2 sm:px-3 py-2 min-h-[38px] flex items-center justify-center whitespace-nowrap cursor-pointer tabular-nums"
+              >
+                <span className="truncate">{flLabel}{flCap ? ' (capped)' : ''}</span>
+                <KeyBadge label="R" />
+              </button>
+            )}
+
+            {!isFL && showMinRaise && (
+              <button
+                onClick={submitMinRaise}
+                className={`${showRow1StraddleCompactDesktop ? 'md:hidden ' : ''}rounded-lg bg-[#3a4a3a] hover:bg-[#4a5a4a] text-white text-xs sm:text-sm px-2 sm:px-3 py-2 min-h-[38px] flex items-center justify-center cursor-pointer whitespace-nowrap tabular-nums`}
+              >
+                <span className="truncate">{minRaiseLabel}</span>
+                <KeyBadge label="M" />
+              </button>
+            )}
+
+            {(showRow1StraddleNonCompact || showRow1StraddleCompactDesktop) && (
+              <button
+                onClick={() => onAction(straddlePutsAllIn ? 'allin' : 'straddle', straddleAmt)}
+                className={`${showRow1StraddleCompactDesktop ? 'hidden md:flex ' : 'flex '}rounded-lg text-white text-xs sm:text-sm px-2 py-2 min-h-[38px] cursor-pointer transition-colors items-center justify-center whitespace-nowrap tabular-nums ${
+                  straddlePutsAllIn ? 'bg-[#c94c4c] hover:bg-[#d95959] font-bold' : 'bg-[#6b4a2a] hover:bg-[#7d5934]'
+                }`}
+              >
+                <span className="truncate">{straddleLabel}</span>
+                <KeyBadge label="S" />
+              </button>
+            )}
+          </div>
+
+          {/* Row 2 (+ Desktop Fullscreen Row 3) */}
+          {!isFL && (
+            <div className="space-y-1.5">
+              <div className={`${compact && !showRaiseControls ? 'md:hidden ' : !compact && !showRaiseControls ? 'lg:hidden ' : ''}flex flex-wrap items-center gap-1`}>
+                {isPreflopShortcutsVisible && (
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    {preflopShortcutMults.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => applyPreflopShortcut(m)}
+                        className="h-[34px] px-1.5 rounded-md bg-[#2a2f37] hover:bg-[#363c45] active:bg-[#434a56] border border-[#3b434e] text-[11px] font-semibold text-slate-200 cursor-pointer tabular-nums whitespace-nowrap transition-colors"
+                        title={`Fill ${m}x (${Number((Math.min(preflopShortcutBase * m, maxTotalCommitment)).toFixed(2))})`}
+                      >
+                        {m}x
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-1 flex-1 min-w-[140px]">
+                  {showRaiseControls && (
+                    <>
+                      <input
+                        ref={raiseInputRef}
+                        type="text"
+                        inputMode="decimal"
+                        value={amount}
+                        onChange={(e) => setAmount(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            submitRaise();
+                          } else if (e.key === 'Escape') {
+                            e.target.blur();
+                          }
+                        }}
+                        placeholder={isDesktop ? 'Chips (R)' : 'Chips'}
+                        className="flex-1 min-w-[52px] h-[38px] rounded-lg bg-[#15181d] border border-[#2a2f37] px-2 py-1.5 text-white text-sm tabular-nums"
+                      />
+                      <button
+                        onClick={submitRaise}
+                        disabled={overLimit}
+                        className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-xs sm:text-sm px-2.5 sm:px-3 py-2 min-h-[38px] disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <span>{isBet ? 'Bet' : 'Raise'}</span>
+                        <KeyBadge label="R" />
+                      </button>
+                    </>
+                  )}
+
+                  {compact && showStraddleAction && (
+                    <button
+                      onClick={() => onAction(straddlePutsAllIn ? 'allin' : 'straddle', straddleAmt)}
+                      className={`md:hidden rounded-lg text-white text-xs sm:text-sm px-2.5 py-2 min-h-[38px] cursor-pointer transition-colors flex items-center justify-center whitespace-nowrap shrink-0 tabular-nums ${
+                        straddlePutsAllIn ? 'bg-[#c94c4c] hover:bg-[#d95959] font-bold' : 'bg-[#6b4a2a] hover:bg-[#7d5934]'
+                      }`}
+                    >
+                      <span>{straddleLabel}</span>
+                      <KeyBadge label="S" />
+                    </button>
+                  )}
+
+                  {renderAllInButton({ className: compact ? 'md:hidden' : 'lg:hidden' })}
+                </div>
+              </div>
+
+              {/* Row 3: All-in full width whenever betting panel sits beside table (lg:+), and md:+ in fullscreen */}
+              {compact ? (
+                <div className={`hidden md:grid gap-1.5 ${showStraddleAction && showMinRaise ? 'md:grid-cols-2' : 'md:grid-cols-1'}`}>
+                  {showStraddleAction && showMinRaise && (
+                    <button
+                      onClick={submitMinRaise}
+                      className="rounded-lg bg-[#3a4a3a] hover:bg-[#4a5a4a] text-white text-xs sm:text-sm px-2 sm:px-3 py-2 min-h-[38px] flex items-center justify-center cursor-pointer whitespace-nowrap tabular-nums"
+                    >
+                      <span className="truncate">{minRaiseLabel}</span>
+                      <KeyBadge label="M" />
+                    </button>
+                  )}
+                  {renderAllInButton({ fullWidth: true })}
+                </div>
+              ) : (
+                <div className="hidden lg:grid lg:grid-cols-1 gap-1.5">
+                  {renderAllInButton({ fullWidth: true })}
+                </div>
+              )}
+
+              {isPL && overLimit && (
+                <div className="text-[10px] text-rose-400">
+                  {`Over pot limit – max ${money(potRaiseTo, cur)}`}
+                </div>
+              )}
+
+              {/* Mobile/Vertical Keypad: Row 3 = [0-6], Row 4 = [7-9, ., K, (M), delete] */}
+              {showRaiseControls && (
+                <div className="space-y-1 pt-0.5 md:hidden">
+                  <div className="grid grid-cols-7 gap-1">
+                    {keypadRow1.map((k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => handleKeypadPress(k)}
+                        className="h-9 rounded-md text-xs font-bold bg-[#2a2f37] text-white border border-[#3b434e] active:bg-[#3f4754] flex items-center justify-center cursor-pointer tabular-nums"
+                      >
+                        {k}
+                      </button>
+                    ))}
+                  </div>
+                  <div className={`grid ${keypadRow2Cols} gap-1`}>
+                    {keypadRow2.map((k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => handleKeypadPress(k)}
+                        className={`h-9 rounded-md text-xs font-bold transition-colors flex items-center justify-center cursor-pointer tabular-nums ${
+                          k === 'K' || k === 'M'
+                            ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-700/60 active:bg-emerald-800'
+                            : k === '⌫'
+                            ? 'bg-rose-950/70 text-rose-300 border border-rose-800/60 active:bg-rose-900'
+                            : 'bg-[#2a2f37] text-white border border-[#3b434e] active:bg-[#3f4754]'
+                        }`}
+                      >
+                        {k}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

@@ -397,6 +397,12 @@ export const mttStore = {
       },
       anteType: anteType || 'bba',
       chipDenominations: chipDenominations || defaultDenomsFor(lowestChip),
+      generatorSpeed: data.generatorSpeed || 'balanced',
+      defaultStructureType: data.defaultStructureType || 'balanced',
+      breakDurationMinutes: data.breakDurationMinutes != null ? Number(data.breakDurationMinutes) : 10,
+      breakEveryLevels: data.breakEveryLevels != null ? Number(data.breakEveryLevels) : 4,
+      desiredDurationMinutes: data.desiredDurationMinutes != null ? Number(data.desiredDurationMinutes) : 180,
+      colorUpBreaksOnly: Boolean(data.colorUpBreaksOnly),
       players: roster,
       splitSimultaneousTies: !!splitSimultaneousTies,
       payoutConfig: cfg,
@@ -870,6 +876,12 @@ export const mttStore = {
       rebuyRules,
       anteType,
       chipDenominations,
+      generatorSpeed: updates.generatorSpeed || state.generatorSpeed || 'balanced',
+      defaultStructureType: updates.defaultStructureType || state.defaultStructureType || 'balanced',
+      breakDurationMinutes: updates.breakDurationMinutes != null ? Number(updates.breakDurationMinutes) : (state.breakDurationMinutes ?? 10),
+      breakEveryLevels: updates.breakEveryLevels != null ? Number(updates.breakEveryLevels) : (state.breakEveryLevels ?? 4),
+      desiredDurationMinutes: updates.desiredDurationMinutes != null ? Number(updates.desiredDurationMinutes) : (state.desiredDurationMinutes ?? 180),
+      colorUpBreaksOnly: updates.colorUpBreaksOnly != null ? Boolean(updates.colorUpBreaksOnly) : Boolean(state.colorUpBreaksOnly),
       players: roster,
       splitSimultaneousTies,
       payoutConfig,
@@ -890,12 +902,20 @@ export const mttStore = {
 
   loadTournament: (savedState) => {
     if (savedState) {
+      const shouldResume = Boolean(savedState.pausedBySessionSave);
       state = {
         ...defaultMTT(),
         ...savedState,
+        pausedBySessionSave: false,
         active: true,
+        clock: {
+          ...defaultMTT().clock,
+          ...(savedState.clock || {}),
+          isRunning: shouldResume ? true : Boolean(savedState.clock?.isRunning),
+        },
       };
       emit();
+      syncTicker();
     }
   },
 

@@ -30,8 +30,6 @@ const POPULAR_VARIANTS = [
   { id: 'super_holdem', label: 'Super Hold\'em' },
   { id: 'dramaha', label: 'Dramaha' },
   { id: 'plo8', label: 'Omaha Hi/Lo (8 or Better)' },
-  { id: 'seven_stud', label: '7-Card Stud' },
-  { id: 'razz', label: 'Razz' },
 ];
 
 export default function TemporaryGameModal({
@@ -136,7 +134,7 @@ export default function TemporaryGameModal({
     return checkScheduleOverlap(draftPlan, existingPlans, currentHandNumber);
   }, [draftPlan, existingPlans, currentHandNumber]);
 
-  if (!isOpen) return null;
+  const isCurrentHandTemporary = Boolean(currentHand?.isTemporaryGame);
 
   const handleSave = () => {
     if (overlapCheck.hasOverlap) return;

@@ -277,6 +277,51 @@ export function generateBlindSchedule({
   const brkFreq = Math.max(1, Math.min(12, Number(breakEveryLevels) || 4));
   const targetMin = Math.max(0, Number(desiredMinutes) || 0);
   const isTurbo = speed === 'turbo';
+  const isDeep = speed === 'deep';
+
+  const deepMultipliers = [
+    [1, 2],
+    [2, 3],
+    [2, 4],
+    [3, 5],
+    [3, 6],
+    [4, 8],
+    [5, 10],
+    [6, 12],
+    [8, 16],
+    [10, 20],
+    [10, 25],
+    [12, 25],
+    [15, 30],
+    [20, 40],
+    [25, 50],
+    [30, 60],
+    [40, 80],
+    [50, 100],
+    [60, 120],
+    [80, 160],
+    [100, 200],
+    [125, 250],
+    [150, 300],
+    [200, 400],
+    [250, 500],
+    [300, 600],
+    [400, 800],
+    [500, 1000],
+    [600, 1200],
+    [800, 1600],
+    [1000, 2000],
+    [1200, 2400],
+    [1500, 3000],
+    [2000, 4000],
+    [2500, 5000],
+    [3000, 6000],
+    [4000, 8000],
+    [5000, 10000],
+    [6000, 12000],
+    [8000, 16000],
+    [10000, 20000],
+  ];
 
   const balancedMultipliers = [
     [1, 2],
@@ -347,7 +392,7 @@ export function generateBlindSchedule({
     [10000, 20000],
   ];
 
-  const baseMultipliers = isTurbo ? turboMultipliers : balancedMultipliers;
+  const baseMultipliers = isTurbo ? turboMultipliers : isDeep ? deepMultipliers : balancedMultipliers;
 
   // Determine starting index based on starting stack so players don't start absurdly deep (>300 BB)
   let startIdx = 0;
@@ -384,8 +429,9 @@ export function generateBlindSchedule({
     const startPair = levelPairs[0] || [base, base * 2];
     const startBB = startPair[1];
     // Target endgame BB so short tournaments still escalate enough to finish
-    const minGrowth = startBB * Math.pow(isTurbo ? 1.75 : 1.4, Math.max(1, maxLevels - 1));
-    const stackTargetBB = stack * (isTurbo ? 0.25 : 0.12);
+    const growthRate = isTurbo ? 1.75 : isDeep ? 1.28 : 1.4;
+    const minGrowth = startBB * Math.pow(growthRate, Math.max(1, maxLevels - 1));
+    const stackTargetBB = stack * (isTurbo ? 0.25 : isDeep ? 0.08 : 0.12);
     const targetEndBB = Math.max(minGrowth, stackTargetBB);
 
     if (maxLevels === 1) {

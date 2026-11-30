@@ -58,7 +58,37 @@ export default function GameOverScreen({ gameOver, isCash, onNewSession }) {
           {isCash ? <Spade size={28} /> : <Trophy size={28} />}
         </div>
         <h1 className="text-2xl font-bold text-white mb-2">{title}</h1>
-        <div className="text-emerald-300 font-semibold text-lg mb-6">{subtitle}</div>
+        <div className="text-emerald-300 font-semibold text-lg mb-5">{subtitle}</div>
+
+        {!isCash && (gameOver?.eliminatedPlayers || []).length > 0 && (() => {
+          const elims = [...(gameOver.eliminatedPlayers || [])].sort(
+            (a, b) => (a.place ?? 9999) - (b.place ?? 9999)
+          );
+          return (
+            <div className="mb-6 rounded-xl border border-[#2a2f37] bg-[#15181d] p-3 text-left max-h-48 overflow-y-auto space-y-1.5">
+              <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold mb-1">
+                Final standings
+              </div>
+              {gameOver?.name && (
+                <div className="flex items-center justify-between text-xs py-1 px-2 rounded bg-emerald-950/40 border border-emerald-500/30">
+                  <span className="font-mono font-bold text-emerald-300">1st</span>
+                  <span className="font-semibold text-white truncate ml-2">{gameOver.name}</span>
+                </div>
+              )}
+              {elims.map((p, idx) => (
+                <div
+                  key={`${p.seat}-${p.name}-${idx}`}
+                  className="flex items-center justify-between text-xs py-1 px-2 rounded bg-[#1b1f26]"
+                >
+                  <span className="font-mono font-semibold text-slate-300">
+                    {p.placeLabel || (p.place ? `${p.place}` : `#${idx + 2}`)}
+                  </span>
+                  <span className="text-slate-200 truncate ml-2">{p.name}</span>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
 
         {hands.length > 0 && (
           <div className="mb-6 space-y-2.5">

@@ -174,8 +174,12 @@ export function nudgeLevelTimer(hand, deltaMs) {
   return hand;
 }
 
-export function pauseLevelTimer(hand) {
-  if (hand?.levelConfig?.method !== 'minutes' || hand.pauseStart != null) return hand;
+export function pauseLevelTimer(hand, opts = {}) {
+  if (!hand || hand.pauseStart != null) return hand;
+  const isBreakOrColorUp = Boolean(hand.inBreak);
+  if (!opts.force && !opts.includeBreak && !isBreakOrColorUp && hand?.levelConfig?.method !== 'minutes') {
+    return hand;
+  }
   return { ...hand, pauseStart: Date.now() };
 }
 

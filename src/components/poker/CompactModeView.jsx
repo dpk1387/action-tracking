@@ -34,6 +34,9 @@ function getSuitDisplayColor(suit, suitColors = 2) {
   return 'text-slate-200';
 }
 
+/**
+ * @param {any} props
+ */
 export default function CompactModeView({
   hand,
   onAction,
@@ -54,12 +57,12 @@ export default function CompactModeView({
   actionClockSecondsLeft = null,
   actionClockType = null,
   handleCallClock = null,
-  onEndHand = null,
+  onEndHand = undefined,
   holeCards = {},
-  onHoleChange = null,
+  onHoleChange = /** @type {any} */ (undefined),
   equity = null,
-  onSetBoardCards = null,
-  onOpenTempGameModal = null,
+  onSetBoardCards = /** @type {any} */ (undefined),
+  onOpenTempGameModal = undefined,
 }) {
   const [raiseAmount, setRaiseAmount] = useState('');
   const [muckArmed, setMuckArmed] = useState(false);
@@ -111,7 +114,7 @@ export default function CompactModeView({
   const othersHaveChips = otherNonFolded.some((p) => (p.stack || 0) > 0);
   const canReopenRaise = cp ? (!hand.shortAllinOpen || !cp.hasActed || cp.currentBet < hand.currentBet) : false;
   const canRaise = cp ? (cp.stack > toCall && canReopenRaise && othersHaveChips) : false;
-  const mustAllinToCall = cp ? (!canCheck && cp.stack < toCall) : false;
+  const mustAllinToCall = cp ? (!canCheck && cp.stack <= toCall) : false;
   const mandatoryBlock = mandatoryCallBlocker(hand);
   const disableCall = canCheck || mustAllinToCall || !!mandatoryBlock;
 
@@ -130,7 +133,7 @@ export default function CompactModeView({
     : (hand.currentBet + Math.max(hand.lastRaiseAmount || 0, hand.bigBlind || hand.bombAmount || hand.anteAmount || 1));
   const isBet = hand.currentBet === 0;
 
-  const potNow = hand.players.reduce((s, p) => s + (p.totalBet || 0), 0);
+  const potNow = potTotal(hand);
   const facingBet = hand.currentBet;
   const potRaiseTo = isBet ? potNow : (potNow - facingBet) + 3 * facingBet;
   const potChips = cp ? potRaiseTo - cp.currentBet : 0;
@@ -208,7 +211,7 @@ export default function CompactModeView({
     if (!canMinRaise) return;
     onAction(isBet ? 'bet' : 'raise', minRaise);
   };
-  const minRaiseLabel = `${isBet ? 'Min bet' : 'Min raise'} ${money(minRaise, cur)}`;
+  const minRaiseLabel = `Min ${money(minRaise, cur)}`;
 
   const handleKeypadKey = (key) => {
     if (!canRaise || mustAllinToCall || ootPassiveBound) return;
@@ -302,7 +305,10 @@ export default function CompactModeView({
           onAction('check');
         }
       } else if (key === 'C') {
-        if (!disableCall) {
+        if (mustAllinToCall) {
+          e.preventDefault();
+          submitAllin();
+        } else if (!disableCall) {
           e.preventDefault();
           onAction('call');
         }
@@ -357,9 +363,6 @@ export default function CompactModeView({
   // All-in Showdown Condition: ONLY trigger when there is NO MORE ACTION!
   const isAllInShowdown = nonFolded.length >= 2 && actionDone && (
     frozen ||
-    allInContestants.length >= 2 ||
-    (allInContestants.length >= 1 && nonFolded.length >= 2) ||
-    hand.street === (isOcean ? 'ocean' : 'river') ||
     hand.phase === 'ended' ||
     hand.phase === 'awarded'
   );
@@ -371,7 +374,7 @@ export default function CompactModeView({
 
   const compactBoardWinnings = useMemo(() => {
     if (numBoards <= 1 || !hand) return {};
-    const totalPot = hand.players.reduce((s, p) => s + (p.totalBet || 0), 0);
+    const totalPot = potTotal(hand);
     const boardShare = totalPot / numBoards;
     const eligiblePids = nonFolded.map((p) => p.id).filter((id) => holeCards[id] && holeCards[id].length > 0);
     if (eligiblePids.length < 2) return {};
@@ -779,8 +782,7 @@ export default function CompactModeView({
                     {(() => {
                       const outEntry = outsByPlayerId[p.id];
                       if (!outEntry || (!outEntry.outs?.length && !outEntry.chopOuts?.length)) return null;
-                      const count = outEntry.isChopOnly ? (outEntry.chopOuts?.length || outEntry.outs?.length || 0) : outEntry.outs.length;
-                      const dirtyCount = outEntry.dirtyOuts?.length || 0;
+                      const count = outEntry.isChopOnly ? (outEntry.chopOuts?.length || outEntry.outs?.length || 0) : (outEntry.winOuts?.length || outEntry.outs.length);
                       return (
                         <div className="flex items-center gap-1 shrink-0 px-1">
                           <span className={`px-2 py-0.5 rounded-md font-mono text-[10px] font-bold shadow-sm whitespace-nowrap border ${
@@ -790,8 +792,6 @@ export default function CompactModeView({
                           }`}>
                             {outEntry.isChopOnly
                               ? `${count} chop out${count > 1 ? 's' : ''}`
-                              : dirtyCount > 0
-                              ? `${outEntry.winOuts?.length || count} out${(outEntry.winOuts?.length || count) > 1 ? 's' : ''} (+${dirtyCount} dirty)`
                               : `${count} out${count > 1 ? 's' : ''}`}
                           </span>
                         </div>
@@ -1273,6 +1273,27 @@ export default function CompactModeView({
       {/* 4. COMPACT ACTION BUTTONS (With Keyboard Shortcuts) */}
       {!actionDone && cp && !isAllInShowdown && (
         <div className="rounded-2xl bg-[#151921] border border-slate-800 p-3.5 shadow-xl flex flex-col gap-2.5">
+          {mustAllinToCall ? (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleFold}
+                className="py-3 px-2 rounded-xl bg-rose-900/80 hover:bg-rose-800 border border-rose-700/70 text-rose-100 font-bold text-sm transition-all shadow-md flex items-center justify-center cursor-pointer"
+              >
+                <span>Fold</span>
+                <KeyBadge label="F" />
+              </button>
+              <button
+                type="button"
+                onClick={submitAllin}
+                className="py-3 px-2 rounded-xl bg-gradient-to-r from-rose-900 to-rose-700 hover:from-rose-800 hover:to-rose-600 text-white font-extrabold text-sm shadow-md flex items-center justify-center border border-rose-500/60 cursor-pointer"
+              >
+                <span>All-in {money(maxTotalCommitment, cur)}</span>
+                <KeyBadge label="⇧A" />
+              </button>
+            </div>
+          ) : (
+            <>
           {/* Row 1: Fold, Check, Call */}
           <div className="grid grid-cols-3 gap-2">
             <button
@@ -1503,6 +1524,8 @@ export default function CompactModeView({
               </button>
             )}
           </div>
+            </>
+          )}
         </div>
       )}
 

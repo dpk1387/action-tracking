@@ -5,6 +5,7 @@ import { auth } from '@/lib/firebaseClient';
 import { onAuthStateChanged } from 'firebase/auth';
 import { syncRemoteCompletedSessions } from '@/lib/completedSessionsStore';
 
+/** @type {React.Context<{ user: any, isAuthenticated: boolean, isLoadingAuth: boolean, isLoadingPublicSettings: boolean, authError: any, appPublicSettings: any, authChecked: boolean, logout: (shouldRedirect?: boolean) => void, navigateToLogin: () => void, checkUserAuth: () => Promise<void>, checkAppState: () => Promise<void> } | null>} */
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {

@@ -275,22 +275,29 @@ function writeActions({ hand, players, state, lines, board, maxBetStart }) {
       const seatState = state.byPlayer.get(pid);
       if (!p || !seatState) return;
 
-      const label = String(action.action || '').toLowerCase();
+      const rawType = String(action.rawType || '').toLowerCase();
+      const label = String(action.rawAction || action.action || '').toLowerCase();
       const prevBet = state.bets.get(pid) || 0;
-      const rawChips = Number(action.chips);
-      // betTo is the authoritative street total; the recorded chips field is a
-      // total on some engine paths, so the added chips are derived from betTo.
-      const target = Number.isFinite(Number(action.betTo))
-        ? Number(action.betTo)
+      const rawChips = Number(action.rawChips ?? action.chips);
+      // rawBetTo/betTo is the authoritative street total; the recorded chips field is a
+      // total on some engine paths, so the added chips are derived from rawBetTo.
+      const rawBetToField = action.rawBetTo != null ? action.rawBetTo : action.betTo;
+      const target = Number.isFinite(Number(rawBetToField))
+        ? Number(rawBetToField)
         : prevBet + (Number.isFinite(rawChips) ? Math.max(0, rawChips) : 0);
       const chips = Math.max(0, target - prevBet);
       const nextInvested = seatState.invested + chips;
-      const goesAllIn = chips > EPS && nextInvested >= seatState.startStack - EPS;
+      const goesAllIn = Boolean(action.rawWentAllIn) || (chips > EPS && nextInvested >= seatState.startStack - EPS);
 
-      if (label.includes('fold')) {
+      if (rawType === 'fold' || label.includes('fold')) {
         seatState.folded = true;
         seatState.foldStreet = street;
         lines.push(`${p.name}: folds`);
+        return;
+      }
+
+      if (rawType === 'check' || label === 'check') {
+        lines.push(`${p.name}: checks`);
         return;
       }
 
@@ -308,6 +315,12 @@ function writeActions({ hand, players, state, lines, board, maxBetStart }) {
       } else if (chips > EPS) {
         lines.push(`${p.name}: calls ${num(chips)}${goesAllIn ? ' and is all-in' : ''}`);
         if (target > prevBet) state.bets.set(pid, target);
+      } else if (rawType === 'bet' || rawType === 'raise' || rawType === 'allin') {
+        if (maxBet <= EPS) {
+          lines.push(`${p.name}: bets ${num(target)}${goesAllIn ? ' and is all-in' : ''}`);
+        } else {
+          lines.push(`${p.name}: raises ${num(Math.max(0, target - maxBet))} to ${num(target)}${goesAllIn ? ' and is all-in' : ''}`);
+        }
       } else {
         lines.push(`${p.name}: checks`);
       }

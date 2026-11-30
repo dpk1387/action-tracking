@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { LogIn, LogOut, Play, Clock, Users, Spade, Trash2, Trophy, FolderOpen, Calendar, Eye, Zap, Flame, ChevronRight, Smartphone, History, Bot, Layers } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { money, VARIANTS, formatSessionName } from '@/lib/poker';
-import { discardSavedSession, discardAllSavedSessions } from '@/lib/liveSync';
+import { discardSavedSession, discardAllSavedSessions, getShareCode } from '@/lib/liveSync';
 import { db } from '@/api/base44Client';
 import { mttStore } from '@/lib/mttStore';
 import {
@@ -128,7 +128,6 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
   }, []);
 
   useEffect(() => {
-    if (!isAuthenticated) { setSessions([]); return; }
     setLoadingSessions(true);
     setListError('');
     db.functions.invoke('listSavedSessions', {})
@@ -138,7 +137,7 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
       })
       .catch(() => setListError('Could not load saved sessions.'))
       .finally(() => setLoadingSessions(false));
-  }, [isAuthenticated]);
+  }, [isAuthenticated, savedGuestSession]);
 
   const handleDeleteSaved = async (shareCode, e) => {
     e.stopPropagation();
@@ -264,9 +263,13 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
   }
 
   const hasGuestSaved = Boolean(savedGuestSession?.hand);
+  const currentShareCode = getShareCode();
+  const visibleSessions = hasGuestSaved && currentShareCode
+    ? sessions.filter((s) => s.shareCode !== currentShareCode)
+    : sessions;
   const botsInProgress = botsSessions.filter((s) => s.status === 'in_progress');
   const botsCompleted = botsSessions.filter((s) => s.status === 'complete');
-  const totalInProgressCount = (isAuthenticated ? sessions.length : 0) + activeTournaments.length + (hasGuestSaved ? 1 : 0);
+  const totalInProgressCount = visibleSessions.length + activeTournaments.length + (hasGuestSaved ? 1 : 0);
 
   return (
     <div className="min-h-screen bg-[#121417] flex items-center justify-center p-6 relative">
@@ -506,21 +509,19 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                 </div>
               )}
 
-              {/* Authenticated Cloud Saved Sessions */}
+              {/* Cloud / Local Saved Sessions */}
               {loadingSessions ? (
                 <div className="text-sm text-slate-400 py-6 text-center">Loading sessions...</div>
               ) : listError ? (
                 <div className="text-sm text-rose-400 py-4">{listError}</div>
-              ) : (isAuthenticated && sessions.length === 0 && !hasGuestSaved && activeTournaments.length === 0) ? (
+              ) : (visibleSessions.length === 0 && !hasGuestSaved && activeTournaments.length === 0) ? (
                 <div className="py-8 text-center text-xs text-slate-500">
-                  No in-progress sessions saved.
-                </div>
-              ) : (!isAuthenticated && !hasGuestSaved && activeTournaments.length === 0) ? (
-                <div className="py-8 text-center text-xs text-slate-500">
-                  No local in-progress sessions. Sign in to sync cloud sessions across devices.
+                  {isAuthenticated
+                    ? 'No in-progress sessions saved.'
+                    : 'No local in-progress sessions. Sign in to sync cloud sessions across devices.'}
                 </div>
               ) : (
-                sessions.map((s) => (
+                visibleSessions.map((s) => (
                   <div
                     key={s.shareCode || s.id}
                     className="group relative rounded-lg border border-[#2a2f37] bg-[#1e2227] hover:bg-[#242a30] hover:border-[#4a5a4a] p-3.5 transition-colors"

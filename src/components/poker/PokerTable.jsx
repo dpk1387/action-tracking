@@ -1,6 +1,6 @@
-import React, { useRef, useEffect, useState, useMemo } from 'react';
-import { Clock } from 'lucide-react';
-import { money, formatPotAmount, formatPlayerTagAmount, formatBetAmount, formatSidePotAmount, SUIT_SYMBOL, SUIT_RED, SUIT_COLOR_CLASS, suitColorClass, rankDisplay, variantMeta, describeHand, calculateEffectiveM, calculateAllInOuts, isAllInSituation, isAllInShowdown, hasSoleDeepestStack, bettingFrozen, getLastActionPlayerName, isBombPotVariant } from '@/lib/poker';
+import React, { useMemo } from 'react';
+import { Clock, Minimize2 } from 'lucide-react';
+import { money, formatPotAmount, formatPlayerTagAmount, formatBetAmount, formatSidePotAmount, SUIT_SYMBOL, SUIT_RED, SUIT_COLOR_CLASS, suitColorClass, rankDisplay, variantMeta, describeHand, calculateEffectiveM, calculateAllInOuts, isAllInSituation, isAllInShowdown, hasSoleDeepestStack, bettingFrozen, getLastActionPlayerName, isBombPotVariant, getDisplayLastAction, getDisplayStreetBet, potTotal } from '@/lib/poker';
 import AllInView from './AllInView';
 
 function raiseLabelLocal(level) {
@@ -22,43 +22,31 @@ function OutCard({ card, suitColors = 2 }) {
   );
 }
 
-function Card({ card, highlight, anim, delay, style, suitColors = 2 }) {
+function Card({ card, highlight, delay = 0, suitColors = 2 }) {
   if (!card) return <div className="w-8 h-11 rounded-md border border-dashed border-slate-600/70" />;
   const isHidden = card.hidden;
   const suitColor = !isHidden && suitColorClass(card.suit, suitColors);
   const hl = highlight && !isHidden && highlight.has(card.rank + card.suit);
   const ring = hl ? 'ring-2 ring-emerald-400 ring-offset-1 ring-offset-[#1e2227]' : '';
+  const dealStyle = { animation: 'lcDealIn 200ms ease-out both', animationDelay: `${delay}ms` };
 
-  if (isHidden || !anim) {
-    if (isHidden) return (
-      <div className="w-8 h-11 rounded-md bg-[#3a4a3a] border border-[#4a5a4a] flex items-center justify-center">
-        <span className="text-[#7fae7f] text-xs">?</span>
-      </div>
-    );
+  if (isHidden) {
     return (
-      <div className={`w-8 h-11 rounded-md bg-slate-100 flex items-center justify-center text-sm font-bold shadow ${suitColor} ${ring}`}>
-        <span><strong className="font-bold">{rankDisplay(card.rank)}</strong>{SUIT_SYMBOL[card.suit]}</span>
+      <div
+        className="w-8 h-11 rounded-md bg-[#3a4a3a] border border-[#4a5a4a] flex items-center justify-center"
+        style={dealStyle}
+      >
+        <span className="text-[#7fae7f] text-xs">?</span>
       </div>
     );
   }
 
   return (
     <div
-      className={`relative w-8 h-11 ${anim}`}
-      style={{ transformStyle: 'preserve-3d', animationDelay: `${delay || 0}s`, ...style }}
+      className={`w-8 h-11 rounded-md bg-slate-100 flex items-center justify-center text-sm font-bold shadow ${suitColor} ${ring}`}
+      style={dealStyle}
     >
-      <div
-        className="absolute inset-0 rounded-md bg-[#3a4a3a] border border-[#4a5a4a] flex items-center justify-center"
-        style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
-      >
-        <span className="text-[#7fae7f] text-xs">?</span>
-      </div>
-      <div
-        className={`absolute inset-0 rounded-md bg-slate-100 flex items-center justify-center text-sm font-bold shadow ${suitColor} ${ring}`}
-        style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}
-      >
-        <span><strong className="font-bold">{rankDisplay(card.rank)}</strong>{SUIT_SYMBOL[card.suit]}</span>
-      </div>
+      <span><strong className="font-bold">{rankDisplay(card.rank)}</strong>{SUIT_SYMBOL[card.suit]}</span>
     </div>
   );
 }
@@ -81,7 +69,7 @@ export default function PokerTable({
   showPosition = true, suitColors = 2, actionDisplayMode = 'all',
   highlightKeys, winningPlayerIds, stackVisibleIds, showPot, alwaysShow,
   helpMode = false, clockSecondsLeft, clockActive, clockType, onUseTimeBank, onAdjustTimeBanks,
-  displayUnit = 'chips', exposedCards = null
+  displayUnit = 'chips', exposedCards = null, isFullScreen = false, onExitFullScreen = null
 }) {
   const n = hand.players.length;
   const tableSize = hand.tableSize || n;
@@ -130,7 +118,7 @@ export default function PokerTable({
     if (!actor || actor.status === 'folded' || actor.status === 'allin') return null;
     const toCall = Math.max(0, (hand.currentBet || 0) - (actor.currentBet || 0));
     const costToCall = Math.min(toCall, actor.stack || 0);
-    const potNow = (hand.players || []).reduce((sum, p) => sum + (p.totalBet || 0), 0);
+    const potNow = potTotal(hand);
     const totalPotAfterCall = potNow + costToCall;
     if (totalPotAfterCall <= 0) return { percent: 0, costToCall: 0, totalPotAfterCall: 0, playerName: actor.name };
     const pct = Math.round((costToCall / totalPotAfterCall) * 100);
@@ -142,36 +130,9 @@ export default function PokerTable({
     };
   })();
 
-  const [viewMode, setViewMode] = useState('classic');
-  const hadAllInRef = useRef(false);
-
-  const inAllIn = isAllInShowdown(hand);
-  useEffect(() => {
-    if (inAllIn && !hadAllInRef.current) {
-      hadAllInRef.current = true;
-      setViewMode('allin');
-    }
-  }, [inAllIn]);
-
-  const seenRef = useRef({});
-  const boardLenRef = useRef(-1);
-  const [burnKey, setBurnKey] = useState(0);
-
-  useEffect(() => {
-    seenRef.current = {};
-    boardLenRef.current = -1;
-    hadAllInRef.current = false;
-    setViewMode('classic');
-  }, [hand.handNumber]);
-
-  useEffect(() => {
-    const total = (hand.communityCards || []).filter((c) => !c.hidden).length +
-      (hand.doubleBoard ? (hand.boardB || []).filter((c) => !c.hidden).length : 0);
-    if (boardLenRef.current >= 0 && total > boardLenRef.current) {
-      setBurnKey((k) => k + 1);
-    }
-    boardLenRef.current = total;
-  }, [hand.communityCards, hand.boardB, hand.doubleBoard]);
+  const hasAllIn = nonFolded.some((p) => p.status === 'allin' || p.stack <= 0 || p.lastAction?.type === 'allin');
+  const actionOver = bettingFrozen(hand) || hand.phase === 'ended' || hand.phase === 'awarded';
+  const showAllInView = nonFolded.length >= 2 && hasAllIn && actionOver;
 
   const allInOuts = useMemo(() => {
     return calculateAllInOuts(hand, holeCards);
@@ -186,7 +147,7 @@ export default function PokerTable({
     return set;
   }, [winningPlayerIds, hand?.winners]);
 
-  if (viewMode === 'allin') {
+  if (showAllInView) {
     return (
       <AllInView
         hand={hand}
@@ -197,7 +158,6 @@ export default function PokerTable({
         positions={positions}
         highlightKeys={highlightKeys}
         winningPlayerIds={resolvedWinningIds}
-        onToggleClassic={() => setViewMode('classic')}
         hideAmounts={hideAmounts}
         showPosition={showPosition}
         suitColors={suitColors}
@@ -211,40 +171,28 @@ export default function PokerTable({
         onUseTimeBank={onUseTimeBank}
         displayUnit={activeUnit}
         matchTableHeight={true}
+        isFullScreen={isFullScreen}
+        onExitFullScreen={onExitFullScreen}
       />
     );
   }
 
-  const animateKeys = (board) => {
-    if (!board) return [];
-    return board.map((c, i) => {
-      const key = c && !c.hidden ? (c.rank + c.suit) : `slot-${i}`;
-      if (!key || seenRef.current[key]) return null;
-      seenRef.current[key] = true;
-      if (i < 3) {
-        const offsets = ['-22%', '0%', '22%'];
-        return { anim: 'deal-flop-full', delay: 0.4 + i * 0.22, style: { '--flop-offset': offsets[i] } };
-      }
-      return { anim: 'deal-turn-river-full', delay: 0.4 };
-    });
-  };
-
   const hasBoardC = (Number(hand.bombBoards) >= 3) || (hand.boardC && hand.boardC.length > 0) || (Number(hand.runTimes) >= 3);
-  const mainAnim = animateKeys(hand.communityCards);
-  const bAnim = hand.doubleBoard ? animateKeys(hand.boardB) : [];
-  const cAnim = hasBoardC ? animateKeys(hand.boardC) : [];
 
   return (
-    <div className="relative w-full h-[480px] rounded-[2rem] border-2 border-[#364536] bg-[#1e2227] overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setViewMode('allin')}
-        className="absolute top-4 right-4 z-30 px-3 py-1.5 rounded-lg bg-[#202630] hover:bg-[#2d3644] border border-[#364536] hover:border-emerald-500/50 text-emerald-400 font-bold text-xs shadow-lg cursor-pointer transition-colors flex items-center gap-1.5"
-      >
-        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-        List View
-      </button>
-      <div className="absolute inset-6 rounded-[1.6rem] bg-[#232a23]/40" />
+    <div className={`relative w-full ${isFullScreen ? 'h-full min-h-[220px] lg:h-[480px]' : 'h-[310px] sm:h-[380px] lg:h-[480px]'} rounded-2xl sm:rounded-[2rem] border-2 border-[#364536] bg-[#1e2227] overflow-hidden`}>
+      {isFullScreen && onExitFullScreen && (
+        <button
+          type="button"
+          onClick={onExitFullScreen}
+          className="lg:hidden absolute top-2.5 left-2.5 z-30 px-2.5 py-1.5 rounded-lg bg-[#202630]/95 hover:bg-[#2d3644] border border-slate-700 text-slate-200 font-semibold text-xs shadow-lg cursor-pointer transition-colors flex items-center gap-1"
+          title="Exit full screen"
+        >
+          <Minimize2 size={13} />
+          <span>Exit</span>
+        </button>
+      )}
+      <div className="absolute inset-3 sm:inset-6 rounded-xl sm:rounded-[1.6rem] bg-[#232a23]/40" />
       {(hand.mode === 'cash'
         ? hand.players.map((player, idx) => ({
             p: player,
@@ -272,9 +220,9 @@ export default function PokerTable({
         if (!p) {
           return (
             <div key={`empty-${seatNum}`} className="absolute" style={{ left: `${x}%`, top: `${y}%`, transform: 'translate(-50%, -50%)' }}>
-              <div className="relative w-28 rounded-lg border-2 border-dashed border-[#2a2f37] bg-[#15181d]/40 px-2 py-2 text-center opacity-40">
-                <div className="text-[10px] text-slate-600">{hand.mode === 'cash' ? 'Open' : `Seat ${seatNum}`}</div>
-                <div className="text-[10px] text-slate-700 mt-0.5">Empty</div>
+              <div className="relative w-20 sm:w-28 rounded-lg border-2 border-dashed border-[#2a2f37] bg-[#15181d]/40 px-1.5 sm:px-2 py-1.5 sm:py-2 text-center opacity-40">
+                <div className="text-[9px] sm:text-[10px] text-slate-600">{hand.mode === 'cash' ? 'Open' : `Seat ${seatNum}`}</div>
+                <div className="text-[9px] sm:text-[10px] text-slate-700 mt-0.5">Empty</div>
               </div>
             </div>
           );
@@ -288,34 +236,51 @@ export default function PokerTable({
         const allin = p.status === 'allin';
         const folded = p.status === 'folded';
         const isCapped = p._wasCapped || p._allInCapped;
-        const atRisk = allin || isCapped;
-        const la = p.lastAction;
+        const la = getDisplayLastAction(hand, p, { hideAmounts });
         const isSoleDeepest = hasSoleDeepestStack(hand, p.id);
         const actionEnded = hand.currentPlayer === -1 || bettingFrozen(hand) || hand.phase === 'ended' || hand.phase === 'awarded';
         const isAllInPlayer = allin || p.stack <= 0 || la?.type === 'allin';
-        const laText = (actionEnded && isSoleDeepest)
+        const atRisk = !isSoleDeepest && (la?.type === 'allin' || allin || isCapped);
+        const isAllInDisplay = la?.type === 'allin' || (!la && isAllInPlayer);
+        const suppressDeepestAllIn = actionEnded && isSoleDeepest && isAllInDisplay;
+        const effectiveAmt = la
+          ? (la.type === 'call'
+              ? Number(la.callAmount != null ? la.callAmount : la.amount) || 0
+              : (la.type === 'allin' || (isAllInPlayer && hideAmounts))
+              ? Number(hideAmounts ? (la.rawAmount || la.amount) : la.amount) || 0
+              : Number(la.amount) || 0)
+          : 0;
+        const suppressZeroAction = Boolean(
+          la && (
+            la.displaySuppressed
+            || (!hideAmounts && ['bet', 'raise', 'allin', 'call', 'straddle', 'kill'].includes(la.type) && effectiveAmt <= 0)
+          )
+        );
+        const laText = suppressDeepestAllIn
+          ? ''
+          : suppressZeroAction
           ? ''
           : isCapped
-          ? (actionEnded && isSoleDeepest ? '' : 'All-in')
+          ? 'All-in'
           : la
           ? la.type === 'fold'
             ? 'Fold'
             : la.type === 'check'
             ? 'Check'
             : la.type === 'allin'
-            ? (actionEnded && isSoleDeepest ? '' : `All in for ${formatBetAmount(hideAmounts ? (la.rawAmount || la.amount) : la.amount, cur, hand, activeUnit)}`)
+            ? (effectiveAmt > 0 ? `All in for ${formatBetAmount(hideAmounts ? (la.rawAmount || la.amount) : la.amount, cur, hand, activeUnit)}` : '')
             : la.type === 'straddle'
-            ? `Straddle ${formatBetAmount(la.amount, cur, hand, activeUnit)}`
+            ? (effectiveAmt > 0 ? `Straddle ${formatBetAmount(la.amount, cur, hand, activeUnit)}` : '')
             : la.type === 'kill'
-            ? `Kill ${formatBetAmount(la.amount, cur, hand, activeUnit)}`
+            ? (effectiveAmt > 0 ? `Kill ${formatBetAmount(la.amount, cur, hand, activeUnit)}` : '')
             : la.type === 'bet' || la.type === 'raise'
-            ? (isAllInPlayer && (hideAmounts || !la.isEffective)
-                ? (actionEnded && isSoleDeepest ? '' : `All in for ${formatBetAmount(hideAmounts ? (la.rawAmount || la.amount) : la.amount, cur, hand, activeUnit)}`)
-                : `${raiseLabelLocal(la.raiseLevel)} ${formatBetAmount(la.amount, cur, hand, activeUnit)}`)
+            ? (isAllInPlayer && hideAmounts
+                ? (actionEnded && isSoleDeepest ? '' : (effectiveAmt > 0 ? `All in for ${formatBetAmount(la.rawAmount || la.amount, cur, hand, activeUnit)}` : ''))
+                : (effectiveAmt > 0 || hideAmounts ? `${la.action || raiseLabelLocal(la.raiseLevel)} ${formatBetAmount(la.amount, cur, hand, activeUnit)}` : ''))
             : la.type === 'call'
-            ? (isAllInPlayer && (hideAmounts || !la.isEffective)
-                ? (actionEnded && isSoleDeepest ? '' : `All in for ${formatBetAmount(hideAmounts ? (la.rawAmount || (la.amount != null ? la.amount : p.currentBet)) : (la.amount != null ? la.amount : p.currentBet), cur, hand, activeUnit)}`)
-                : `Call ${formatBetAmount(la.callAmount != null ? la.callAmount : la.amount, cur, hand, activeUnit)}`)
+            ? (isAllInPlayer && hideAmounts
+                ? (actionEnded && isSoleDeepest ? '' : `All in for ${formatBetAmount(la.rawAmount || (la.amount != null ? la.amount : p.currentBet), cur, hand, activeUnit)}`)
+                : (effectiveAmt > 0 || hideAmounts ? `Call ${formatBetAmount(la.callAmount != null ? la.callAmount : la.amount, cur, hand, activeUnit)}` : ''))
             : la.type === 'sb'
             ? `SB ${formatBetAmount(la.amount, cur, hand, activeUnit)}`
             : la.type === 'bb'
@@ -340,7 +305,7 @@ export default function PokerTable({
           <React.Fragment key={p.id}>
             <div className="absolute" style={{ left: `${x}%`, top: `${y}%`, transform: 'translate(-50%, -50%)' }}>
               <div
-                className={`relative w-28 xl:w-32 rounded-lg border px-2 py-1.5 text-center transition-all ${
+                className={`relative w-20 sm:w-28 xl:w-32 rounded-lg border px-1.5 sm:px-2 py-1 sm:py-1.5 text-center transition-all ${
                   atRisk
                     ? 'bg-[#3a1f1f] border-[#c94c4c]'
                     : folded
@@ -368,12 +333,12 @@ export default function PokerTable({
                 {isKiller && (
                   <span className={`absolute -top-2 -left-2 px-1.5 h-5 rounded-full text-[9px] font-bold flex items-center justify-center ${hand.killActive ? 'bg-[#c94c4c] text-white' : 'bg-[#6b4a2a] text-white'}`}>KILL</span>
                 )}
-                <div className="text-[11px] text-slate-400 truncate flex items-center justify-center gap-1">
+                <div className="text-[10px] sm:text-[11px] text-slate-400 truncate flex items-center justify-center gap-1">
                   <span className="truncate">{p.name}{showPosition ? ` · ${positions[i]}` : ''}</span>
                   {isNit && <span className="shrink-0 rounded bg-amber-500/20 text-amber-300 px-1 text-[9px] font-semibold">NIT</span>}
                 </div>
                 {stackShown(p) && (
-                  <div className={`text-sm font-medium ${atRisk ? 'text-rose-300' : 'text-white'}`}>{formatPlayerTagAmount(p.stack, cur, hand, false, activeUnit)}</div>
+                  <div className={`text-xs sm:text-sm font-medium tabular-nums ${atRisk ? 'text-rose-300' : 'text-white'}`}>{formatPlayerTagAmount(p.stack, cur, hand, false, activeUnit)}</div>
                 )}
                 {(() => {
                   const pEq = equity ? (equity.byId ? (equity.byId[p.id] ?? equity.byId[p.seat]) : (equity[p.id] ?? equity[p.seat])) : null;
@@ -395,9 +360,6 @@ export default function PokerTable({
                             ) : (
                               <div className="text-[10px] font-semibold text-blue-300 bg-blue-950/80 px-1.5 py-0.5 rounded border border-blue-500/50 shadow-sm flex items-center gap-1">
                                 <span>Outs: {(pOutEntry.winOuts || []).length}</span>
-                                {pOutEntry.dirtyOuts?.length > 0 && (
-                                  <span className="text-[9px] text-slate-400 font-normal">(+{pOutEntry.dirtyOuts.length} dirty)</span>
-                                )}
                               </div>
                             )}
                           </div>
@@ -500,20 +462,24 @@ export default function PokerTable({
             </div>
 
             {/* Dedicated High-Visibility Felt Bet Chip in front of player */}
-            {p.currentBet > 0 && !folded && showBetChip && (
-              <div
-                className="absolute z-20 pointer-events-none transition-all duration-300 -translate-x-1/2 -translate-y-1/2"
-                style={{
-                  left: `${x + (50 - x) * 0.28}%`,
-                  top: `${y + (50 - y) * 0.28}%`,
-                }}
-              >
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-slate-950 font-black text-xs shadow-[0_4px_12px_rgba(0,0,0,0.8),0_0_10px_rgba(251,191,36,0.6)] border-2 border-amber-100 ring-1 ring-black/50">
-                  <span className="w-2.5 h-2.5 rounded-full bg-amber-600 border border-white/80 shrink-0 shadow-inner" />
-                  <span className="tabular-nums tracking-tight font-extrabold">{formatBetAmount(p.currentBet, cur, hand, activeUnit)}</span>
+            {(() => {
+              const displayBet = hideAmounts ? (p.currentBet || 0) : getDisplayStreetBet(hand, p);
+              if (!(displayBet > 0) || folded || !showBetChip) return null;
+              return (
+                <div
+                  className="absolute z-20 pointer-events-none transition-all duration-300 -translate-x-1/2 -translate-y-1/2"
+                  style={{
+                    left: `${x + (50 - x) * 0.28}%`,
+                    top: `${y + (50 - y) * 0.28}%`,
+                  }}
+                >
+                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-slate-950 font-black text-xs shadow-[0_4px_12px_rgba(0,0,0,0.8),0_0_10px_rgba(251,191,36,0.6)] border-2 border-amber-100 ring-1 ring-black/50">
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-600 border border-white/80 shrink-0 shadow-inner" />
+                    <span className="tabular-nums tracking-tight font-extrabold">{formatBetAmount(displayBet, cur, hand, activeUnit)}</span>
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </React.Fragment>
         );
       })}
@@ -544,33 +510,28 @@ export default function PokerTable({
               {(() => {
                 const maxSlots = (hand.variant === 'three_two_one' || hand.variant === 'ocean') ? 6 : Math.max(5, (hand.communityCards || []).length);
                 const slots = Array.from({ length: maxSlots }, (_, idx) => idx);
+                const renderBoardRow = (board, prefix) => slots.map((i) => {
+                  const c = (board || [])[i];
+                  const cardKey = c ? (c.hidden ? `${prefix}-hidden-${i}` : `${prefix}-card-${i}-${c.rank}${c.suit}`) : `${prefix}-empty-${i}`;
+                  return (
+                    <span key={`${prefix}-slot-${i}`} className="inline-flex items-center justify-center w-8 h-11">
+                      <Card key={cardKey} card={c} highlight={highlightKeys} delay={Math.min(i, 4) * 55} suitColors={suitColors} />
+                    </span>
+                  );
+                });
                 return (
                   <>
-                    <div className="relative flex gap-1.5">
-                      {burnKey > 0 && (
-                        <div
-                          key={`burn-${burnKey}`}
-                          className="burn-card absolute left-0 top-0 w-8 h-11 rounded-md bg-[#3a4a3a] border border-[#4a5a4a] flex items-center justify-center pointer-events-none z-10"
-                        >
-                          <span className="text-[#7fae7f] text-xs">?</span>
-                        </div>
-                      )}
-                      {slots.map((i) => (
-                        <Card key={i} card={hand.communityCards[i]} highlight={highlightKeys} anim={mainAnim[i]?.anim} delay={mainAnim[i]?.delay} style={mainAnim[i]?.style} suitColors={suitColors} />
-                      ))}
+                    <div className="flex gap-1.5">
+                      {renderBoardRow(hand.communityCards, 'main')}
                     </div>
                     {hand.doubleBoard && (
                       <div className="flex gap-1.5">
-                        {slots.map((i) => (
-                          <Card key={`b${i}`} card={(hand.boardB || [])[i]} highlight={highlightKeys} anim={bAnim[i]?.anim} delay={bAnim[i]?.delay} style={bAnim[i]?.style} suitColors={suitColors} />
-                        ))}
+                        {renderBoardRow(hand.boardB, 'b')}
                       </div>
                     )}
                     {hasBoardC && (
                       <div className="flex gap-1.5">
-                        {slots.map((i) => (
-                          <Card key={`c${i}`} card={(hand.boardC || [])[i]} highlight={highlightKeys} anim={cAnim[i]?.anim} delay={cAnim[i]?.delay} style={cAnim[i]?.style} suitColors={suitColors} />
-                        ))}
+                        {renderBoardRow(hand.boardC, 'c')}
                       </div>
                     )}
                   </>

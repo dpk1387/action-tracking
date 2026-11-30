@@ -145,10 +145,13 @@ export function betShortcuts({ street, currentBet = 0, bigBlind = 1, pot = 0, mi
   const facing = Number(currentBet) || 0;
   const out = [];
   const chip = Math.max(1, Number(minChip) || 1);
-  const push = (id, label, amount) => {
-    const raw = roundToNearest(amount, chip);
-    if (raw < min) return;
-    const clamped = max > 0 ? Math.min(raw, max) : raw;
+  const legalMin = chip > 1
+    ? (max > 0 ? Math.min(max, roundUpTo(min, chip)) : roundUpTo(min, chip))
+    : min;
+
+  const pushRoundedTotal = (id, label, roundedTotal) => {
+    if (roundedTotal < legalMin) return;
+    const clamped = max > 0 ? Math.min(roundedTotal, max) : roundedTotal;
     out.push({ id, label, amount: clamped });
   };
 
@@ -157,12 +160,14 @@ export function betShortcuts({ street, currentBet = 0, bigBlind = 1, pot = 0, mi
     const mults = rfi ? [2, 2.2, 2.5, 3] : [2.2, 2.5, 3, 3.5, 4];
     mults.forEach((m) => {
       const base = rfi ? bb : facing;
-      push(`${m}x`, `${m}x`, base * m);
+      // Round the multiplier bet first before applying/clamping.
+      const betTarget = roundToNearest(base * m, chip);
+      pushRoundedTotal(`${m}x`, `${m}x`, betTarget);
     });
     return out;
   }
 
-  push('min', 'min', min);
+  pushRoundedTotal('min', 'min', legalMin);
   const fractions = [
     ['1/3', '1/3', 1 / 3],
     ['1/2', '1/2', 0.5],
@@ -171,7 +176,10 @@ export function betShortcuts({ street, currentBet = 0, bigBlind = 1, pot = 0, mi
     ['1.5x', '1.5x', 1.5],
   ];
   fractions.forEach(([id, label, frac]) => {
-    push(id, label, facing + pot * frac);
+    // Round the percentage bet first before adding to facing bet / applying.
+    const betSize = roundToNearest(pot * frac, chip);
+    const total = roundToNearest(facing + betSize, chip);
+    pushRoundedTotal(id, label, total);
   });
   return out;
 }

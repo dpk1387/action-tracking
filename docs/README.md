@@ -1,55 +1,43 @@
-# Mintlify Starter Kit
+# Poker Action Tracker & Tournament Director Documentation
 
-Use the starter kit to get your docs deployed and ready to customize.
+Welcome to the user documentation for **Poker Action Tracker & Tournament Director**. Use the guides below to set up cash games, track tournament hands, run pass-and-play home games, configure special variants, or direct multi-table tournaments with a broadcast clock and payout engine.
 
-Click the green **Use this template** button at the top of this repo to copy the Mintlify starter kit. The starter kit contains examples with
+## Documentation Map
 
-- Guide pages
-- Navigation
-- Customizations
-- API reference pages
-- Use of popular components
+### Getting Started
+- [Quickstart](getting-started/quickstart.md) — Start your first session in under two minutes.
+- [Interface Overview](getting-started/interface-overview.md) — Home screen, table layout, Compact Mode, TV View, and saved session tabs.
+- [Choosing a Mode](getting-started/choosing-a-mode.md) — Compare Action Tracker Mode, GO Mode, Degen Variants, Play Bots, and Tournament Director.
 
-**[Follow the full quickstart guide](https://starter.mintlify.com/quickstart)**
+### Action Tracking
+- [Cash Game Setup](action-tracking/cash-game-setup.md) — Seats, variants, blinds, antes, straddles, bomb pots, and starting stacks.
+- [Tournament Setup](action-tracking/tournament-setup.md) — Tournament formats, chip denominations, blind schedules, pacing generators, action clocks, and presets.
+- [Recording Actions](action-tracking/recording-actions.md) — Betting controls, presets, keyboard shortcuts, Compact Mode, all-in runouts, and Undo.
+- [Managing Players](action-tracking/managing-players.md) — Adding players, rebuying, cashing out, late registration, re-entries, add-ons, and bust recovery.
+- [Managing Hands](action-tracking/managing-hands.md) — Entering hole cards and boards, side pots, showdowns, Run It 2x/3x, and ending hands or sessions early.
+- [Session Management](action-tracking/session-management.md) — Saving, resuming, sharing TV views, viewing hand histories, and exporting to TXT, CSV, or Google Sheets.
 
-## AI-assisted writing
+### GO Mode (Deckless Pass & Play)
+- [GO Mode Overview](go-mode/overview.md) — Supported variants, how pass-and-play works, and key differences from Action Tracker Mode.
+- [Playing a Hand in GO Mode](go-mode/playing-a-hand.md) — Turn handoffs, peeking at cards, betting, Pineapple discards, all-in runouts, and shortcuts.
+- [GO Mode Settings](go-mode/settings.md) — Per-player privacy timers, Peek Style, 3-digit Hole Card PINs, and Stack Approximation.
 
-Set up your AI coding tool to work with Mintlify:
+### Degen Variants (NLH)
+- [Degen Variants Overview](degen-variants/overview.md) — How to launch Degen Variants and where they are supported.
+- [Supported Variants](degen-variants/supported-variants.md) — Rules and in-app behavior for all 12 Degen Variants.
+- [Variant Settings & Side Games](degen-variants/variant-settings.md) — Cash-game side games (Kill Pot, 7-2 Game, Stand Up / Nit Game), Bomb Pots, and Temporary Games.
 
-```bash
-npx skills add https://mintlify.com/docs
-```
+### Play Bots
+- [Play Bots Overview](bots-mode/overview.md) — Solo practice setup, difficulty tiers, Online vs Live styles, blind speeds, and all 10 bot playstyles (120 named profiles).
+- [Playing a Play Bots Session](bots-mode/playing-a-session.md) — Hero controls, Check/Fold pre-action, keyboard shortcuts, HUD stats, and session exports.
 
-This command installs Mintlify's documentation skill for your configured AI tools like Claude Code, Cursor, Windsurf, and others. The skill includes component reference, writing standards, and workflow guidance.
+### Tournament Director
+- [Tournament Director Overview](tournament-director/overview.md) — Multi-table tournament clock, live broadcasts, and concurrent event management.
+- [Tournament Director Setup](tournament-director/tournament-setup.md) — General rules, Mystery Bounty configuration, blind schedules, rosters, and payout generation.
+- [Tournament Controls](tournament-director/tournament-controls.md) — Clock controls, Hand for Hand, pre-planning levels, TV View, and ending a tournament.
+- [Managing Players in Tournament Director](tournament-director/managing-players.md) — Recording busts, late registration, re-entries, rebuys, and deferred ITM roster entry.
 
-See the [AI tools guides](/ai-tools) for tool-specific setup.
-
-## Development
-
-Install the [Mintlify CLI](https://www.npmjs.com/package/mint) to preview your documentation changes locally. To install, use the following command:
-
-```
-npm i -g mint
-```
-
-Run the following command at the root of your documentation, where your `docs.json` is located:
-
-```
-mint dev
-```
-
-View your local preview at `http://localhost:3000`.
-
-## Publishing changes
-
-Install our GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app) to propagate changes from your repo to your deployment. Changes are deployed to production automatically after pushing to the default branch.
-
-## Need help?
-
-### Troubleshooting
-
-- If your dev environment isn't running: Run `mint update` to ensure you have the most recent version of the CLI.
-- If a page loads as a 404: Make sure you are running in a folder with a valid `docs.json`.
-
-### Resources
-- [Mintlify documentation](https://mintlify.com/docs)
+### Reference
+- [Terminology](reference/terminology.md) — Poker positions, blind/ante terms, betting formats, and app-specific concepts.
+- [Troubleshooting](reference/troubleshooting.md) — Common questions and fixes for setup, card entry, clocks, payouts, and saving.
+- [Version History](reference/version-history.md) — Release notes covering major features and updates.

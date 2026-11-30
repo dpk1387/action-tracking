@@ -29,12 +29,12 @@ const CHIP_COLOR_STYLES = {
     badgeInactive: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
   },
   100: {
-    dot: 'bg-zinc-900 border-zinc-400',
-    active: 'bg-zinc-950 border-zinc-300 text-white ring-1 ring-white/40 shadow-[0_0_14px_rgba(255,255,255,0.2)]',
-    inactive: 'bg-zinc-900/85 border-zinc-600 text-zinc-200 hover:bg-zinc-800 hover:border-zinc-400',
-    subActive: 'text-zinc-300',
-    badgeActive: 'bg-white/15 text-white border border-white/30',
-    badgeInactive: 'bg-zinc-800 text-zinc-300 border border-zinc-600',
+    dot: 'bg-zinc-900 border-zinc-300',
+    active: 'bg-zinc-700 border-white text-white ring-2 ring-white/60 shadow-[0_0_16px_rgba(255,255,255,0.28)]',
+    inactive: 'bg-[#121418] border-zinc-700/80 text-zinc-400 hover:bg-zinc-800/80 hover:border-zinc-500 hover:text-zinc-200',
+    subActive: 'text-zinc-200',
+    badgeActive: 'bg-white text-zinc-950 border border-white',
+    badgeInactive: 'bg-zinc-800 text-zinc-400 border border-zinc-700',
   },
   500: {
     dot: 'bg-purple-500 border-purple-200',
@@ -101,7 +101,7 @@ export default function ChipDenominationPicker({ selected = [], onChange }) {
                 </div>
               </div>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                className={`hidden sm:inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                   isSelected ? style.badgeActive : style.badgeInactive
                 }`}
               >
