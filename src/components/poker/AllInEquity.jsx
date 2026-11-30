@@ -15,6 +15,13 @@ const ranksForVariant = (v) => [...variantRanks(v)].reverse();
 
 export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleChange }) {
   const variant = hand.variant || 'nlh';
+  const street = hand?.street || 'preflop';
+  const canUseStartingGrid =
+    variant === 'nlh' ||
+    variant === 'holdem' ||
+    variant === 'short_deck' ||
+    variant === 'pineapple' ||
+    (variant === 'crazy_pineapple' && ['flop', 'turn', 'river'].includes(street));
   const RANKS = useMemo(() => ranksForVariant(variant), [variant]);
   const holeSize = effectiveHoleSize(hand);
   const [text, setText] = useState({});
@@ -163,14 +170,16 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
           <div className="text-[11px] text-slate-400">Click slots or type text cards (e.g. {placeholder})</div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={() => setGridOpen(true)}
-            className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer border bg-[#151921] hover:bg-[#1f2633] text-amber-300 border-amber-500/40 whitespace-nowrap"
-          >
-            <Grid3x3 size={13} />
-            Starting Grid
-          </button>
+          {canUseStartingGrid && (
+            <button
+              type="button"
+              onClick={() => setGridOpen(true)}
+              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer border bg-[#151921] hover:bg-[#1f2633] text-amber-300 border-amber-500/40 whitespace-nowrap"
+            >
+              <Grid3x3 size={13} />
+              Starting Grid
+            </button>
+          )}
           {foldedPlayersCount > 0 && (
             <button
               type="button"
@@ -360,15 +369,17 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
         </div>
 
         {error && <div className="text-sm text-rose-400 mt-1 font-semibold">{error}</div>}
-        <StartingGridModal
-          open={gridOpen}
-          onClose={() => setGridOpen(false)}
-          hand={hand}
-          holeCards={holeCards}
-          holeSize={holeSize}
-          initialPlayerId={activeSlot?.pid ?? displayPlayers[0]?.id ?? null}
-          onAssignCards={handleAssignFromGrid}
-        />
+        {canUseStartingGrid && (
+          <StartingGridModal
+            open={gridOpen}
+            onClose={() => setGridOpen(false)}
+            hand={hand}
+            holeCards={holeCards}
+            holeSize={holeSize}
+            initialPlayerId={activeSlot?.pid ?? displayPlayers[0]?.id ?? null}
+            onAssignCards={handleAssignFromGrid}
+          />
+        )}
       </div>
   );
 }

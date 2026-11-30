@@ -538,23 +538,24 @@ export default function AllInView({
     try {
       const byId = {};
       let split = 0;
+      const holeSize = effectiveHoleSize(hand);
       if (isTriple) {
-        const resA = calcEquity(holes, hand.communityCards || [], iters, variant);
-        const resB = calcEquity(holes, hand.boardB || [], iters, variant);
-        const resC = calcEquity(holes, hand.boardC || [], iters, variant);
+        const resA = calcEquity(holes, hand.communityCards || [], iters, variant, holeSize);
+        const resB = calcEquity(holes, hand.boardB || [], iters, variant, holeSize);
+        const resC = calcEquity(holes, hand.boardC || [], iters, variant, holeSize);
         eligibleContestants.forEach((c, i) => {
           byId[c.player.id] = (resA.results[i].win + resB.results[i].win + resC.results[i].win) / 3;
         });
         split = (resA.split + resB.split + resC.split) / 3;
       } else if (isMultipleBoards) {
-        const resA = calcEquity(holes, hand.communityCards || [], iters, variant);
-        const resB = calcEquity(holes, hand.boardB || [], iters, variant);
+        const resA = calcEquity(holes, hand.communityCards || [], iters, variant, holeSize);
+        const resB = calcEquity(holes, hand.boardB || [], iters, variant, holeSize);
         eligibleContestants.forEach((c, i) => {
           byId[c.player.id] = (resA.results[i].win + resB.results[i].win) / 2;
         });
         split = (resA.split + resB.split) / 2;
       } else {
-        const res = calcEquity(holes, hand.communityCards || [], iters, variant);
+        const res = calcEquity(holes, hand.communityCards || [], iters, variant, holeSize);
         eligibleContestants.forEach((c, i) => {
           byId[c.player.id] = res.results[i].win;
         });
