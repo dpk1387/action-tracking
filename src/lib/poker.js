@@ -3728,6 +3728,9 @@ export function rankDisplay(r) {
 const RV = { 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, T: 10, J: 11, Q: 12, K: 13, A: 14 };
 
 function cmpScore(a, b) {
+  if (!a && !b) return 0;
+  if (!a) return -1;
+  if (!b) return 1;
   const len = Math.max(a.length, b.length);
   for (let i = 0; i < len; i++) {
     const av = a[i] || 0;
@@ -4064,7 +4067,7 @@ export function best5OfDeucesWild(cards) {
 
 export function calcEquity(holes, board, iterations = 20000, variant = 'nlh', holeSizeOverride, deadCards = []) {
   const meta = variantMeta(variant);
-  const holeSize = holeSizeOverride || meta.holeSize;
+  const holeSize = holeSizeOverride || (variant === 'pineapple' ? 2 : meta.holeSize);
   const numPlayers = holes.length;
   const realBoard = Array.isArray(board) ? board.filter((c) => c && !c.hidden) : [];
   const lowGame = meta.group === 'low';
@@ -4232,8 +4235,8 @@ export function calculateAllInOuts(hand, holeCards) {
   // If board is complete: no future outs
   if (board.length >= targetLen) return [];
 
-  // Omaha requires at least 3 community cards
-  if (meta.group === 'omaha' && board.length < 3) return [];
+  // Omaha and Lazy Pineapple require at least 3 community cards
+  if ((meta.group === 'omaha' || variant === 'lazy_pineapple') && board.length < 3) return [];
 
   const evalFn = variant === 'lazy_pineapple'
     ? (h, b) => evaluateLazyPineapple(h, b, meta.deck === 'short')
@@ -4248,6 +4251,7 @@ export function calculateAllInOuts(hand, holeCards) {
   const isSecondBest = variant === 'second_best';
   const isHeadsUp = contestants.length === 2;
   const scores = contestants.map((p) => evalFn(holeCards[p.id], board));
+  if (scores.some((s) => !s)) return [];
 
   let currentTargetScore;
   if (isSecondBest && contestants.length >= 2) {

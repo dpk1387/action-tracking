@@ -236,6 +236,19 @@ export default function PokerTracker() {
       nextHole[pid] = Array.isArray(cards) && di != null ? cards.filter((_, i) => i !== di) : cards;
     });
     const cleared = fillGoCommunityCards({ ...hand, cpDiscarded: true, cpNeedsDiscard: false }, nextHole);
+    const targetLen = (cleared.variant === 'three_two_one' || cleared.variant === 'ocean') ? 6 : 5;
+    const realCommLen = (cleared.communityCards || []).filter((c) => c && !c.hidden).length;
+    if (cleared.phase === 'ended' || (cleared.currentPlayer === -1 && realCommLen >= targetLen)) {
+      const w = tryAutoWinners(cleared, nextHole);
+      if (w) {
+        const awarded = awardPots(cleared, w.winnersA, { winnersB: w.winnersB, winnersC: w.winnersC, winnersLow: w.winnersLow, holeCards: nextHole });
+        setGoHoleCards(nextHole);
+        setHand(awarded);
+        setGoDiscards({});
+        advanceAfterAward(awarded);
+        return;
+      }
+    }
     setGoHoleCards(nextHole);
     setHand(cleared);
     setGoDiscards({});
@@ -771,7 +784,7 @@ export default function PokerTracker() {
     const newHand = initLevelTimer(startHand(cfg, btn, 1), cfg.levelConfig);
     setHand(newHand);
     if (cfg.isGoMode) {
-      setGoHoleCards(dealGoHoleCards(newHand.players, effectiveHoleSize(newHand), newHand.communityCards));
+      setGoHoleCards(dealGoHoleCards(newHand.players, goHoleSize(newHand), newHand.communityCards, newHand.variant));
     }
     const initFrozen = {};
     cfg.players.forEach((p) => { initFrozen[p.seat] = p.stack; });
@@ -805,6 +818,10 @@ export default function PokerTracker() {
     let next = applyAction(hand, actingPlayerId, type, amount, { resolveEffective: isGoMode || !hideAmounts });
     if (next && next.error) { setActionError(next.error); return; }
     if (isGoMode && next) {
+      // Crazy Pineapple discards on the flop, never preflop in GO Mode.
+      if (next.variant === 'crazy_pineapple' && next.street === 'preflop') {
+        next.cpNeedsDiscard = false;
+      }
       const nf = next.players.filter((p) => p.status !== 'folded');
       if (nf.length === 1) {
         next.phase = 'ended';
@@ -812,6 +829,10 @@ export default function PokerTracker() {
         // All-in situation with 2+ players: do NOT auto-run all cards.
         // Keep cards as they are, let user manually press Deal Flop / Deal Turn / Deal River!
         next.currentPlayer = -1;
+        // Pineapple still needs its preflop discard round before the flop is dealt.
+        if (goDiscardStage(next) === 'preflop' && !next.cpDiscarded) {
+          next.cpNeedsDiscard = true;
+        }
       } else {
         next = applyGoDiscardGate(next, goHoleCards);
         if (!next.cpNeedsDiscard) next = fillGoCommunityCards(next, goHoleCards);
@@ -1273,8 +1294,7 @@ export default function PokerTracker() {
     const base = rec.baseHand || {};
     const isRebuy = kind === 'rebuy';
     const offer = rec.plan?.offers?.find((o) => o.elim?.seat === elim.seat && o.elim?.name === elim.name);
-    // force = the host chose to keep the game going even though the format/rules blocked it
-    if (offer && !offer.allowed && !force) return;
+    if (!offer || !offer.allowed) return;
     const offerChips = Number(offer?.chips) > 0 ? Number(offer.chips) : 0;
     const stack = recoveryChips(base, {
       kind,
@@ -1399,10 +1419,14 @@ export default function PokerTracker() {
         // Cash games buy the busted player back in for their own table buy-in.
         currentHand?.mode === 'cash' ? { ...e, chips: Number(frozenStacks?.[e.seat]) || 0 } : e
       ));
-      const plan = buildBustRecovery(currentHand, busted);
-      // Every bust opens the recovery dialog, freezeouts included: it offers the
-      // allowed re-entry or rebuy, and a freezeout can still keep the game going.
-      if (busted.length > 0) {
+      const format = currentHand?.mode === 'cash'
+        ? 'cash'
+        : String(currentHand?.tournamentFormat || config?.tournamentFormat || 'freezeout').toLowerCase();
+      const isFreezeout = format === 'freezeout' || format === 'bounty' || format === 'mystery bounty';
+      const levelHand = { ...(res.appliedHand || currentHand), isGoMode };
+      const plan = buildBustRecovery(levelHand, busted);
+      const allowBustRecovery = format === 'cash' || (isGoMode ? format === 'reentry' : !isFreezeout);
+      if (busted.length > 0 && allowBustRecovery && plan.anyAllowed) {
         setBustRecovery({ winner: winnerPayload, busted, baseHand: currentHand, appliedHand: res.appliedHand, plan });
       } else {
         endTournament(winnerPayload, currentHand);
@@ -2425,9 +2449,9 @@ export default function PokerTracker() {
     ...(hand?.players || []),
     ...((hand?.eliminatedPlayers || []).map((e) => ({ ...e, id: -Math.abs(Number(e.seat) || 1), stack: 0, eliminated: true }))),
   ];
-  // A rebuy only exists in a rebuy tournament (or a cash game) and while someone still passes
-  // every rule from structure setup.
-  const isRebuyFormat = Boolean(isCash || hand?.tournamentFormat === 'rebuy');
+  // A rebuy only exists in a non-GO rebuy tournament (or a cash game) and while someone still passes
+  // every rule from structure setup. In GO Mode tournaments, continuation is strictly re-entry only.
+  const isRebuyFormat = Boolean(isCash || (!isGoMode && hand?.tournamentFormat === 'rebuy'));
   const canOfferRebuy = Boolean(
     isRebuyFormat &&
       (isCash || hasAvailableAddOn || rebuyCandidates.some((p) => rebuyBlocker(hand, p, curLvlNum - 1) === null))
@@ -2440,6 +2464,36 @@ export default function PokerTracker() {
     (e) => !pendingNames.has(e.name) && (maxReentries === 0 || (Number(e.reentries) || 0) < maxReentries)
   );
   const canOfferReentry = Boolean(!isCash && hand?.tournamentFormat === 'reentry' && !isReentryOver && reentryCandidates.length > 0);
+  const playersWithChipsNow = (hand?.players || []).filter((p) => (p.stack || 0) > 0);
+  const allBustedInclHand = [
+    ...(hand?.eliminatedPlayers || []),
+    ...(hand?.players || []).filter((p) => (p.stack || 0) <= 0 && !(hand?.eliminatedPlayers || []).some((e) => e.name === p.name && e.seat === p.seat)),
+  ];
+  const goTournamentCanReenter = Boolean(
+    !isCash &&
+    hand?.tournamentFormat === 'reentry' &&
+    !isReentryOver &&
+    allBustedInclHand.some((e) => maxReentries === 0 || (Number(e.reentries) || 0) < maxReentries)
+  );
+  const isGoTournamentOver = Boolean(
+    isGoMode &&
+    !isCash &&
+    hand?.phase === 'awarded' &&
+    playersWithChipsNow.length <= 1 &&
+    (hand?.pendingPlayers || []).length === 0 &&
+    !goTournamentCanReenter
+  );
+  const isActionTournamentOver = Boolean(
+    !isGoMode &&
+    !isCash &&
+    hand?.phase === 'awarded' &&
+    playersWithChipsNow.length <= 1 &&
+    (hand?.pendingPlayers || []).length === 0 &&
+    !(
+      (hand?.tournamentFormat === 'reentry' && !isReentryOver && allBustedInclHand.some((e) => maxReentries === 0 || (Number(e.reentries) || 0) < maxReentries)) ||
+      (hand?.tournamentFormat === 'rebuy' && allBustedInclHand.some((e) => rebuyBlocker(hand, { ...e, stack: 0 }, curLvlNum - 1) === null))
+    )
+  );
   const lowGame = variantMeta(variant).group === 'low';
 
   const { highlightKeys, winningPlayerIds } = useMemo(() => {
@@ -2550,6 +2604,7 @@ export default function PokerTracker() {
           suitColors={suitColors}
           displayUnit={displayUnit}
           onNextHand={proceedToNextHand}
+          isTournamentOver={isGoTournamentOver}
           onEndHand={handleEndHand}
           onDeal={handleDeal}
           onDealBoard={handleDealBoard}
@@ -2557,8 +2612,8 @@ export default function PokerTracker() {
           onDealNextStreet={handleDealNextGoStreet}
           onOpenSettings={() => setShowSettingsModal(true)}
           onOpenStructureSetup={() => setShowSetup(true)}
-          onOpenRebuy={canOfferRebuy && !bustRecovery ? () => setShowRebuy(true) : null}
-          onOpenReentry={canOfferReentry ? () => setShowReentry(true) : null}
+          onOpenRebuy={isCash && canOfferRebuy && !bustRecovery ? () => setShowRebuy(true) : null}
+          onOpenReentry={canOfferReentry && !isGoTournamentOver ? () => setShowReentry(true) : null}
           onEndSession={() => setShowEndSession(true)}
           showPosition={showPosition}
           timerPaused={timerPaused}
@@ -3108,7 +3163,7 @@ export default function PokerTracker() {
                     onClick={proceedToNextHand}
                     className="rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-semibold text-base px-5 py-2.5 shadow-lg shadow-emerald-950/40 cursor-pointer flex items-center gap-2 transition-all"
                   >
-                    <span>Next Hand</span>
+                    <span>{isActionTournamentOver ? 'End Tournament' : 'Next Hand'}</span>
                     <span className="text-emerald-200">→</span>
                   </button>
                   <button
@@ -3271,7 +3326,6 @@ export default function PokerTracker() {
           recovery={bustRecovery}
           onReenter={(elim) => handleBustRecovery(elim, 'reentry')}
           onRebuy={(elim) => handleBustRecovery(elim, 'rebuy')}
-          onForce={(elim, kind) => handleBustRecovery(elim, kind, true)}
           onEnd={handleBustEnd}
         />
       )}

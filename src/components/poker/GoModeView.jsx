@@ -104,6 +104,7 @@ export default function GoModeView({
   suitColors = 2,
   displayUnit = 'chips',
   onNextHand,
+  isTournamentOver = false,
   onEndHand,
   onDealNextStreet,
   onOpenSettings,
@@ -128,6 +129,7 @@ export default function GoModeView({
   const [showConfirmMuckModal, setShowConfirmMuckModal] = useState(false);
   const [showOpponentStacksModal, setShowOpponentStacksModal] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [selectedDiscardIdx, setSelectedDiscardIdx] = useState(null);
   const [now, setNow] = useState(Date.now());
   const [wasAllInHand, setWasAllInHand] = useState(false);
 
@@ -148,19 +150,6 @@ export default function GoModeView({
   // Every player carries their own display prefs; anything unset falls back to the session defaults.
   const prefFor = (p) => (p ? (goPlayerPrefs[p.id] || {}) : {});
 
-  // Turn handoff is always gated by a short hold so a stray tap cannot open another player's action.
-  useEffect(() => {
-    setPeekCards(false);
-    setRaiseInput('');
-    setTurnVerified(false);
-    setHoldProgress(0);
-  }, [hand?.handNumber, hand?.street, hand?.currentPlayer, hand?.actionHistory?.length]);
-
-  // Reset wasAllInHand on new hand
-  useEffect(() => {
-    setWasAllInHand(false);
-  }, [hand?.handNumber]);
-
   const buttonIndex = players.findIndex((p) => p.seat === hand?.buttonSeat);
   const n = players.length;
   const positions = players.map((p, idx) => {
@@ -168,6 +157,52 @@ export default function GoModeView({
     if (!showPosition && !['BTN', 'D', 'D/SB', 'SB', 'BB'].includes(pos)) return '';
     return pos;
   });
+
+  // Clockwise per-player discard queue starting from the first active player left of the button.
+  const discardQueue = useMemo(() => {
+    if (!hand?.cpNeedsDiscard || hand?.cpDiscarded || !players.length) return [];
+    const anchor = buttonIndex >= 0 ? buttonIndex : 0;
+    const ordered = [];
+    for (let offset = 1; offset <= players.length; offset++) {
+      const p = players[(anchor + offset) % players.length];
+      if (p && p.status !== 'folded' && goDiscards[p.id] == null) {
+        ordered.push(p);
+      }
+    }
+    return ordered;
+  }, [hand?.cpNeedsDiscard, hand?.cpDiscarded, players, buttonIndex, goDiscards]);
+
+  const discardPlayer = (hand?.cpNeedsDiscard && !hand?.cpDiscarded) ? (discardQueue[0] || null) : null;
+  const isDiscardPhase = Boolean(discardPlayer);
+  const discardPlayerIndex = discardPlayer ? players.findIndex((p) => p.id === discardPlayer.id) : -1;
+  const discardPlayerPos = discardPlayerIndex >= 0 ? positions[discardPlayerIndex] : '';
+
+  const sortedDiscardCards = useMemo(() => {
+    if (!discardPlayer) return [];
+    const raw = goHoleCards[discardPlayer.id] || [];
+    const sorted = sortGoHoleCards(raw);
+    const used = new Set();
+    return sorted.map((sc) => {
+      const idx = raw.findIndex((rc, i) => !used.has(i) && rc === sc);
+      const chosenIdx = idx >= 0 ? idx : raw.findIndex((_, i) => !used.has(i));
+      used.add(chosenIdx);
+      return { card: sc, origIdx: chosenIdx };
+    });
+  }, [discardPlayer, goHoleCards]);
+
+  // Turn handoff is always gated by a short hold so a stray tap cannot open another player's action.
+  useEffect(() => {
+    setPeekCards(false);
+    setRaiseInput('');
+    setTurnVerified(false);
+    setHoldProgress(0);
+    setSelectedDiscardIdx(null);
+  }, [hand?.handNumber, hand?.street, hand?.currentPlayer, hand?.actionHistory?.length, hand?.cpNeedsDiscard, hand?.cpDiscarded, discardPlayer?.id]);
+
+  // Reset wasAllInHand on new hand
+  useEffect(() => {
+    setWasAllInHand(false);
+  }, [hand?.handNumber]);
 
   const cpPos = cpIndex >= 0 ? positions[cpIndex] : '';
   const rawHole = cp ? (goHoleCards[cp.id] || []) : [];
@@ -245,19 +280,22 @@ export default function GoModeView({
     !isBettingActive &&
     isAllInConcluding
   );
+  // Hide everyone else's all-in cards while players are privately choosing a discard.
+  const showAllInUI = isAllInSituation && !isDiscardPhase;
 
   // Display prefs: the acting player's own settings drive the screen. An all-in is watched by
   // everyone, so mixed stack units show chips AND big blinds, and one 4-color choice shows 4 colors.
   const sessionUnit = displayUnit || hand?.displayUnit || 'chips';
   // Folded players are not watching the runout, so only the players still in the hand count.
   const sureUnits = nonFolded.map((p) => prefFor(p).displayUnit || sessionUnit);
-  const mixedUnits = isAllInSituation && new Set(sureUnits).size > 1;
-  const activeUnit = isAllInSituation
+  const mixedUnits = showAllInUI && new Set(sureUnits).size > 1;
+  const actingOrDiscardPrefs = prefFor(discardPlayer || cp);
+  const activeUnit = showAllInUI
     ? (mixedUnits ? 'both' : (sureUnits[0] || sessionUnit))
-    : (cpPrefs.displayUnit || sessionUnit);
-  const displaySuitColors = isAllInSituation
+    : (actingOrDiscardPrefs.displayUnit || sessionUnit);
+  const displaySuitColors = showAllInUI
     ? (nonFolded.some((p) => (prefFor(p).suitColors ?? suitColors) === 4) ? 4 : 2)
-    : (cpPrefs.suitColors ?? suitColors);
+    : (actingOrDiscardPrefs.suitColors ?? suitColors);
 
   // At-risk stacks calculation: players are at risk iff they are not the sole deepest stack
   const nonFoldedStacks = useMemo(() => nonFolded.map((p) => p.stack), [nonFolded]);
@@ -321,9 +359,9 @@ export default function GoModeView({
     return Boolean(hand?.winners?.some((w) => w.playerId === playerId));
   };
 
-  // Equity calculation for all-in players (only active while board is incomplete)
+  // Equity calculation for all-in players (only active while board is incomplete and discards are done)
   const allInEquity = useMemo(() => {
-    if (!isAllInSituation || nonFolded.length < 2 || commCards.length >= targetBoardLen) return null;
+    if (!showAllInUI || nonFolded.length < 2 || commCards.length >= targetBoardLen) return null;
     const reqHoleSize = effectiveHoleSize(hand);
     const holes = nonFolded.map((p) => goHoleCards[p.id] || null);
     if (holes.some((h) => !h || h.length < reqHoleSize)) return null;
@@ -333,7 +371,7 @@ export default function GoModeView({
       results: eq?.results || [],
       split: eq?.split || 0,
     };
-  }, [isAllInSituation, nonFolded, goHoleCards, commCards, hand, targetBoardLen]);
+  }, [showAllInUI, nonFolded, goHoleCards, commCards, hand, targetBoardLen]);
 
   // Single button text for all-in manual deals
   let dealButtonText = 'Deal Flop';
@@ -414,7 +452,9 @@ export default function GoModeView({
     }
   };
 
-  const needsTurnAck = Boolean(cp && !turnVerified && !isAllInSituation);
+  const handoffPlayer = discardPlayer || cp;
+  const handoffPos = discardPlayer ? discardPlayerPos : cpPos;
+  const needsTurnAck = Boolean(handoffPlayer && !turnVerified && (isDiscardPhase || !showAllInUI));
 
   // Hole cards are always hold-to-show: visible only while pressed or while 'S' is held.
   const startHoldPeek = (e) => {
@@ -475,7 +515,7 @@ export default function GoModeView({
   // s (hold) = show cards, f = fold, x/c = check, c = call, r = bet/raise, m = min, shift+a = all in / pot
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (needsTurnAck) return;
+      if (needsTurnAck || isDiscardPhase) return;
 
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') {
@@ -506,7 +546,7 @@ export default function GoModeView({
       const key = e.key.toLowerCase();
 
       if (key === 's') {
-        if (!e.repeat && cp && !isAllInSituation) {
+        if (!e.repeat && cp && !showAllInUI && !isDiscardPhase) {
           e.preventDefault();
           setPeekCards(true);
         }
@@ -564,10 +604,19 @@ export default function GoModeView({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [cp, canCheck, disableCall, toCall, minRaise, effectiveMaxRaise, canMinRaise, isPL, raiseInput, needsTurnAck, isAllInSituation, stepSize, minChip]);
+  }, [cp, canCheck, disableCall, toCall, minRaise, effectiveMaxRaise, canMinRaise, isPL, raiseInput, needsTurnAck, isDiscardPhase, showAllInUI, stepSize, minChip]);
 
   const isShowdownComplete = Boolean(
-    isAllInSituation && (commCards.length >= targetBoardLen || hand?.phase === 'awarded' || hand?.phase === 'ended')
+    showAllInUI && (commCards.length >= targetBoardLen || hand?.phase === 'awarded' || hand?.phase === 'ended')
+  );
+  const playersWithChips = players.filter((p) => (p.stack || 0) > 0);
+  const isGoTourneyOver = Boolean(
+    isTournamentOver ||
+    (hand?.mode !== 'cash' &&
+      hand?.phase === 'awarded' &&
+      playersWithChips.length <= 1 &&
+      (hand?.pendingPlayers || []).length === 0 &&
+      hand?.tournamentFormat !== 'reentry')
   );
 
   const levelNum = hand?.levelIndex != null ? hand.levelIndex + 1 : (hand?.levelNumber || 1);
@@ -893,7 +942,7 @@ export default function GoModeView({
       })()}
 
       {/* ALL-IN SHOWDOWN TOP BANNER */}
-      {isAllInSituation && (
+      {showAllInUI && (
         <div className="my-2 bg-[#151921] p-3 rounded-2xl border-2 border-amber-500/80 shadow-2xl space-y-2 animate-fade-in">
           <div className="text-center flex items-center justify-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/50 text-rose-300 font-extrabold text-[11px] uppercase tracking-wider">
@@ -967,7 +1016,7 @@ export default function GoModeView({
       {/* MIDDLE AREA: table view. On phones it takes the space left between the header and the betting bar. */}
       <div className="flex-1 min-h-0 overflow-y-auto flex flex-col py-1 sm:block sm:flex-none sm:my-auto sm:overflow-visible sm:py-3">
 
-        {isAllInSituation ? (
+        {showAllInUI ? (
           /* All-In Center Display: Pot, Split/Tie Chance, Community Cards, and Showdown Payouts */
           <div className="my-auto bg-[#151921] p-4 sm:p-5 rounded-3xl border border-amber-500/60 shadow-2xl text-center space-y-4">
             <div>
@@ -1146,6 +1195,13 @@ export default function GoModeView({
               </div>
             </div>
           </div>
+        ) : isDiscardPhase ? (
+          <div className="my-auto p-5 sm:p-6 bg-[#151921] rounded-3xl border border-amber-500/40 text-center space-y-2">
+            <div className="text-xs font-extrabold uppercase tracking-widest text-amber-400">Discard Step</div>
+            <div className="text-sm text-slate-300">
+              Passing phone to each active player privately to choose 1 card to discard.
+            </div>
+          </div>
         ) : (
           /* Standard Non-All-In Hand Concluded Screen ([name] wins [amount] + showdown hole cards) */
           <div className="my-auto p-5 sm:p-6 bg-[#151921] rounded-3xl border border-slate-800 text-center space-y-4">
@@ -1248,13 +1304,18 @@ export default function GoModeView({
                 </div>
               </div>
             )}
+            {isGoTourneyOver && (
+              <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-300 bg-emerald-950/40 border border-emerald-500/40 rounded-xl py-2 px-3 inline-block">
+                Tournament Complete{playersWithChips[0]?.name ? ` — ${playersWithChips[0].name} wins all chips` : ''}
+              </div>
+            )}
             {onNextHand && (
               <button
                 type="button"
                 onClick={onNextHand}
                 className="w-full sm:w-auto px-8 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-black font-black text-base cursor-pointer shadow-xl transition-transform active:scale-95"
               >
-                Deal Next Hand
+                {isGoTourneyOver ? 'End Tournament' : 'Deal Next Hand'}
               </button>
             )}
           </div>
@@ -1290,7 +1351,7 @@ export default function GoModeView({
             </button>
           </div>
         </div>
-      ) : isAllInSituation ? (
+      ) : isDiscardPhase ? null : showAllInUI ? (
         /* In an all-in: deal streets manually until river; on/post river show "Deal Next Hand" */
         <div className="shrink-0 bg-[#151921] p-3 rounded-2xl border border-slate-700/80 shadow-2xl">
           {isShowdownComplete ? (
@@ -1299,7 +1360,7 @@ export default function GoModeView({
               onClick={onNextHand}
               className="w-full py-4 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:brightness-110 text-black font-black text-lg tracking-wide shadow-xl cursor-pointer transition-transform active:scale-95"
             >
-              Deal Next Hand
+              {isGoTourneyOver ? 'End Tournament' : 'Deal Next Hand'}
             </button>
           ) : (
             <button
@@ -1440,8 +1501,8 @@ export default function GoModeView({
         </div>
       ) : null}
 
-      {/* TURN HANDOFF: hold 0.5s to open the acting player's controls */}
-      {needsTurnAck && cp && !isAllInSituation && !hand.inBreak && (
+      {/* TURN HANDOFF: hold 0.5s to open the acting player's controls or private discard */}
+      {needsTurnAck && handoffPlayer && !hand.inBreak && (
         <div className="fixed inset-0 z-50 bg-[#11141b]/95 backdrop-blur-md flex items-start pt-10 sm:pt-14 justify-center p-5 animate-fade-in select-none">
           <div className="bg-[#19202b] border-2 border-amber-500/80 rounded-3xl p-6 max-w-sm w-full text-center space-y-5 shadow-2xl">
             <div className="w-16 h-16 rounded-full bg-amber-500/20 border-2 border-amber-500 text-amber-400 flex items-center justify-center mx-auto shadow-inner">
@@ -1450,20 +1511,26 @@ export default function GoModeView({
 
             <div className="space-y-2">
               <div className="text-xs font-extrabold text-amber-400 uppercase tracking-widest">
-                Turn Transition
+                {isDiscardPhase ? 'Discard Turn' : 'Turn Transition'}
               </div>
               <h3 className="text-2xl font-black text-white">
-                Pass phone to <span className="text-amber-300">{cp.name}</span>
+                Pass phone to <span className="text-amber-300">{handoffPlayer.name}</span>
               </h3>
-              {cpPos && (
+              {handoffPos && (
                 <div className="inline-block px-3 py-0.5 rounded-full bg-amber-400 text-black font-extrabold text-xs uppercase">
-                  Position: {cpPos}
+                  Position: {handoffPos}
                 </div>
               )}
             </div>
 
             <div className="p-3 bg-[#11141b] rounded-2xl border border-slate-800 text-xs text-slate-400">
-              Hold the button below so a stray tap cannot open someone else&apos;s turn. Hole cards stay hidden unless you hold to show them.
+              {isDiscardPhase
+                ? hand?.variant === 'crazy_pineapple'
+                  ? 'Hold the button below to view the flop and choose 1 card to discard. Only your cards will be shown.'
+                  : hand?.variant === 'pineapple'
+                  ? 'Hold the button below to choose 1 card to discard before the flop is dealt. Only your cards will be shown.'
+                  : 'Hold the button below to choose 1 card to discard. Only your cards will be shown.'
+                : 'Hold the button below so a stray tap cannot open someone else’s turn. Hole cards stay hidden unless you hold to show them.'}
             </div>
 
             <button
@@ -1481,7 +1548,7 @@ export default function GoModeView({
               />
               <ShieldCheck size={18} className="relative" />
               <span className="relative">
-                {holdProgress > 0 ? 'Keep holding…' : `Hold to confirm — ${cp.name}`}
+                {holdProgress > 0 ? 'Keep holding…' : `Hold to confirm — ${handoffPlayer.name}`}
               </span>
             </button>
           </div>
@@ -1573,50 +1640,102 @@ export default function GoModeView({
         </div>
       )}
 
-      {/* PINEAPPLE DISCARD STEP */}
-      {hand?.cpNeedsDiscard && !hand?.cpDiscarded && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
-          <div className="w-full max-w-md rounded-2xl border border-amber-500/50 bg-[#151921] p-4 space-y-3 my-auto shadow-2xl">
-            <div className="text-center">
-              <div className="text-amber-300 font-black text-lg uppercase tracking-wide">Discard One Card</div>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                {hand.variant === 'pineapple' && 'Pineapple: discard before the flop is dealt.'}
-                {hand.variant === 'crazy_pineapple' && 'Crazy Pineapple: discard now that the flop is out.'}
-                {hand.variant === 'lazy_pineapple' && 'Lazy Pineapple: discard on the river.'}
+      {/* PINEAPPLE DISCARD STEP (private per-player modal) */}
+      {isDiscardPhase && turnVerified && discardPlayer && !hand.inBreak && (
+        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-3 overflow-y-auto select-none">
+          <div className="w-full max-w-md rounded-2xl border-2 border-amber-500/70 bg-[#151921] p-5 space-y-4 my-auto shadow-2xl">
+            <div className="text-center space-y-1">
+              <div className="flex items-center justify-center gap-2">
+                {discardPlayerPos && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-400 text-black font-extrabold text-[10px] uppercase">
+                    {discardPlayerPos}
+                  </span>
+                )}
+                <span className="text-sm font-black text-white">{discardPlayer.name}</span>
+              </div>
+              <div className="text-amber-300 font-black text-lg uppercase tracking-wide">
+                Discard One Card
+              </div>
+              <p className="text-xs text-slate-400">
+                {hand.variant === 'pineapple' && 'Pineapple: choose 1 card to discard before the flop is dealt.'}
+                {hand.variant === 'crazy_pineapple' && 'Crazy Pineapple: the flop is out — choose 1 card to discard.'}
+                {hand.variant === 'lazy_pineapple' && 'Lazy Pineapple: choose 1 card to discard on the river.'}
               </p>
             </div>
-            {(hand.players || []).filter((p) => p.status !== 'folded').map((p) => {
-              const cards = goHoleCards[p.id] || [];
-              const picked = goDiscards[p.id];
-              return (
-                <div key={p.id} className="rounded-xl bg-slate-900/70 border border-slate-700 p-2">
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-xs font-bold text-slate-200 truncate">{p.name}</span>
-                    <span className={`text-[10px] font-black uppercase ${picked != null ? 'text-emerald-400' : 'text-amber-400'}`}>
-                      {picked != null ? 'Ready' : 'Tap a card'}
-                    </span>
-                  </div>
-                  <div className="flex gap-2 justify-center">
-                    {cards.map((c, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => onGoDiscardPick && onGoDiscardPick(p.id, i)}
-                        className={`w-12 h-16 rounded-lg bg-white border-2 flex flex-col items-center justify-center shadow-md cursor-pointer transition-all ${
-                          picked === i ? 'border-rose-500 opacity-40 scale-95' : 'border-slate-300 hover:border-amber-400'
-                        }`}
-                      >
-                        <span className="text-base font-black leading-none text-slate-900">{rankDisplay(c.rank)}</span>
-                        <span className={`text-lg leading-none ${suitColorClass(c.suit, displaySuitColors)}`}>{SUIT_SYMBOL[c.suit]}</span>
-                      </button>
-                    ))}
-                  </div>
+
+            {/* Show community board (Flop for Crazy Pineapple, River for Lazy Pineapple) */}
+            {commCards.length > 0 && (
+              <div className="rounded-xl bg-[#11141b] border border-slate-800 p-3 text-center space-y-2">
+                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  {commCards.length === 3 ? 'Flop' : 'Board'}
                 </div>
-              );
-            })}
-            <p className="text-[10px] text-center text-slate-500">
-              Applied automatically once every player has chosen.
-            </p>
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  {commCards.map((c, idx) => (
+                    <div
+                      key={`discard-board-${idx}-${c.rank}${c.suit}`}
+                      style={{ animation: 'lcDealIn 200ms ease-out both', animationDelay: `${Math.min(idx, 4) * 55}ms` }}
+                      className={`w-11 h-15 rounded-lg bg-white border border-slate-300 flex flex-col items-center justify-center shadow-md ${suitColorClass(c.suit, displaySuitColors)}`}
+                    >
+                      <strong className="font-bold text-base leading-none">{rankDisplay(c.rank)}</strong>
+                      <span className="text-sm font-bold leading-none">{SUIT_SYMBOL[c.suit] || c.suit}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Show ONLY this player's hole cards */}
+            <div className="rounded-xl bg-slate-900/70 border border-slate-700 p-3 space-y-2.5">
+              <div className="text-[11px] font-bold text-slate-300 text-center">
+                Tap the card you want to discard
+              </div>
+              <div className="flex gap-3 justify-center">
+                {sortedDiscardCards.map(({ card: c, origIdx }) => {
+                  const isPicked = selectedDiscardIdx === origIdx;
+                  return (
+                    <button
+                      key={origIdx}
+                      type="button"
+                      onClick={() => setSelectedDiscardIdx(origIdx)}
+                      className={`w-16 h-22 rounded-xl bg-white border-2 flex flex-col items-center justify-center shadow-lg cursor-pointer transition-all relative ${
+                        isPicked
+                          ? 'border-rose-500 ring-2 ring-rose-500/70 opacity-60 scale-95'
+                          : 'border-slate-300 hover:border-amber-400'
+                      }`}
+                    >
+                      <span className={`text-xl font-black leading-none ${suitColorClass(c.suit, displaySuitColors)}`}>
+                        {rankDisplay(c.rank)}
+                      </span>
+                      <span className={`text-xl leading-none mt-0.5 ${suitColorClass(c.suit, displaySuitColors)}`}>
+                        {SUIT_SYMBOL[c.suit] || c.suit}
+                      </span>
+                      {isPicked && (
+                        <span className="mt-1 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black uppercase leading-none">
+                          Discard
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={selectedDiscardIdx == null}
+              onClick={() => {
+                if (selectedDiscardIdx == null || !discardPlayer) return;
+                const pid = discardPlayer.id;
+                const pick = selectedDiscardIdx;
+                setSelectedDiscardIdx(null);
+                setPeekCards(false);
+                setTurnVerified(false);
+                onGoDiscardPick?.(pid, pick);
+              }}
+              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-35 disabled:cursor-not-allowed text-black font-black text-sm uppercase tracking-wide cursor-pointer shadow-lg transition-colors"
+            >
+              Confirm Discard
+            </button>
           </div>
         </div>
       )}
