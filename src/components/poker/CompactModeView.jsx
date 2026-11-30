@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import BetKeypadGrid from '@/components/poker/BetKeypadGrid';
 import { Maximize2, Undo2, Clock, ArrowRight, Zap, CheckCircle2, RotateCcw } from 'lucide-react';
 import { bettingFrozen, calculateAllInOuts, effectiveHoleSize, evaluateWinners, formatBetAmount, formatBlinds, formatPlayerTagAmount, formatPotAmount, formatPotOutcome, formatSessionName, hasSoleDeepestStack, holeCardsComplete, mandatoryCallBlocker, money, parseAmount, positionForSeat, potTotal, RANKS, STREET_LABEL, SUITS } from '@/lib/poker';
 import {
@@ -1421,60 +1422,18 @@ export default function CompactModeView({
                     )}
                   </div>
 
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {[
-                      '7', '8', '9', (cp?.stack || 0) >= 1000 ? 'K' : null,
-                      '4', '5', '6', (cp?.stack || 0) >= 1000000 ? 'M' : null,
-                      '1', '2', '3', '⌫',
-                    ].map((k, idx) => {
-                      if (!k) {
-                        return <div key={`empty-${idx}`} className="py-2.5 rounded-xl border border-transparent" />;
-                      }
-                      const isMult = k === 'K' || k === 'M';
-                      const isBack = k === '⌫';
-                      return (
-                        <button
-                          key={k}
-                          type="button"
-                          disabled={!canRaise || mustAllinToCall || ootPassiveBound}
-                          onClick={() => handleKeypadKey(k)}
-                          className={`py-2.5 rounded-xl font-black text-base shadow transition-transform active:scale-95 disabled:opacity-30 border ${
-                            isMult
-                              ? 'bg-emerald-950/70 active:bg-emerald-900 text-emerald-300 border-emerald-700/60'
-                              : isBack
-                              ? 'bg-rose-950/60 active:bg-rose-900 text-rose-300 border-rose-800/60'
-                              : 'bg-[#1f2632] active:bg-[#2c3647] text-white border-slate-700/80'
-                          }`}
-                        >
-                          {k}
-                        </button>
-                      );
-                    })}
-                    <button
-                      type="button"
-                      disabled={!canRaise || mustAllinToCall || ootPassiveBound}
-                      onClick={() => handleKeypadKey('.')}
-                      className="py-2.5 rounded-xl bg-[#1f2632] active:bg-[#2c3647] text-white font-black text-base shadow border border-slate-700/80 active:scale-95 disabled:opacity-30"
-                    >
-                      .
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!canRaise || mustAllinToCall || ootPassiveBound}
-                      onClick={() => handleKeypadKey('0')}
-                      className="py-2.5 rounded-xl bg-[#1f2632] active:bg-[#2c3647] text-white font-black text-base shadow border border-slate-700/80 active:scale-95 disabled:opacity-30"
-                    >
-                      0
-                    </button>
-                    <button
-                      type="button"
-                      onClick={submitRaise}
-                      disabled={!canRaise || overLimit || mustAllinToCall || ootPassiveBound || !raiseAmount}
-                      className="col-span-2 py-2.5 rounded-xl bg-amber-700 active:bg-amber-600 disabled:opacity-30 disabled:cursor-not-allowed text-white font-black text-sm shadow-md flex items-center justify-center transition-transform active:scale-95"
-                    >
-                      {canCheck ? 'Bet' : 'Raise'}
-                    </button>
-                  </div>
+                  <BetKeypadGrid
+                    onKey={handleKeypadKey}
+                    disabled={!canRaise || mustAllinToCall || ootPassiveBound}
+                  />
+                  <button
+                    type="button"
+                    onClick={submitRaise}
+                    disabled={!canRaise || overLimit || mustAllinToCall || ootPassiveBound || !raiseAmount}
+                    className="w-full py-2.5 rounded-xl bg-amber-700 active:bg-amber-600 disabled:opacity-30 disabled:cursor-not-allowed text-white font-black text-sm shadow-md flex items-center justify-center transition-transform active:scale-95"
+                  >
+                    {canCheck ? 'Bet' : 'Raise'}
+                  </button>
                 </div>
               </>
             )
