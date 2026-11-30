@@ -1401,8 +1401,9 @@ export default function PokerTracker() {
         currentHand?.mode === 'cash' ? { ...e, chips: Number(frozenStacks?.[e.seat]) || 0 } : e
       ));
       const plan = buildBustRecovery(currentHand, busted);
-      const isFreezeout = (currentHand?.tournamentFormat || config?.tournamentFormat || 'freezeout') === 'freezeout';
-      if (!isFreezeout && plan.anyAllowed && busted.length > 0) {
+      // Every bust opens the recovery dialog, freezeouts included: it offers the
+      // allowed re-entry or rebuy, and a freezeout can still keep the game going.
+      if (busted.length > 0) {
         setBustRecovery({ winner: winnerPayload, busted, baseHand: currentHand, appliedHand: res.appliedHand, plan });
       } else {
         endTournament(winnerPayload, currentHand);

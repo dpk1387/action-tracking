@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import BetKeypadGrid from '@/components/poker/BetKeypadGrid';
 import { bettingFrozen, formatBlinds, isBombPotVariant, mandatoryCallBlocker, money, parseAmount, potTotal } from '@/lib/poker';
 import { formatTimer, formatTimerLabel, levelTimerState, scheduledLevelNumber } from '@/lib/levelTimer';
 
@@ -112,16 +113,6 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
     ? `All-in ${money((cp?.currentBet || 0) + (cp?.stack || 0), cur)}`
     : `Straddle ${money(straddleAmt, cur)}`;
 
-  const playerStack = cp ? cp.stack : 0;
-  const showKeypadK = playerStack >= 1000;
-  const showKeypadM = playerStack >= 1000000;
-  const keypadRow1 = ['0', '1', '2', '3', '4', '5', '6'];
-  const keypadRow2 = [
-    '7', '8', '9', '.',
-    ...(showKeypadK ? ['K'] : []),
-    ...(showKeypadM ? ['M'] : []),
-    '⌫',
-  ];
 
   const handleKeypadPress = (key) => {
     if (key === '⌫') {
@@ -354,7 +345,6 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
   const row1GridClass = compact && mobileRow1Cols !== desktopRow1Cols
     ? `${colClassMap[mobileRow1Cols] || 'grid-cols-2'} ${mdColClassMap[desktopRow1Cols] || 'md:grid-cols-3'}`
     : (colClassMap[mobileRow1Cols] || 'grid-cols-2');
-  const keypadRow2Cols = keypadRow2.length === 7 ? 'grid-cols-7' : keypadRow2.length === 6 ? 'grid-cols-6' : 'grid-cols-5';
 
   const isPreflopShortcutsVisible = showRaiseControls
     && hand.street === 'preflop'
@@ -637,39 +627,10 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
                 </div>
               )}
 
-              {/* Mobile/Vertical Keypad: Row 3 = [0-6], Row 4 = [7-9, ., K, (M), delete] */}
+              {/* Mobile keypad: row 1 [0-7], row 2 [8 9 . K ⌫] */}
               {showRaiseControls && (
-                <div className="space-y-1 pt-0.5 md:hidden">
-                  <div className="grid grid-cols-7 gap-1">
-                    {keypadRow1.map((k) => (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => handleKeypadPress(k)}
-                        className="h-9 rounded-md text-xs font-bold bg-[#2a2f37] text-white border border-[#3b434e] active:bg-[#3f4754] flex items-center justify-center cursor-pointer tabular-nums"
-                      >
-                        {k}
-                      </button>
-                    ))}
-                  </div>
-                  <div className={`grid ${keypadRow2Cols} gap-1`}>
-                    {keypadRow2.map((k) => (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => handleKeypadPress(k)}
-                        className={`h-9 rounded-md text-xs font-bold transition-colors flex items-center justify-center cursor-pointer tabular-nums ${
-                          k === 'K' || k === 'M'
-                            ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-700/60 active:bg-emerald-800'
-                            : k === '⌫'
-                            ? 'bg-rose-950/70 text-rose-300 border border-rose-800/60 active:bg-rose-900'
-                            : 'bg-[#2a2f37] text-white border border-[#3b434e] active:bg-[#3f4754]'
-                        }`}
-                      >
-                        {k}
-                      </button>
-                    ))}
-                  </div>
+                <div className="pt-0.5 md:hidden">
+                  <BetKeypadGrid onKey={handleKeypadPress} />
                 </div>
               )}
             </div>

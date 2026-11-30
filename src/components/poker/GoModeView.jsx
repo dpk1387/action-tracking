@@ -1420,20 +1420,6 @@ export default function GoModeView({
                 <ChevronUp size={18} />
               </button>
 
-              {/* Bet / Raise Button */}
-              <button
-                type="button"
-                onClick={handleExecuteRaise}
-                disabled={!raiseInput || parseBetShorthand(raiseInput) < minRaise || (isPL && parseBetShorthand(raiseInput) > effectiveMaxRaise)}
-                className="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-black font-bold text-xs cursor-pointer shadow"
-              >
-                {isPL && raiseInput && parseBetShorthand(raiseInput) > effectiveMaxRaise
-                  ? `Max ${effectiveMaxRaise}`
-                  : (hand?.currentBet || 0) > 0
-                  ? 'Raise'
-                  : 'Bet'}
-              </button>
-
               {/* Quick Reset Min (Shortcut: M) */}
               {canMinRaise && (
                 <button
@@ -1448,6 +1434,21 @@ export default function GoModeView({
                   Min <span className="kbd-shortcut-hint hidden md:inline">(M)</span>
                 </button>
               )}
+
+              {/* Bet / Raise Button */}
+              <button
+                type="button"
+                onClick={handleExecuteRaise}
+                disabled={!raiseInput || parseBetShorthand(raiseInput) < minRaise || (isPL && parseBetShorthand(raiseInput) > effectiveMaxRaise)}
+                className="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-black font-bold text-xs cursor-pointer shadow"
+              >
+                {isPL && raiseInput && parseBetShorthand(raiseInput) > effectiveMaxRaise
+                  ? `Max ${effectiveMaxRaise}`
+                  : (hand?.currentBet || 0) > 0
+                  ? 'Raise'
+                  : 'Bet'}
+              </button>
+
             </div>
           )}
         </div>
