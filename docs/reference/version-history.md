@@ -1,6 +1,6 @@
 # Version History
 
-## v1.11.0 — November 25 to December 2
+## 1.11.0 — PokerStars Export, Sheet Structures and Short Deck
 - **PokerStars `.txt` export** for every mode (Action Tracker, GO, Degen, Bots), alongside CSV and Google Sheets.
 - **Hand history** restores on resume and merges by hand number.
 - **Sheet-driven tournament structures**: Turbo (12 levels), Balanced (16) and Deep (20) come from the shipped sheets.
@@ -10,12 +10,72 @@
 - Docs site rebuilt around task pages.
 - Fixes: all-in-to-call handling, exact stack numbers in Play Bots.
 
-## v1.10.0 — November 20 to 24
+## 1.10.0 — Play Bots, Degen Variants and the GO Variant Picker
 - **Play Bots**: 2–10 seats, four difficulties, ten playstyles, Online/Live tables, bot HUD stats, saved bot sessions, realistic ranges and a faster bot pace.
 - **Degen variants**: Pirate Poker, Naked Hold'em, Mandatory 3-Bet and Mandatory Raise; degen variants stay out of GO Mode.
 - **GO Mode**: variant picker covering all Hold'em and Omaha variants, per-player display settings, busted-player buy-backs, PIN and hold-to-reveal privacy.
 - **Bomb pots**, custom numeric keypad for bet sizing, chip-denomination rounding, and an installable offline app.
 
-## v1.9.0 — November 19
+## 1.9.0 — GO Mode Hand-Off Fixes and Naked Hold'em
 - GO Mode hand-off and betting fixes.
 - **Naked Hold'em** replaces the earlier Showtime name.
+
+## 1.8.0 — 2026-11-17 — GO Mode and Degen Variants
+
+- **Added GO Mode (Deckless Pass & Play)**
+  - Pass-and-play on a single shared device with auto-dealt hole cards, hold-to-open turn transitions, card reveal controls, optional 3-digit Hole Card PINs, idle auto-lock, and opponent **Stack Approximation** rounding.
+  - Expanded support across 10 poker variants (`NLH`, `PLO4`, `PLO5`, `PLO6`, `PLO8`, `Short Deck (6+)`, `Pineapple`, `Crazy Pineapple`, `Lazy Pineapple`, and `Super Hold'em`).
+- **Added Degen Variants (NLH)**
+  - Added special No-Limit Hold'em house-game variants including **2nd Best**, **3-2-1**, **Ocean**, **Naked Hold 'Em** (Showtime), **Pirate Poker**, **Mandatory 3-Bet**, **Mandatory Raise**, **Red River**, **Win the Button**, **Deuces Wild**, **Bomb Pot**, and **Double Board Bomb Pot**.
+- **Improved Card Entry**
+  - Visual rank-and-suit keypads prevent duplicate cards and support multi-card variants and extra community streets.
+- **Improved All-In & Showdown Handling**
+  - Clearer win/chop percentages, dirty outs, winning-card highlights, and a dedicated **All-In View** showing players, boards, pots, and payouts.
+- **Added Firebase Account Support**
+  - Supports Google sign-in, email/password accounts, password resets, sign-out, and cloud-synced saved sessions.
+- **Added Completed-Session & Hand-History Archiving**
+  - Dedicated home screen tabs for **In Progress**, **Complete Sessions**, **Bot Sessions**, and **Hand Histories**, plus `.txt` (PokerStars), `.csv`, and Google Sheets exports.
+- **Expanded Tournament Setup & Display Settings**
+  - Blind schedule generator (**Turbo**, **Balanced**, **Deep**), color-up breaks, steepness-based payout generator with bracketed ranges, saved `.json` presets, session naming, Big Blind stack units, 4-color decks, position/amount toggles, and **All Action / Last Action Only** display modes.
+
+## 1.7.0 — 2026-11-05 — Tracker Features and Tournament Improvements
+
+- Added **Compact Mode** for mobile-friendly tracking, inline card entry, and desktop keyboard shortcuts.
+- Added **Temporary Game (`Temp Game`)** scheduling in cash games with interval/hand triggers, overlap checks, and one-click revert.
+- Added **Big Blinds (`BB`)** display option for stacks and betting amounts.
+- Added **Google Sheets** hand-history export.
+- Added support for **multiple active tournaments** in Tournament Director, plus deferred ITM roster entry, configurable rebuy rules, searchable bust selection, and **color-up breaks** with chip races.
+- Refined multi-board all-in runouts, winner/equity displays, typography, and number formatting.
+
+## 1.6.0 — 2026-10-25 — Director Mode Support and Ante Structures
+
+- Added saving and resuming for **Tournament Director** sessions.
+- Improved Mystery Bounty envelope generation and payout configuration.
+- Updated preflop minimum-raise calculations for live multi-blind games.
+- Added **Run It 2x** and **Run It 3x** for eligible cash-game all-ins.
+- Redesigned All-In, **TV View**, and **Spectator View** layouts.
+
+## 1.5.0-beta — 2026-10-23 — Director Mode and Blind Structure Improvements
+
+- Added initial Tournament Director support and session filtering.
+- Added **Button Ante** and **Big Blind Half Ante** structures, plus triple-board (`3`-board) handling.
+
+## 1.4.0-beta — 2026-10-20 — Tournament Management and Variant Support
+
+- Added director management tools, variant/side-game configuration, and Mystery Bounty tracking.
+
+## 1.3.0-beta — 2026-10-12 — Poker Logic and Betting Refinement
+
+- Refined betting-state checks, chip racing calculations, and table styling.
+
+## 1.2.0-beta — 2026-10-12 — All-In Animation and Game-State Fixes
+
+- Fixed all-in card animations and resolved table state edge cases.
+
+## 1.1.0-beta — 2026-10-12 — UI and Default-State Refinements
+
+- Updated readability, layout styling, and stack display defaults.
+
+## 1.0.0 — 2026-10-12 — Initial Stable Release
+
+- Launched the initial browser-based poker action tracker core and table interface.

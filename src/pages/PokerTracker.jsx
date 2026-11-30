@@ -3040,7 +3040,7 @@ export default function PokerTracker() {
             {hand.phase !== 'awarded' ? (
               <div className={isFullScreen ? 'space-y-1.5 lg:space-y-2' : 'space-y-3'}>
                 {/* 1. Primary Action Buttons right next to Table / List View */}
-                <ActionRecorder hand={hand} onAction={handleAction} onUndo={handleUndo} canUndo={history.length > 0} onSelectRedRiverColor={handleSelectRedRiverColor} compact={isFullScreen} now={now} />
+                <ActionRecorder hand={hand} onAction={handleAction} onUndo={handleUndo} canUndo={history.length > 0} onSelectRedRiverColor={handleSelectRedRiverColor} compact={isFullScreen} now={now} hideAmounts={hideAmounts} />
                 {actionError && <div className="text-sm text-rose-400">{actionError}</div>}
 
                 {/* Out of Turn directly below betting buttons (hidden on mobile fullscreen to keep zero-scroll fit) */}
