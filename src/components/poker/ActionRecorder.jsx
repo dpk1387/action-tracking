@@ -11,7 +11,7 @@ function KeyBadge({ label }) {
   );
 }
 
-export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false, onSelectRedRiverColor, compact = false, now: nowProp = null }) {
+export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false, onSelectRedRiverColor, compact = false, now: nowProp = null, hideAmounts = false }) {
   const [amount, setAmount] = useState('');
   const [muckArmed, setMuckArmed] = useState(false);
   const [isDesktop, setIsDesktop] = useState(() => {
@@ -87,7 +87,10 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
     : canCoverPot
     ? () => onAction(isBet ? 'bet' : 'raise', potRaiseTo)
     : () => onAction('allin');
-  const potLabel = !othersHaveChips ? `Call ${money(callAmt, cur)}` : canCoverPot ? `Pot ${money(potRaiseTo, cur)}` : `All-in ${money(maxTotalCommitment, cur)}`;
+  // With amounts hidden the all-in button stays a plain label: showing the size would leak the stack.
+  const hideAmts = hideAmounts || hand.hideAmounts === true;
+  const allinLabel = hideAmts ? 'All-in' : `All-in ${money(maxTotalCommitment, cur)}`;
+  const potLabel = !othersHaveChips ? `Call ${money(callAmt, cur)}` : canCoverPot ? `Pot ${money(potRaiseTo, cur)}` : allinLabel;
   const overLimit = isPL && amount !== '' && (parseAmount(amount) ?? 0) > potRaiseTo;
 
   const flSize = (hand.street === 'preflop' || hand.street === 'flop') ? (hand.smallBet || hand.bigBlind) : (hand.bigBet || hand.bigBlind * 2);
@@ -379,7 +382,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
           disabled={!mustAllinToCall && ootPassiveBound}
           className={`${widthCls} rounded-lg bg-[#c94c4c] hover:bg-[#d95959] text-white text-xs sm:text-sm px-2.5 sm:px-3 py-2 min-h-[38px] disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer whitespace-nowrap tabular-nums ${className}`}
         >
-          <span>{mustAllinToCall ? `All-in ${money(maxTotalCommitment, cur)}` : potLabel}</span>
+          <span>{mustAllinToCall ? allinLabel : potLabel}</span>
           <KeyBadge label="P" />
         </button>
       );
@@ -390,7 +393,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
         disabled={!mustAllinToCall && ootPassiveBound}
         className={`${widthCls} rounded-lg bg-[#c94c4c] hover:bg-[#d95959] text-white text-xs sm:text-sm px-2.5 sm:px-3 py-2 min-h-[38px] disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer whitespace-nowrap tabular-nums ${className}`}
       >
-        <span>All-in {money(maxTotalCommitment, cur)}</span>
+        <span>{allinLabel}</span>
         <KeyBadge label="⇧A" />
       </button>
     );
@@ -464,7 +467,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
             title={mandatoryBlock ? mandatoryBlock.reason : ''}
             className="rounded-lg bg-[#c94c4c] hover:bg-[#d95959] text-white text-xs sm:text-sm px-2.5 sm:px-3 py-2 min-h-[38px] disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer whitespace-nowrap tabular-nums"
           >
-            <span className="truncate">All-in {money(maxTotalCommitment, cur)}</span>
+            <span className="truncate">{allinLabel}</span>
             <KeyBadge label="⇧A" />
           </button>
         </div>

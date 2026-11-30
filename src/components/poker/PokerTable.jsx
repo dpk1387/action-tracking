@@ -287,9 +287,9 @@ export default function PokerTable({
             : la.type === 'bb'
             ? `BB ${formatBetAmount(la.amount, cur, hand, activeUnit)}`
             : la.type === 'ante'
-            ? (isShortDeckTable ? '' : `Ante ${formatBetAmount(la.amount, cur, hand, activeUnit)}`)
+            ? (isShortDeckTable ? 'Waiting for the rest of the players' : `Ante ${formatBetAmount(la.amount, cur, hand, activeUnit)}`)
             : la.type === 'btn_ante'
-            ? (isShortDeckTable ? '' : `BTN ${formatBetAmount(la.amount, cur, hand, activeUnit)}`)
+            ? `BTN ${formatBetAmount(la.amount, cur, hand, activeUnit)}`
             : la.type === '3b'
             ? `3B ${formatBetAmount(la.amount, cur, hand, activeUnit)}`
             : la.type === '4b'
@@ -299,9 +299,14 @@ export default function PokerTable({
           ? (actionEnded && isSoleDeepest ? '' : 'All-in')
           : 'Waiting';
 
+        // An all-in that puts in more than the current bet reads as a raise; one that only
+        // reaches the bet is a call, so it should not borrow the all-in red styling.
+        const allinRaise = la?.type === 'allin' && Boolean(la?.didIncrease);
+        const allinCall = la?.type === 'allin' && !la?.didIncrease;
         const isLastActionOnly = actionDisplayMode === 'last_action' || actionDisplayMode === 'last_only';
         const lastActionPlayerName = getLastActionPlayerName(hand);
         const displayLaText = isLastActionOnly ? (p.name === lastActionPlayerName ? laText : '') : laText;
+        const isLongStatus = displayLaText === 'Waiting for the rest of the players';
         const showBetChip = isLastActionOnly ? (p.name === lastActionPlayerName) : true;
 
         return (
@@ -388,7 +393,13 @@ export default function PokerTable({
                 {displayLaText ? (
                   <div className="mt-1 flex items-center justify-center">
                     <span className={`px-2 py-0.5 rounded-md text-xs font-medium tracking-tight shadow-sm transition-all ${
-                      atRisk || isAllInPlayer
+                      isLongStatus
+                        ? 'text-[9px] leading-tight whitespace-normal text-center max-w-[92px] bg-slate-800 text-slate-300 border border-slate-700'
+                        : allinRaise
+                        ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 text-slate-950 font-medium border border-yellow-200 shadow-[0_0_8px_rgba(245,158,11,0.35)]'
+                        : allinCall
+                        ? 'bg-emerald-500 text-slate-950 font-medium border border-emerald-300'
+                        : atRisk || isAllInPlayer
                         ? 'bg-rose-600 text-white border border-rose-400 shadow-[0_0_8px_rgba(225,29,72,0.4)]'
                         : la?.type === 'bet' || la?.type === 'raise' || la?.type === '3b' || la?.type === '4b' || la?.type === 'straddle' || la?.type === 'kill'
                         ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 text-slate-950 font-medium border border-yellow-200 shadow-[0_0_8px_rgba(245,158,11,0.35)]'
@@ -465,10 +476,13 @@ export default function PokerTable({
               </div>
             </div>
 
-            {/* Dedicated High-Visibility Felt Bet Chip in front of player */}
+            {/* Dedicated High-Visibility Felt Bet Chip in front of player.
+                A folder keeps the chip showing what they put in this street; it
+                disappears when the next street is dealt or the hand ends. */}
             {(() => {
               const displayBet = hideAmounts ? (p.currentBet || 0) : getDisplayStreetBet(hand, p);
-              if (!(displayBet > 0) || folded || !showBetChip) return null;
+              const handOver = hand.phase === 'ended' || hand.phase === 'awarded';
+              if (!(displayBet > 0) || handOver || !showBetChip) return null;
               return (
                 <div
                   className="absolute z-20 pointer-events-none transition-all duration-300 -translate-x-1/2 -translate-y-1/2"
