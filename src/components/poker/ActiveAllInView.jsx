@@ -4,11 +4,10 @@ import { parseCards, variantRanks, calcEquity, effectiveHoleSize, formatKM } fro
 import AllInView from '@/components/poker/AllInView';
 
 const SUITS = ['s', 'h', 'd', 'c'];
-const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K', 'A'];
 
-function getFullDeck() {
+function getFullDeck(variant) {
   const d = [];
-  RANKS.forEach((r) => SUITS.forEach((s) => d.push(`${r}${s}`)));
+  variantRanks(variant || 'nlh').forEach((r) => SUITS.forEach((s) => d.push(`${r}${s}`)));
   return d;
 }
 
@@ -136,7 +135,7 @@ export default function ActiveAllInView({
   // Quick Deal Board functions
   const dealBoardCards = (targetCount) => {
     const used = getUsedCards();
-    const available = getFullDeck().filter((c) => !used.has(c.toLowerCase()));
+    const available = getFullDeck(variant).filter((c) => !used.has(c.toLowerCase()));
     // Shuffle available
     for (let i = available.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -155,7 +154,7 @@ export default function ActiveAllInView({
 
   const handleDealRandomHoles = () => {
     const used = getUsedCards();
-    const available = getFullDeck().filter((c) => !used.has(c.toLowerCase()));
+    const available = getFullDeck(variant).filter((c) => !used.has(c.toLowerCase()));
     for (let i = available.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [available[i], available[j]] = [available[j], available[i]];

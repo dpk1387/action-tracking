@@ -1,20 +1,21 @@
 # Version History
 
-## Latest
-- **Degen Variants**: 12 Hold'em house games in Action Tracker, with their own boards, discards, exposure and showdown rules.
-- **Play Bots**: 2–10 seats, four difficulties, ten playstyles, Online/Live tables, bot HUD stats and saved sessions.
-- **PokerStars .txt export**: hand histories export in PokerStars format for GTO Wizard-class parsers, plus CSV and Google Sheets.
-- **Sheet-based tournament structures**: Turbo (12), Balanced (16) and Deep (20) presets come from the shipped schedules, and short deck derives its ante and button post from those same sheet columns.
-- **Short deck (6+)**: schedule-driven antes across Action Tracker, GO Mode and hand exports; no small/big blind fallback.
-- **Sessions**: hand history persists across save/resume, with a merge by hand number.
-- **Tournament Director**: multi-table clock, payouts, bounties, TV View, scheduled breaks and color-ups.
-- **All-in handling**: uncalled excess returned only to the deepest stack; equity shown only once betting closes.
+## v1.11.0 — November 25 to December 2
+- **PokerStars `.txt` export** for every mode (Action Tracker, GO, Degen, Bots), alongside CSV and Google Sheets.
+- **Hand history** restores on resume and merges by hand number.
+- **Sheet-driven tournament structures**: Turbo (12 levels), Balanced (16) and Deep (20) come from the shipped sheets.
+- **Short deck**: the sheet's small blind column is the per-player ante and the big blind column is the button's total; the table shows only the dealer badge.
+- **GO Mode**: last raise shown before the current pot, rebuy button whenever the structure offers rebuys or an add-on, re-entry offered after every bust, phone full-screen vertical layout.
+- **Action Tracker**: Min placed before the amount field, eight-column on-screen keypad, multiplier shortcuts rounded to the lowest chip in play.
+- Docs site rebuilt around task pages.
+- Fixes: all-in-to-call handling, exact stack numbers in Play Bots.
 
-## Earlier milestones
-- GO Mode pass-and-play with hold-to-open handoffs, PIN protection and stack approximation.
-- Cash side games: Kill Pot, 7-2, Stand Up / Nit Game.
-- Bomb pots, double and triple boards, temp games, Run It 2x/3x.
-- Action clock and time banks.
-- Fixed Limit, Pot Limit and No Limit across Hold'em and Omaha variants.
+## v1.10.0 — November 20 to 24
+- **Play Bots**: 2–10 seats, four difficulties, ten playstyles, Online/Live tables, bot HUD stats, saved bot sessions, realistic ranges and a faster bot pace.
+- **Degen variants**: Pirate Poker, Naked Hold'em, Mandatory 3-Bet and Mandatory Raise; degen variants stay out of GO Mode.
+- **GO Mode**: variant picker covering all Hold'em and Omaha variants, per-player display settings, busted-player buy-backs, PIN and hold-to-reveal privacy.
+- **Bomb pots**, custom numeric keypad for bet sizing, chip-denomination rounding, and an installable offline app.
 
-_See the repository history on GitHub for detailed per-release notes._
+## v1.9.0 — November 19
+- GO Mode hand-off and betting fixes.
+- **Naked Hold'em** replaces the earlier Showtime name.

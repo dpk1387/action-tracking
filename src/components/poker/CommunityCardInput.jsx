@@ -8,7 +8,8 @@ const SUIT_INFO = {
   c: { symbol: '♣', color: 'text-emerald-400', bg: 'bg-emerald-950/80 border-emerald-700/80' },
 };
 
-const RANKS = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'];
+// Short deck has no 2-5, so those ranks are not offered at all (descending, as shown in the keypad).
+const ranksForVariant = (variant) => [...variantRanks(variant)].reverse();
 
 export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillBoard, holeCards = {}, onRunIt, onDealBoard, onEndHand }) {
   const [textA, setTextA] = useState('');
@@ -17,6 +18,7 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
   const [multiText, setMultiText] = useState('');
   const [activeTarget, setActiveTarget] = useState('A'); // 'A' | 'B' | 'C' | 'multi'
   const [selectedRank, setSelectedRank] = useState('A');
+  const RANKS = React.useMemo(() => ranksForVariant(hand?.variant), [hand?.variant]);
   const [error, setError] = useState('');
 
   const usedCardsSet = React.useMemo(() => {
@@ -322,7 +324,7 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
         </div>
 
         {/* Rank Row */}
-        <div className="grid grid-cols-13 gap-1">
+        <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${RANKS.length}, minmax(0, 1fr))` }}>
           {RANKS.map((r) => (
             <button
               key={r}

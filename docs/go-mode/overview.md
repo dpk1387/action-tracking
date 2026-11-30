@@ -29,4 +29,4 @@
 
 ## Launching
 - **Start Poker → GO Mode**, pick a variant, set seats (2–10) and cash or tournament, then **Save & Start Game**.
-- Mid-session: **Advanced → GO Mode** switches an Action Tracker session into pass-and-play and back.
+- A session stays in the mode it was started in; start a new GO Mode session from **Start Poker → GO Mode**.

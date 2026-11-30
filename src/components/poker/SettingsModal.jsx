@@ -200,6 +200,22 @@ export default function SettingsModal({
 
         <div className={rowBorder}>
           <div>
+            <div className="font-bold text-white">Stacks Row</div>
+            <div className="text-[11px] text-slate-400">Show every player's stack in a row under the table</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onUpdateSettings({ showStacksRow: !settings.showStacksRow })}
+            className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer border ${
+              settings.showStacksRow ? 'bg-amber-500/20 text-amber-300 border-amber-500/50' : 'bg-slate-800 text-slate-300 border-slate-700'
+            }`}
+          >
+            {settings.showStacksRow ? 'Shown' : 'Hidden'}
+          </button>
+        </div>
+
+        <div className={rowBorder}>
+          <div>
             <div className="font-bold text-white">Action Display</div>
             <div className="text-[11px] text-slate-400">Show all actions or last action only</div>
           </div>

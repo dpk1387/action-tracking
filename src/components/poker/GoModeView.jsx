@@ -11,7 +11,6 @@ import {
   SlidersHorizontal,
   History,
   LogOut,
-  RefreshCw,
   Pause,
   Play,
   Rewind,
@@ -112,7 +111,6 @@ export default function GoModeView({
   onOpenRebuy,
   onOpenReentry,
   onEndSession,
-  onToggleGoMode,
   showPosition = true,
   timerPaused = false,
   timerCanNudge = false,
@@ -695,7 +693,7 @@ export default function GoModeView({
               </button>
             )}
 
-            {(hand?.mode === 'tournament' || onToggleGoMode || onOpenStructureSetup) && (
+            {(hand?.mode === 'tournament' || onOpenStructureSetup) && (
               <button
                 type="button"
                 onClick={() => setShowAdvanced((v) => !v)}
@@ -743,18 +741,6 @@ export default function GoModeView({
               );
             })()}
 
-            {onToggleGoMode && (
-              <button
-                type="button"
-                onClick={onToggleGoMode}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 transition-colors cursor-pointer shadow"
-                title="Switch between GO Mode and Action Tracking Mode"
-              >
-                <RefreshCw size={12} />
-                <span>Switch Mode</span>
-              </button>
-            )}
-
             {onOpenStructureSetup && (
               <button
                 type="button"
@@ -790,7 +776,7 @@ export default function GoModeView({
             onPointerLeave={endHoldPeek}
             onPointerCancel={endHoldPeek}
             onContextMenu={(e) => e.preventDefault()}
-            title={peekIsHold ? 'Hold to peek at your cards' : 'Tap to show your cards'}
+            title="Hold to show your cards"
             className={`flex items-center gap-1.5 px-2.5 py-2 sm:px-3 sm:py-1.5 rounded-xl font-extrabold text-[11px] sm:text-xs transition-all cursor-pointer border ${
               peekCards
                 ? 'bg-amber-400 text-black border-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.5)] scale-105'

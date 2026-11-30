@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import BetKeypadGrid from '@/components/poker/BetKeypadGrid';
 import { Maximize2, Undo2, Clock, ArrowRight, Zap, CheckCircle2, RotateCcw } from 'lucide-react';
-import { bettingFrozen, calculateAllInOuts, effectiveHoleSize, evaluateWinners, formatBetAmount, formatBlinds, formatPlayerTagAmount, formatPotAmount, formatPotOutcome, formatSessionName, hasSoleDeepestStack, holeCardsComplete, mandatoryCallBlocker, money, parseAmount, positionForSeat, potTotal, RANKS, STREET_LABEL, SUITS } from '@/lib/poker';
+import { bettingFrozen, calculateAllInOuts, effectiveHoleSize, evaluateWinners, formatBetAmount, formatBlinds, formatPlayerTagAmount, formatPotAmount, formatPotOutcome, formatSessionName, hasSoleDeepestStack, holeCardsComplete, mandatoryCallBlocker, money, parseAmount, positionForSeat, potTotal, RANKS, STREET_LABEL, SUITS, variantRanks } from '@/lib/poker';
 import {
   levelTimerState,
   formatTimer,
@@ -88,6 +88,8 @@ export default function CompactModeView({
   const isOcean = hand?.variant === 'ocean';
   const isRedRiver = hand?.variant === 'red_river';
   const targetBoardLen = (is321 || isOcean) ? 6 : 5;
+  // Short deck has no 2-5; the pickers show only the ranks in play.
+  const variantRankRow = [...variantRanks(hand?.variant || 'nlh')].reverse();
 
   useEffect(() => {
     setRaiseAmount('');
@@ -986,8 +988,8 @@ export default function CompactModeView({
               </div>
 
               {/* Rank Row */}
-              <div className="grid grid-cols-13 gap-1">
-                {['A','K','Q','J','T','9','8','7','6','5','4','3','2'].map((r) => {
+              <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${variantRankRow.length}, minmax(0, 1fr))` }}>
+                {variantRankRow.map((r) => {
                   const isSelected = selectedRank === r;
                   return (
                     <button
@@ -1179,8 +1181,8 @@ export default function CompactModeView({
                     Undo Card
                   </button>
                 </div>
-                <div className="grid grid-cols-13 gap-1">
-                  {['A','K','Q','J','T','9','8','7','6','5','4','3','2'].map((r) => (
+                <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${variantRankRow.length}, minmax(0, 1fr))` }}>
+                  {variantRankRow.map((r) => (
                     <button
                       key={r}
                       type="button"

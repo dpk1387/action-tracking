@@ -1,4 +1,4 @@
-# Poker Action Tracker & Tournament Director
+# Poker Action Tracker
 
 User documentation for tracking live poker hands, running pass-and-play home games, practicing against bots, and directing tournaments.
 

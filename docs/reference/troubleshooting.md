@@ -7,7 +7,7 @@ Resuming a saved session restores its hand history; hands from before the save s
 The clock only runs while the table is active and unpaused. In tournaments check whether **Pause** is on, and use **Next level** or **Set level** to move manually; a saved session's clock resets to the stored time on load.
 
 ## Short deck shows no big blind
-Short deck has no blinds: seat badges show **Ante _<amount>** and the button shows **BTN _<amount>**. If both are missing, the active level's small blind (ante) or big blind (button total) is zero — fix the level in the blind schedule.
+Short deck has no blinds: only the dealer badge (**D**) is shown, and everyone posts the per-player ante from the blind schedule. If nothing is posted, the active level's small blind (ante) or big blind (button total) is zero — fix the level in the blind schedule.
 
 ## Ante looks doubled for the button
 The button's commitment is the ante plus the extra button post. That total is the schedule's big blind column by design; the other players post only the small blind column.

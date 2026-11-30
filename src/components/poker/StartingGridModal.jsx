@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { X, Trash2 } from 'lucide-react';
 import { SUIT_SYMBOL, rankDisplay, variantRanks } from '@/lib/poker';
 
-const MATRIX_RANKS = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'];
+
 const SUITS = [
   { key: 's', symbol: '♠', label: 'Spades', textClass: 'text-slate-100', btnClass: 'bg-slate-800 border-slate-600 hover:bg-slate-700' },
   { key: 'h', symbol: '♥', label: 'Hearts', textClass: 'text-rose-400', btnClass: 'bg-rose-950/75 border-rose-700/75 hover:bg-rose-900/75' },
@@ -28,6 +28,8 @@ export default function StartingGridModal({
 }) {
   const players = hand?.players || [];
   const allowedRanks = useMemo(() => new Set(variantRanks(hand?.variant || 'nlh')), [hand?.variant]);
+  // Short deck has no 2-5, so the matrix is 9x9 there instead of greying out four rows.
+  const MATRIX_RANKS = useMemo(() => [...variantRanks(hand?.variant || 'nlh')].reverse(), [hand?.variant]);
 
   const [selectedPid, setSelectedPid] = useState(initialPlayerId ?? players[0]?.id ?? null);
   const [selectedCombo, setSelectedCombo] = useState(null); // { r1, r2, kind: 'pair' | 'suited' | 'offsuit', label }
@@ -269,7 +271,10 @@ export default function StartingGridModal({
 
           {/* 13x13 Starting Hand Matrix */}
           <div className="rounded-lg bg-[#0b0e14] border border-slate-800 p-1.5 overflow-x-auto">
-            <div className="grid grid-cols-13 gap-0.5 min-w-[440px]">
+            <div
+              className="grid gap-0.5"
+              style={{ gridTemplateColumns: `repeat(${MATRIX_RANKS.length}, minmax(0, 1fr))`, minWidth: MATRIX_RANKS.length > 10 ? 440 : 320 }}
+            >
               {MATRIX_RANKS.map((rRow, i) =>
                 MATRIX_RANKS.map((rCol, j) => {
                   const isPair = i === j;

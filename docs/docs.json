@@ -12,7 +12,7 @@
       {
         "group": "Getting Started",
         "pages": [
-          "README",
+          "index",
           "getting-started/quickstart",
           "getting-started/interface-overview",
           "getting-started/choosing-a-mode"
