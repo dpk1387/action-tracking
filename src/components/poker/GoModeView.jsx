@@ -110,7 +110,9 @@ export default function GoModeView({
   onOpenSettings,
   onOpenStructureSetup,
   onOpenRebuy,
+  rebuyBlockedReason = null,
   onOpenReentry,
+  reentryBlockedReason = null,
   onEndSession,
   showPosition = true,
   timerPaused = false,
@@ -710,9 +712,14 @@ export default function GoModeView({
             {onOpenRebuy && (
               <button
                 type="button"
-                onClick={onOpenRebuy}
-                className="flex items-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-700/60 transition-colors cursor-pointer font-bold text-xs"
-                title="Tournament rebuy / add-on"
+                onClick={rebuyBlockedReason ? undefined : onOpenRebuy}
+                disabled={Boolean(rebuyBlockedReason)}
+                className={`flex items-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-lg bg-slate-800 border font-bold text-xs transition-colors ${
+                  rebuyBlockedReason
+                    ? 'border-slate-700/60 text-slate-500 opacity-50 cursor-not-allowed'
+                    : 'hover:bg-slate-700 text-emerald-300 border-emerald-700/60 cursor-pointer'
+                }`}
+                title={rebuyBlockedReason || 'Tournament rebuy / add-on'}
               >
                 <RotateCcw size={13} />
                 <span className="hidden sm:inline">Rebuy</span>
@@ -722,9 +729,14 @@ export default function GoModeView({
             {onOpenReentry && (
               <button
                 type="button"
-                onClick={onOpenReentry}
-                className="flex items-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-700/60 transition-colors cursor-pointer font-bold text-xs"
-                title="Re-enter a busted player"
+                onClick={reentryBlockedReason ? undefined : onOpenReentry}
+                disabled={Boolean(reentryBlockedReason)}
+                className={`flex items-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-lg bg-slate-800 border font-bold text-xs transition-colors ${
+                  reentryBlockedReason
+                    ? 'border-slate-700/60 text-slate-500 opacity-50 cursor-not-allowed'
+                    : 'hover:bg-slate-700 text-emerald-300 border-emerald-700/60 cursor-pointer'
+                }`}
+                title={reentryBlockedReason || 'Re-enter a busted player'}
               >
                 <UserPlus size={13} />
                 <span className="hidden sm:inline">Re-entry</span>
@@ -1123,7 +1135,16 @@ export default function GoModeView({
             {/* CENTER-RIGHT: Pot Size + Last Raise Info & Community Board */}
             <div className="space-y-2 sm:space-y-3 text-center md:text-right md:pl-2">
               <div className="flex flex-wrap items-start justify-center md:justify-end gap-4">
-                {/* Last Raise / Bet Info (left of the Current Pot) */}
+                {/* Current Pot first, then the last raise/bet that got it there */}
+                <div>
+                  <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                    Current Pot
+                  </div>
+                  <div className="text-3xl sm:text-4xl font-black text-amber-300 font-mono tracking-tight drop-shadow-md">
+                    {formatPotAmount(potTotal, cur, hand, activeUnit)}
+                  </div>
+                </div>
+                {/* Last Raise / Bet Info, right of the Current Pot */}
                 <div className="bg-[#19202b] border border-slate-700/80 rounded-2xl px-3 py-2 text-left min-w-[130px]">
                   <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">
                     Last Raise
@@ -1147,14 +1168,6 @@ export default function GoModeView({
                   ) : (
                     <div className="text-xs font-semibold text-slate-500">None</div>
                   )}
-                </div>
-                <div>
-                  <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                    Current Pot
-                  </div>
-                  <div className="text-3xl sm:text-4xl font-black text-amber-300 font-mono tracking-tight drop-shadow-md">
-                    {formatPotAmount(potTotal, cur, hand, activeUnit)}
-                  </div>
                 </div>
               </div>
 
