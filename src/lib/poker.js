@@ -1727,6 +1727,9 @@ export function normalizeActionsForDisplay(hand, rawHistory, seatedPlayersInput,
         amount: displayAmount,
         callAmount: displayType === 'call' ? displayAdded : displayBetTo,
         raiseLevel: displayRaiseLevel,
+        // Whether this action put in more than the bet it faced: an all-in that
+        // does so is a raise, otherwise it is a call.
+        didIncrease: Boolean(rawBetTo > facingBefore),
         rawType,
         rawAction: nextAct.rawAction,
         rawAmount: nextAct.rawAmount,
@@ -1877,6 +1880,7 @@ export function normalizeHandActions(hand, options = {}) {
           amount: normLa.amount,
           ...(normLa.type === 'call' ? { callAmount: normLa.callAmount } : {}),
           raiseLevel: normLa.raiseLevel ?? nextP.lastAction.raiseLevel,
+          didIncrease: normLa.didIncrease ?? nextP.lastAction.didIncrease,
           isEffective: !hideAmounts,
         };
       }

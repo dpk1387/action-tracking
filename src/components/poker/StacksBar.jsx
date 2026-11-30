@@ -156,6 +156,9 @@ export default function StacksBar({
   const activeUnit = displayUnit || hand?.displayUnit || 'chips';
 
   const formatStackAmount = (val, cur) => {
+    // The stacks row is a reference readout, so chips mode shows the exact count
+    // instead of the K/M shorthand used on the player tags.
+    if (activeUnit === 'chips') return money(val, cur || effectiveCurrency);
     return formatPlayerTagAmount(val, cur || effectiveCurrency, hand, false, activeUnit);
   };
 

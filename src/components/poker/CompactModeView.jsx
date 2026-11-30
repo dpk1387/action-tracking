@@ -1297,7 +1297,7 @@ export default function CompactModeView({
                 onClick={submitAllin}
                 className="py-3 px-2 rounded-xl bg-gradient-to-r from-rose-900 to-rose-700 hover:from-rose-800 hover:to-rose-600 text-white font-extrabold text-sm shadow-md flex items-center justify-center border border-rose-500/60 cursor-pointer"
               >
-                <span>All-in {money(maxTotalCommitment, cur)}</span>
+                <span>{hideAmounts ? 'All-in' : `All-in ${money(maxTotalCommitment, cur)}`}</span>
                 <KeyBadge label="⇧A" />
               </button>
             </div>
