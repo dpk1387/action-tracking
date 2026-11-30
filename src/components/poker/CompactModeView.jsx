@@ -1346,6 +1346,18 @@ export default function CompactModeView({
               <>
                 {/* Desktop Bet/Raise input + buttons */}
                 <div className="hidden sm:grid sm:grid-cols-12 gap-2 items-center">
+                  {showMinRaise && (
+                    <div className="sm:col-span-4">
+                      <button
+                        type="button"
+                        onClick={submitMinRaise}
+                        className="w-full py-2.5 px-2 rounded-xl bg-[#2e3746] hover:bg-[#3b4759] text-slate-200 font-bold text-xs shadow-md flex items-center justify-center border border-slate-600 cursor-pointer transition-colors truncate"
+                      >
+                        <span className="truncate">{minRaiseLabel}</span>
+                        <KeyBadge label="M" />
+                      </button>
+                    </div>
+                  )}
                   <div className={`${showMinRaise ? 'sm:col-span-8' : 'sm:col-span-12'} flex items-center gap-1.5`}>
                     <input
                       ref={raiseInputRef}
@@ -1376,23 +1388,20 @@ export default function CompactModeView({
                     </button>
                   </div>
 
-                  {showMinRaise && (
-                    <div className="sm:col-span-4">
-                      <button
-                        type="button"
-                        onClick={submitMinRaise}
-                        className="w-full py-2.5 px-2 rounded-xl bg-[#2e3746] hover:bg-[#3b4759] text-slate-200 font-bold text-xs shadow-md flex items-center justify-center border border-slate-600 cursor-pointer transition-colors truncate"
-                      >
-                        <span className="truncate">{minRaiseLabel}</span>
-                        <KeyBadge label="M" />
-                      </button>
-                    </div>
-                  )}
                 </div>
 
                 {/* Mobile-only Bet Sizing Keypad */}
                 <div className="flex flex-col gap-2 sm:hidden">
                   <div className="flex items-center gap-1.5">
+                    {showMinRaise && (
+                      <button
+                        type="button"
+                        onClick={submitMinRaise}
+                        className="py-2 px-3 rounded-xl bg-[#2e3746] active:bg-[#3b4759] text-slate-200 font-bold text-xs shadow-md border border-slate-600 shrink-0"
+                      >
+                        {minRaiseLabel}
+                      </button>
+                    )}
                     <div
                       className={`flex-1 rounded-xl bg-[#11141b] border px-3 py-2 font-mono text-base font-black flex items-center justify-between shadow-inner ${
                         overLimit ? 'border-rose-500 text-rose-300' : 'border-slate-700 text-white'
@@ -1411,15 +1420,6 @@ export default function CompactModeView({
                         </button>
                       )}
                     </div>
-                    {showMinRaise && (
-                      <button
-                        type="button"
-                        onClick={submitMinRaise}
-                        className="py-2 px-3 rounded-xl bg-[#2e3746] active:bg-[#3b4759] text-slate-200 font-bold text-xs shadow-md border border-slate-600 shrink-0"
-                      >
-                        {minRaiseLabel}
-                      </button>
-                    )}
                   </div>
 
                   <BetKeypadGrid
