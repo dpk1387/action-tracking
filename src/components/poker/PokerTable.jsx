@@ -287,9 +287,9 @@ export default function PokerTable({
             : la.type === 'bb'
             ? `BB ${formatBetAmount(la.amount, cur, hand, activeUnit)}`
             : la.type === 'ante'
-            ? `Ante ${formatBetAmount(la.amount, cur, hand, activeUnit)}`
+            ? (isShortDeckTable ? '' : `Ante ${formatBetAmount(la.amount, cur, hand, activeUnit)}`)
             : la.type === 'btn_ante'
-            ? `BTN ${formatBetAmount(la.amount, cur, hand, activeUnit)}`
+            ? (isShortDeckTable ? '' : `BTN ${formatBetAmount(la.amount, cur, hand, activeUnit)}`)
             : la.type === '3b'
             ? `3B ${formatBetAmount(la.amount, cur, hand, activeUnit)}`
             : la.type === '4b'
@@ -318,20 +318,16 @@ export default function PokerTable({
                     : 'bg-[#15181d] border-[#2a2f37]'
                 }`}
               >
-                {(isShortDeckTable || isButton || (showPosition && (p.seat === bbSeat || p.seat === sbSeat || p.seat === tbSeat || p.seat === fbSeat))) && (
+                {/* Short deck has no blinds, so the button is the only position marker on the table. */}
+                {(isButton || (!isShortDeckTable && showPosition && (p.seat === bbSeat || p.seat === sbSeat || p.seat === tbSeat || p.seat === fbSeat))) && (
                   <span className={`absolute -top-2 -right-2 px-1.5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center whitespace-nowrap ${
                     isButton ? 'bg-white text-[#15181d]'
-                      : isShortDeckTable ? 'bg-[#8a6a3a] text-white'
                       : p.seat === fbSeat ? 'bg-[#5a3a8a] text-white'
                       : p.seat === tbSeat ? 'bg-[#3a7a8a] text-white'
                       : p.seat === bbSeat ? 'bg-[#3a4a8a] text-white'
                       : 'bg-[#8a6a3a] text-white'
                   }`}>
-                    {isShortDeckTable
-                      ? (isButton
-                        ? `BTN ${Number(hand.bigBlind || 0).toLocaleString()}`
-                        : `Ante ${Number(p.antePaid || hand.anteAmount || 0).toLocaleString()}`)
-                      : isButton ? 'D'
+                    {isButton ? 'D'
                       : p.seat === fbSeat ? '4B'
                       : p.seat === tbSeat ? '3B'
                       : p.seat === bbSeat ? 'BB'

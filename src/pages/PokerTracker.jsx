@@ -2104,6 +2104,10 @@ export default function PokerTracker() {
 
   const handleReentry = (name, seat) => {
     const maxRe = Number(hand?.maxReEntries) || 0;
+    if ((hand?.pendingPlayers || []).some((p) => p.name === name)) {
+      setShowReentry(false);
+      return;
+    }
     const elim = (hand?.eliminatedPlayers || []).find((e) => e.name === name);
     if (maxRe > 0 && (Number(elim?.reentries) || 0) >= maxRe) {
       setRuleNotice(`Re-entry blocked: max ${maxRe} re-entries used`);
@@ -2417,14 +2421,26 @@ export default function PokerTracker() {
   const isReentryOver = Boolean(hand?.tournamentFormat !== 'reentry' || (hand?.lateRegEnabled && curLvlNum > (Number(hand?.lateRegLevel) || 0)));
   const rebuyTimeExpired = Boolean((hand?.rebuyRules?.timeLimitEnabled ?? false) && curLvlNum > (Number(hand?.rebuyRules?.timeCutoffLevel ?? hand?.rebuyRules?.timeCapLevel) || 4));
   const hasAvailableAddOn = Boolean(hand?.allowAddOn && (hand?.players || []).some((p) => (p.addOns || 0) < 1));
-  // Offer a rebuy button on any structure that has rebuy chips or an add-on: the dialog then applies
-  // every rule from structure setup, and sessions saved before the format field existed still work.
-  const hasRebuyOption = Boolean(isCash || hand?.tournamentFormat === 'rebuy' || Number(hand?.rebuyChips) > 0 || hand?.allowAddOn);
   // Busted players disappear from hand.players, so list them again (negative id) for buy-backs.
   const rebuyCandidates = [
     ...(hand?.players || []),
     ...((hand?.eliminatedPlayers || []).map((e) => ({ ...e, id: -Math.abs(Number(e.seat) || 1), stack: 0, eliminated: true }))),
   ];
+  // A rebuy only exists in a rebuy tournament (or a cash game) and while someone still passes
+  // every rule from structure setup.
+  const isRebuyFormat = Boolean(isCash || hand?.tournamentFormat === 'rebuy');
+  const canOfferRebuy = Boolean(
+    isRebuyFormat &&
+      (isCash || hasAvailableAddOn || rebuyCandidates.some((p) => rebuyBlocker(hand, p, curLvlNum - 1) === null))
+  );
+  // Re-entry only exists in a re-entry tournament, before late reg closes, for a player who
+  // busted and still has a re-entry left.
+  const maxReentries = Number(hand?.maxReEntries) || 0;
+  const pendingNames = new Set((hand?.pendingPlayers || []).map((p) => p.name));
+  const reentryCandidates = (hand?.eliminatedPlayers || []).filter(
+    (e) => !pendingNames.has(e.name) && (maxReentries === 0 || (Number(e.reentries) || 0) < maxReentries)
+  );
+  const canOfferReentry = Boolean(!isCash && hand?.tournamentFormat === 'reentry' && !isReentryOver && reentryCandidates.length > 0);
   const lowGame = variantMeta(variant).group === 'low';
 
   const { highlightKeys, winningPlayerIds } = useMemo(() => {
@@ -2542,8 +2558,8 @@ export default function PokerTracker() {
           onDealNextStreet={handleDealNextGoStreet}
           onOpenSettings={() => setShowSettingsModal(true)}
           onOpenStructureSetup={() => setShowSetup(true)}
-          onOpenRebuy={hasRebuyOption && !bustRecovery ? () => setShowRebuy(true) : null}
-          onOpenReentry={!isCash && hand?.tournamentFormat === 'reentry' ? () => setShowReentry(true) : null}
+          onOpenRebuy={canOfferRebuy && !bustRecovery ? () => setShowRebuy(true) : null}
+          onOpenReentry={canOfferReentry ? () => setShowReentry(true) : null}
           onEndSession={() => setShowEndSession(true)}
           showPosition={showPosition}
           onToggleGoMode={() => setShowSwitchModeConfirm('action')}
@@ -2768,16 +2784,12 @@ export default function PokerTracker() {
                         Late reg
                       </button>
                     )}
-                    {!isCash && !isReentryOver && (
-                      <button
-                        onClick={() => setShowReentry(true)}
-                        disabled={!(hand.eliminatedPlayers || []).length}
-                        className="rounded-lg bg-[#2a2f37] hover:bg-[#363c45] text-sm px-3 py-2 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                      >
+                    {!isCash && canOfferReentry && (
+                      <button onClick={() => setShowReentry(true)} className="rounded-lg bg-[#2a2f37] hover:bg-[#363c45] text-sm px-3 py-2 cursor-pointer">
                         Re-entry
                       </button>
                     )}
-                    {!isCash && hasRebuyOption && (
+                    {!isCash && canOfferRebuy && (
                       <button
                         onClick={() => setShowRebuy(true)}
                         className="rounded-lg bg-[#2a2f37] hover:bg-[#363c45] text-sm px-3 py-2 cursor-pointer"
@@ -3315,7 +3327,7 @@ export default function PokerTracker() {
       )}
       {showReentry && (
         <ReentryDialog
-          eliminatedPlayers={hand.eliminatedPlayers || []}
+          eliminatedPlayers={reentryCandidates}
           maxReEntries={hand.maxReEntries || 0}
           tableSize={hand.tableSize}
           players={hand.players}
