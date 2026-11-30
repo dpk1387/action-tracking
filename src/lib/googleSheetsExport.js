@@ -388,7 +388,9 @@ export function buildHandRows(hand, options = {}) {
       const isEliminated = startStack > 0 && finalStack <= 0;
 
       if (wonByIdx[idx] != null && netProfit >= 0) {
-        winRow[col] = isBB ? `Win ${fmtVal(netProfit)}` : `Win ${money(netProfit, cur)}`;
+        // Show the profit with a sign so it reads next to the loser's -amount
+        // instead of looking like the whole pot was this small.
+        winRow[col] = isBB ? `+${fmtVal(netProfit)}` : `+${money(netProfit, cur)}`;
         winCellCoords.push({ rowOffset: winRowOffset, colIndex: col });
       } else if (isEliminated) {
         winRow[col] = 'Eliminated';

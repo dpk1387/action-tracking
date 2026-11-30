@@ -759,10 +759,11 @@ export function getUncalledExcess(h) {
 }
 
 export function potTotal(h) {
+  // Everything players have committed stays in the pot until the hand ends; an
+  // uncalled bet is handed back by refundUncontestedPots, which lowers totalBet.
   if (!h || !Array.isArray(h.players)) return 0;
   const raw = h.players.reduce((s, p) => s + (Number(p.totalBet) || 0), 0);
-  const uncalled = getUncalledExcess(h);
-  return Math.max(0, Math.round((raw - uncalled) * 100) / 100);
+  return Math.max(0, Math.round(raw * 100) / 100);
 }
 
 export function hasSoleDeepestStack(h, playerId) {
@@ -2908,94 +2909,94 @@ function getDeadAnte(p, idx, opts = {}) {
 }
 
 export function computePots(players, opts = {}) {
-  // Dead antes (BBA, BTN ante, traditional antes) are dead money in the pot
-  // and can be won by any non-folded contender regardless of whether they cover
-  // the ante. Side-pot layers are derived solely from contested live bets between
-  // remaining non-folded players; uncalled excess and shortest-stack all-ins never
-  // create spurious 1-player or empty side pots.
-  const contribs = (players || []).map((p, idx) => {
-    const contrib = Math.max(0, (p.initialStack ?? p.stack ?? 0) - (p.stack ?? 0));
-    const deadAnte = Math.min(contrib, getDeadAnte(p, idx, opts));
-    const liveContrib = Math.max(0, Math.round((contrib - deadAnte) * 100) / 100);
-    return { id: p.id, name: p.name, contrib, deadAnte, liveContrib, status: p.status };
-  });
+  // Side pots are decided purely by how many chips each player actually put in
+  // (antes included), so a player who is all-in for the same total as everyone
+  // else never creates an extra layer. Only an uncalled bet, money no opponent
+  // could match, is stripped from the deepest contributor.
+  const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+  const contribs = (players || []).map((p) => ({
+    id: p.id,
+    name: p.name,
+    status: p.status,
+    contrib: Math.max(0, r2((p.initialStack ?? p.stack ?? 0) - (p.stack ?? 0))),
+  }));
 
   const nonFolded = contribs.filter((c) => c.status !== 'folded');
-  // Identify and strip uncalled live excess above the highest other contributor
-  if (nonFolded.length >= 1) {
-    const sortedContenders = [...nonFolded].sort((a, b) => b.liveContrib - a.liveContrib);
-    const topContender = sortedContenders[0];
-    if (topContender && topContender.liveContrib > 0) {
-      const others = contribs.filter((c) => c.id !== topContender.id);
-      const secondMaxLive = others.length > 0 ? Math.max(...others.map((o) => o.liveContrib)) : 0;
-      if (topContender.liveContrib > secondMaxLive) {
-        topContender.liveContrib = secondMaxLive;
-      }
-    }
+  if (nonFolded.length === 0) {
+    return [{ amount: r2(contribs.reduce((s, c) => s + c.contrib, 0)), eligible: [] }];
   }
 
-  const totalDeadAnte = Math.round(contribs.reduce((s, c) => s + c.deadAnte, 0) * 100) / 100;
+  // Strip a bet no opponent could match. This is measured in live chips, so a
+  // dead ante (BBA) is never mistaken for an uncalled bet.
+  const liveEntries = (players || []).map((p, idx) => {
+    const contrib = Math.max(0, r2((p.initialStack ?? p.stack ?? 0) - (p.stack ?? 0)));
+    const deadAnte = Math.min(contrib, getDeadAnte(p, idx, opts));
+    return { id: p.id, status: p.status, live: Math.max(0, r2(contrib - deadAnte)) };
+  });
+  const liveNonFolded = liveEntries.filter((e) => e.status !== 'folded');
+  const liveTop = [...liveNonFolded].sort((a, b) => b.live - a.live)[0];
+  if (liveTop && liveTop.live > 0) {
+    let secondMaxLive = 0;
+    for (const e of liveEntries) {
+      if (e.id === liveTop.id) continue;
+      const cap = (liveNonFolded.length >= 2 && e.status !== 'folded')
+        ? e.live + Math.max(0, Number((players || []).find((p) => p.id === e.id)?.stack) || 0)
+        : e.live;
+      if (cap > secondMaxLive) secondMaxLive = cap;
+    }
+    const uncalled = Math.max(0, r2(liveTop.live - secondMaxLive));
+    const topContrib = contribs.find((c) => c.id === liveTop.id);
+    if (uncalled > 0 && topContrib) topContrib.contrib = Math.max(0, r2(topContrib.contrib - uncalled));
+  }
+
+  const amountOf = (c) => r2(c.contrib);
+  const totalContestedPot = r2(contribs.reduce((s, c) => s + c.contrib, 0));
   const allNonFoldedWithContrib = contribs
     .filter((c) => c.status !== 'folded' && (c.contrib > 0 || nonFolded.length === 1))
     .map((c) => c.id);
-  const totalContestedPot = Math.round(
-    (contribs.reduce((s, c) => s + c.liveContrib, 0) + totalDeadAnte) * 100
-  ) / 100;
 
   if (nonFolded.length <= 1) {
     return [{ amount: totalContestedPot, eligible: nonFolded.map((c) => c.id) }];
   }
 
-  // Only non-folded contenders' distinct live levels define pot eligibility slices.
-  // Any live money from folded players above the highest contender level stays dead
-  // money in the top contested pot rather than creating an empty side pot.
-  const contenderLevels = [...new Set(
-    nonFolded.filter((c) => c.liveContrib > 0).map((c) => c.liveContrib)
-  )].sort((a, b) => a - b);
-
-  const hasAllIn = nonFolded.some((c) => c.status === 'allin');
-  if (!hasAllIn || contenderLevels.length <= 1) {
+  const levels = [...new Set(nonFolded.filter((c) => c.contrib > 0).map(amountOf))].sort((a, b) => a - b);
+  const topLevel = levels.length > 0 ? levels[levels.length - 1] : 0;
+  const hasShortAllIn = nonFolded.some((c) => c.status === 'allin' && c.contrib < topLevel);
+  if (!hasShortAllIn || levels.length <= 1) {
     return [{ amount: totalContestedPot, eligible: allNonFoldedWithContrib }];
   }
 
   const pots = [];
   let prev = 0;
-  for (let li = 0; li < contenderLevels.length; li++) {
-    const level = contenderLevels[li];
-    const isTopLevel = li === contenderLevels.length - 1;
+  for (const level of levels) {
     let potAmount = 0;
     for (const c of contribs) {
-      const slice = Math.max(0, Math.min(c.liveContrib, level) - prev);
-      potAmount += slice;
-      if (isTopLevel && c.status === 'folded' && c.liveContrib > level) {
-        potAmount += (c.liveContrib - level);
-      }
+      potAmount += Math.max(0, Math.min(c.contrib, level) - prev);
     }
-    potAmount = Math.round(potAmount * 100) / 100;
-    const eligible = nonFolded
-      .filter((c) => c.liveContrib >= level)
-      .map((c) => c.id);
-    if (potAmount > 0 && eligible.length > 0) {
-      pots.push({ amount: potAmount, eligible });
+    potAmount = r2(potAmount);
+    const eligible = nonFolded.filter((c) => c.contrib >= level).map((c) => c.id);
+    if (potAmount > 0) {
+      if (eligible.length >= 2) {
+        pots.push({ amount: potAmount, eligible });
+      } else if (pots.length > 0) {
+        pots[pots.length - 1].amount = r2(pots[pots.length - 1].amount + potAmount);
+      }
     }
     prev = level;
   }
 
-  if (totalDeadAnte > 0) {
-    if (pots.length > 0 && JSON.stringify(pots[0].eligible) === JSON.stringify(allNonFoldedWithContrib)) {
-      pots[0].amount = Math.round((pots[0].amount + totalDeadAnte) * 100) / 100;
-    } else if (pots.length > 0) {
-      pots.unshift({ amount: totalDeadAnte, eligible: allNonFoldedWithContrib });
-    } else {
-      pots.push({ amount: totalDeadAnte, eligible: allNonFoldedWithContrib });
-    }
+  // Money from folded players above the highest live level stays dead in the top pot.
+  const placed = r2(pots.reduce((s, pt) => s + pt.amount, 0));
+  const remaining = r2(totalContestedPot - placed);
+  if (pots.length > 0 && remaining > 0) {
+    pots[pots.length - 1].amount = r2(pots[pots.length - 1].amount + remaining);
   }
 
   const merged = [];
   for (const pot of pots) {
     const last = merged[merged.length - 1];
     if (last && JSON.stringify(last.eligible) === JSON.stringify(pot.eligible)) {
-      last.amount = Math.round((last.amount + pot.amount) * 100) / 100;
+      last.amount = r2(last.amount + pot.amount);
     } else {
       merged.push({ ...pot });
     }

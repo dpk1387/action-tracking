@@ -18,9 +18,6 @@ export function buildBustRecovery(hand, busted = []) {
       const chips = Number(elim.chips) || startingStack;
       return { elim, kind: 'rebuy', label: 'Buy back in', chips, allowed: chips > 0, blocker: null };
     }
-    if (hand?.isGoMode && format !== 'reentry') {
-      return { elim, kind: null, label: 'No re-entry', chips: 0, allowed: false, blocker: 'Tournament ends when one player has every chip' };
-    }
     if (format === 'reentry') {
       const used = Number(elim.reentries) || 0;
       const withinLimit = maxReEntries === 0 || used < maxReEntries;

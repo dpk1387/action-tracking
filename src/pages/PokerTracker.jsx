@@ -2131,14 +2131,18 @@ export default function PokerTracker() {
       setShowReentry(false);
       return;
     }
-    const elim = (hand?.eliminatedPlayers || []).find((e) => e.name === name);
+    // GO Mode leaves a busted player in hand.players with a zero stack, so check both lists.
+    const findBusted = (h) =>
+      (h?.eliminatedPlayers || []).find((e) => e.name === name) ||
+      (h?.players || []).find((p) => p.name === name && (p.stack || 0) <= 0);
+    const elim = findBusted(hand);
     if (maxRe > 0 && (Number(elim?.reentries) || 0) >= maxRe) {
       setRuleNotice(`Re-entry blocked: max ${maxRe} re-entries used`);
       return;
     }
     setHand((prev) => {
       const stk = prev.startingStack || 100 * prev.bigBlind;
-      const elim = (prev.eliminatedPlayers || []).find((e) => e.name === name);
+      const elim = findBusted(prev);
       const newReentries = (elim?.reentries || 0) + 1;
       return {
         ...prev,
@@ -2449,31 +2453,58 @@ export default function PokerTracker() {
     ...(hand?.players || []),
     ...((hand?.eliminatedPlayers || []).map((e) => ({ ...e, id: -Math.abs(Number(e.seat) || 1), stack: 0, eliminated: true }))),
   ];
-  // A rebuy only exists in a non-GO rebuy tournament (or a cash game) and while someone still passes
-  // every rule from structure setup. In GO Mode tournaments, continuation is strictly re-entry only.
-  const isRebuyFormat = Boolean(isCash || (!isGoMode && hand?.tournamentFormat === 'rebuy'));
-  const canOfferRebuy = Boolean(
-    isRebuyFormat &&
-      (isCash || hasAvailableAddOn || rebuyCandidates.some((p) => rebuyBlocker(hand, p, curLvlNum - 1) === null))
-  );
+  const playersWithChipsNow = (hand?.players || []).filter((p) => (p.stack || 0) > 0);
+  // Busted players may still be in hand.players in GO Mode, so both lists are merged here.
+  const allBustedInclHand = [
+    ...(hand?.eliminatedPlayers || []),
+    ...(hand?.players || []).filter(
+      (p) =>
+        (p.stack || 0) <= 0 &&
+        ['awarded', 'ended'].includes(hand?.phase) &&
+        !(hand?.eliminatedPlayers || []).some((e) => e.name === p.name && e.seat === p.seat)
+    ),
+  ];
+
+  // A rebuy exists in a rebuy tournament (or a cash game) while someone still passes every
+  // rule from structure setup. The button stays visible and explains the rule that blocks it.
+  const isRebuyFormat = Boolean(isCash || hand?.tournamentFormat === 'rebuy');
+  const rebuyEligibleCount = rebuyCandidates.filter((p) => rebuyBlocker(hand, { ...p, stack: p.stack ?? 0 }, curLvlNum - 1) === null).length;
+  const canOfferRebuy = Boolean(isRebuyFormat && (isCash || hasAvailableAddOn || rebuyEligibleCount > 0));
+  const rebuyBlockedReason = canOfferRebuy
+    ? null
+    : !isRebuyFormat
+      ? 'Not a rebuy tournament'
+      : rebuyTimeExpired
+        ? `Rebuys closed after level ${Number(hand?.rebuyRules?.timeCutoffLevel ?? hand?.rebuyRules?.timeCapLevel) || 4}`
+        : (hand?.rebuyRules?.maxRebuysEnabled ?? hand?.rebuyRules?.cappedRebuysEnabled)
+          ? `All ${Number(hand?.rebuyRules?.maxRebuys) || 0} rebuys used`
+          : (hand?.rebuyRules?.stackCapEnabled && Number(hand?.rebuyRules?.stackCapAmount) > 0)
+            ? `Stack already above ${Number(hand.rebuyRules.stackCapAmount).toLocaleString()}`
+            : 'No player is eligible for a rebuy';
+
   // Re-entry only exists in a re-entry tournament, before late reg closes, for a player who
   // busted and still has a re-entry left.
   const maxReentries = Number(hand?.maxReEntries) || 0;
   const pendingNames = new Set((hand?.pendingPlayers || []).map((p) => p.name));
-  const reentryCandidates = (hand?.eliminatedPlayers || []).filter(
+  const reentryCandidates = allBustedInclHand.filter(
     (e) => !pendingNames.has(e.name) && (maxReentries === 0 || (Number(e.reentries) || 0) < maxReentries)
   );
-  const canOfferReentry = Boolean(!isCash && hand?.tournamentFormat === 'reentry' && !isReentryOver && reentryCandidates.length > 0);
-  const playersWithChipsNow = (hand?.players || []).filter((p) => (p.stack || 0) > 0);
-  const allBustedInclHand = [
-    ...(hand?.eliminatedPlayers || []),
-    ...(hand?.players || []).filter((p) => (p.stack || 0) <= 0 && !(hand?.eliminatedPlayers || []).some((e) => e.name === p.name && e.seat === p.seat)),
-  ];
-  const goTournamentCanReenter = Boolean(
-    !isCash &&
-    hand?.tournamentFormat === 'reentry' &&
-    !isReentryOver &&
-    allBustedInclHand.some((e) => maxReentries === 0 || (Number(e.reentries) || 0) < maxReentries)
+  const isReentryFormat = Boolean(!isCash && hand?.tournamentFormat === 'reentry');
+  const canOfferReentry = Boolean(isReentryFormat && !isReentryOver && reentryCandidates.length > 0);
+  const reentryBlockedReason = canOfferReentry
+    ? null
+    : !isReentryFormat
+      ? 'Not a re-entry tournament'
+      : isReentryOver
+        ? 'Late registration closed'
+        : reentryCandidates.length === 0
+          ? 'No busted player to re-enter'
+          : `All ${maxReentries} re-entries used`;
+  const goTournamentCanReenter = Boolean(isReentryFormat && !isReentryOver && reentryCandidates.length > 0);
+  const goTournamentCanRebuy = Boolean(
+    isRebuyFormat &&
+      hand?.tournamentFormat === 'rebuy' &&
+      (hasAvailableAddOn || allBustedInclHand.some((e) => rebuyBlocker(hand, { ...e, stack: 0 }, curLvlNum - 1) === null))
   );
   const isGoTournamentOver = Boolean(
     isGoMode &&
@@ -2481,7 +2512,8 @@ export default function PokerTracker() {
     hand?.phase === 'awarded' &&
     playersWithChipsNow.length <= 1 &&
     (hand?.pendingPlayers || []).length === 0 &&
-    !goTournamentCanReenter
+    !goTournamentCanReenter &&
+    !goTournamentCanRebuy
   );
   const isActionTournamentOver = Boolean(
     !isGoMode &&
@@ -2612,8 +2644,10 @@ export default function PokerTracker() {
           onDealNextStreet={handleDealNextGoStreet}
           onOpenSettings={() => setShowSettingsModal(true)}
           onOpenStructureSetup={() => setShowSetup(true)}
-          onOpenRebuy={isCash && canOfferRebuy && !bustRecovery ? () => setShowRebuy(true) : null}
-          onOpenReentry={canOfferReentry && !isGoTournamentOver ? () => setShowReentry(true) : null}
+          onOpenRebuy={isRebuyFormat && !bustRecovery ? () => setShowRebuy(true) : null}
+          rebuyBlockedReason={rebuyBlockedReason}
+          onOpenReentry={isReentryFormat && !isGoTournamentOver ? () => setShowReentry(true) : null}
+          reentryBlockedReason={reentryBlockedReason}
           onEndSession={() => setShowEndSession(true)}
           showPosition={showPosition}
           timerPaused={timerPaused}
