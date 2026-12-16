@@ -240,20 +240,20 @@ export default function CompactModeView({
       if (key === 'C') {
         return '';
       }
-      if (key === 'K' || key === 'M') {
+      if (key === 'K' || key === 'M' || key === 'B') {
         if (!s || s === '.') return s;
-        if (/[kmKM]$/.test(s)) {
+        if (/[kmbKMB]$/.test(s)) {
           return s.slice(0, -1) + key;
         }
         return s + key;
       }
       if (key === '.') {
-        if (/[kmKM]$/.test(s)) return s;
+        if (/[kmbKMB]$/.test(s)) return s;
         if (s.includes('.')) return s;
         return s === '' ? '0.' : s + '.';
       }
       // Digit 0-9: if suffix K/M already present, insert before suffix or ignore after suffix
-      if (/[kmKM]$/.test(s)) {
+      if (/[kmbKMB]$/.test(s)) {
         const prefix = s.slice(0, -1);
         const suffix = s.slice(-1);
         return prefix + key + suffix;
@@ -341,9 +341,17 @@ export default function CompactModeView({
           raiseInputRef.current?.select();
         }
       } else if (key === 'M') {
-        if (showMinRaise) {
+        if (String(raiseAmount || '').trim()) {
+          e.preventDefault();
+          handleKeypadKey('M');
+        } else if (showMinRaise) {
           e.preventDefault();
           submitMinRaise();
+        }
+      } else if (key === 'B') {
+        if (String(raiseAmount || '').trim()) {
+          e.preventDefault();
+          handleKeypadKey('B');
         }
       } else if (key === 'S') {
         if (canStraddle && !mustAllinToCall && !ootPassiveBound) {

@@ -73,6 +73,8 @@ function applyGoDiscardGate(h, holeCards) {
 }
 
 export default function PokerTracker() {
+  const [helpOn, setHelpOn] = useState(() => { try { return localStorage.getItem('poker_help_mode') === '1'; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem('poker_help_mode', helpOn ? '1' : '0'); } catch {} }, [helpOn]);
   const [config, setConfig] = useState(() => sessionStore.get().config);
   const [hand, setHand] = useState(() => sessionStore.get().hand);
   const [history, setHistory] = useState(() => sessionStore.get().undoHistory || []);
@@ -3098,7 +3100,7 @@ export default function PokerTracker() {
               highlightKeys={highlightKeys}
               winningPlayerIds={winningPlayerIds}
               displayUnit={displayUnit}
-              helpMode={false}
+              helpMode={helpOn}
               isFullScreen={isFullScreen}
               onExitFullScreen={() => setIsFullScreen(false)}
               clockSecondsLeft={actionClockSecondsLeft}
@@ -3125,7 +3127,7 @@ export default function PokerTracker() {
             {hand.phase !== 'awarded' ? (
               <div className={isFullScreen ? 'space-y-1.5 lg:space-y-2' : 'space-y-3'}>
                 {/* 1. Primary Action Buttons right next to Table / List View */}
-                <ActionRecorder hand={hand} onAction={handleAction} onUndo={handleUndo} canUndo={history.length > 0} onSelectRedRiverColor={handleSelectRedRiverColor} compact={isFullScreen} now={now} hideAmounts={hideAmounts} />
+                <ActionRecorder hand={hand} onAction={handleAction} onUndo={handleUndo} canUndo={history.length > 0} onSelectRedRiverColor={handleSelectRedRiverColor} compact={isFullScreen} now={now} hideAmounts={hideAmounts} helpOn={helpOn} onHelpChange={setHelpOn} />
                 {actionError && <div className="text-sm text-rose-400">{actionError}</div>}
 
                 {/* Out of Turn directly below betting buttons (hidden on mobile fullscreen to keep zero-scroll fit) */}

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import BetKeypadGrid from '@/components/poker/BetKeypadGrid';
 import MississippiStraddlePicker from '@/components/poker/MississippiStraddlePicker';
 import { bettingFrozen, formatBlinds, isAllInOrFoldVariant, isBombPotVariant, mandatoryCallBlocker, minChipInPlay, money, normalizeStraddleType, parseAmount, potTotal } from '@/lib/poker';
-import { sizingInfo, potOddsInfo, mValueInfo } from '@/lib/helpMode';
+import { sizingInfo, mValueInfo, qRatioInfo, sprInfo, effectiveStackPlayer } from '@/lib/helpMode';
 import { parseVoiceCommand } from '@/lib/voiceCommands';
 import { formatTimer, formatTimerLabel, levelTimerState, scheduledLevelNumber } from '@/lib/levelTimer';
 
@@ -14,7 +14,7 @@ function KeyBadge({ label }) {
   );
 }
 
-export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false, onSelectRedRiverColor, compact = false, now: nowProp = null, hideAmounts = false }) {
+export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false, onSelectRedRiverColor, compact = false, now: nowProp = null, hideAmounts = false, helpOn: helpOnProp = undefined, onHelpChange = undefined }) {
   const [amount, setAmount] = useState('');
   const [showMissPicker, setShowMissPicker] = useState(false);
   const [muckArmed, setMuckArmed] = useState(false);
@@ -86,15 +86,17 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
   const potNow = potTotal(hand);
   const helpTyped = parseAmount(amount);
   const helpSizing = sizingInfo({ typed: helpTyped, pot: potNow, bigBlind: hand.bigBlind || 0 });
-  const helpPotOdds = potOddsInfo({ pot: potNow, call: callAmt });
   const helpM = mValueInfo({
     stack: cp?.stack,
     smallBlind: hand.smallBlind || 0,
     bigBlind: hand.bigBlind || 0,
-    antePerPlayer: hand.anteAmount || 0,
-    activeCount: hand.players.filter((pl) => pl.status !== 'folded').length,
-    opponentStacks: otherNonFolded.map((pl) => pl.stack),
+    antePerPlayer: hand.anteType === 'bba' ? 0 : (hand.anteAmount || hand.bombAmount || 0),
+    playerCount: hand.players.length,
+    anteType: hand.anteType || '',
   });
+  const helpQ = qRatioInfo({ stack: cp?.stack, stacks: (hand.players || []).map((pl) => pl.stack) });
+  const helpEffStack = effectiveStackPlayer(hand.players);
+  const helpSPR = sprInfo({ effectiveStack: helpEffStack?.stack, pot: potNow });
   const facingBet = hand.currentBet;
   const potRaiseTo = isBet ? potNow : (potNow - facingBet) + 3 * facingBet;
   const potChips = cp ? potRaiseTo - cp.currentBet : 0;
@@ -165,10 +167,15 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
       });
       return;
     }
-    if (key === 'M') {
+    if (key === 'M' || key === 'B') {
+      // M = million, B = billion when the box already has something in it
+      // (an empty box is handled by the keyboard M shortcut = min-raise).
+      const suffix = key;
       setAmount((prev) => {
-        if (!prev || prev.includes('M') || prev.includes('m') || prev.includes('K') || prev.includes('k')) return prev;
-        return prev + 'M';
+        if (!prev) return prev;
+        const base = prev.replace(/[KMB]$/i, '');
+        if (!base) return prev;
+        return base + suffix;
       });
       return;
     }
@@ -312,9 +319,18 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
           }
         }
       } else if (key === 'M') {
-        if (showMinRaise) {
+        if (amount.trim()) {
+          // Something typed: M means million, not the min-raise.
+          e.preventDefault();
+          handleKeypadPress('M');
+        } else if (showMinRaise) {
           e.preventDefault();
           submitMinRaise();
+        }
+      } else if (key === 'B') {
+        if (amount.trim()) {
+          e.preventDefault();
+          handleKeypadPress('B');
         }
       } else if (key === 'S') {
         if (canStraddle && !mustAllinToCall && !ootPassiveBound) {
@@ -473,8 +489,14 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
   );
 
   // ---- Voice control (toggle): mic stays armed until tapped off. ----
-  const [helpOn, setHelpOn] = useState(() => { try { return localStorage.getItem('poker_help_mode') === '1'; } catch { return false; } });
-  useEffect(() => { try { localStorage.setItem('poker_help_mode', helpOn ? '1' : '0'); } catch {} }, [helpOn]);
+  const [helpOnState, setHelpOnState] = useState(() => { try { return localStorage.getItem('poker_help_mode') === '1'; } catch { return false; } });
+  const helpOn = helpOnProp !== undefined ? helpOnProp : helpOnState;
+  const setHelpOn = (updater) => {
+    const next = typeof updater === 'function' ? updater(helpOn) : updater;
+    if (helpOnProp !== undefined) onHelpChange?.(next);
+    else setHelpOnState(next);
+  };
+  useEffect(() => { if (helpOnProp === undefined) { try { localStorage.setItem('poker_help_mode', helpOn ? '1' : '0'); } catch {} } }, [helpOn, helpOnProp]);
   const [voiceOn, setVoiceOn] = useState(false);
   const [voiceInterim, setVoiceInterim] = useState('');
   const [voiceMsg, setVoiceMsg] = useState('');
@@ -690,27 +712,6 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
               </span>
             </div>
           )}
-          <button
-            type="button"
-            onClick={() => setVoiceOn((v) => !v)}
-            title={voiceOn ? 'Voice control on — tap to turn off' : 'Turn voice control on'}
-            className={`mt-1 rounded-full w-9 h-9 flex items-center justify-center text-base cursor-pointer transition-colors ${
-              voiceOn ? 'bg-rose-600 hover:bg-rose-500 text-white animate-pulse' : 'bg-[#2a2f37] hover:bg-[#363c45] text-slate-300'
-            }`}
-          >
-            🎤
-          </button>
-          <button
-            type="button"
-            onClick={() => setHelpOn((v) => !v)}
-            title={helpOn ? 'Help mode on — tap to turn off' : 'Turn help mode on (sizing translator, pot odds, M-value)'}
-            aria-pressed={helpOn}
-            className={`mt-1 rounded-full w-9 h-9 flex items-center justify-center text-base cursor-pointer transition-colors ${
-              helpOn ? 'bg-amber-500 hover:bg-amber-400 text-black' : 'bg-[#2a2f37] hover:bg-[#363c45] text-slate-300'
-            }`}
-          >
-            ❓
-          </button>
         </div>
       </div>
 
@@ -724,16 +725,22 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
                 ? <>typed {money(helpTyped, cur)} = {helpSizing?.potPct ? <>{helpSizing.potPct} of the pot ({money(potNow, cur)})</> : '—'}{helpSizing?.bb ? <> · {helpSizing.bb} BB</> : ''}</>
                 : <>type an amount in the box and it shows as % of pot / in BB (pot now {money(potNow, cur)})</>}
             </div>
-            {toCall > 0 && helpPotOdds && (
-              <div>
-                <span className="text-amber-300 font-semibold">Pot odds:</span>{' '}
-                call {money(callAmt, cur)} needs ≥ {helpPotOdds.pct} equity ({helpPotOdds.odds} to win)
-              </div>
-            )}
             {helpM && (
               <div>
-                <span className="text-amber-300 font-semibold">M:</span>{' '}
-                {helpM.m} (effective M {helpM.effectiveM}) — stack ÷ {money(helpM.cost, cur)} per round (blinds + antes)
+                <span className="text-amber-300 font-semibold">Effective M:</span>{' '}
+                {helpM.effectiveM} (M {helpM.m}) — stack ÷ {money(helpM.cost, cur)} per round (blinds + antes)
+              </div>
+            )}
+            {helpQ && (
+              <div>
+                <span className="text-amber-300 font-semibold">Q:</span>{' '}
+                {helpQ.q} — your stack ÷ average stack
+              </div>
+            )}
+            {helpEffStack && helpSPR && (
+              <div>
+                <span className="text-amber-300 font-semibold">Effective stack / SPR:</span>{' '}
+                {helpEffStack.name} {money(helpEffStack.stack, cur)} · SPR {helpSPR.spr} (pot odds + SPR show under the board)
               </div>
             )}
             {cp.stack > 0 && hand.bigBlind > 0 && (
@@ -774,6 +781,32 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
             : `${cp.name} acted out of turn (check/call) – action is binding, so only a passive move is allowed${mustAllinToCall ? ' (all-in to call permitted)' : ''}.`}
         </div>
       )}
+
+      {/* Voice + help toggles, inline in the betting layout */}
+      <div className="flex items-center justify-end gap-1.5 mb-1.5">
+        <button
+          type="button"
+          onClick={() => setVoiceOn((v) => !v)}
+          aria-pressed={voiceOn}
+          title={voiceOn ? 'Voice control on — tap to turn off' : 'Turn voice control on'}
+          className={`rounded-full px-2.5 py-1 flex items-center gap-1 text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors ${
+            voiceOn ? 'bg-rose-600 hover:bg-rose-500 text-white animate-pulse' : 'bg-[#15181d] hover:bg-[#2a2f37] border border-[#2a2f37] text-slate-300'
+          }`}
+        >
+          <span className="text-sm leading-none">🎤</span> Voice{voiceOn ? ' on' : ''}
+        </button>
+        <button
+          type="button"
+          onClick={() => setHelpOn((v) => !v)}
+          aria-pressed={helpOn}
+          title={helpOn ? 'Help mode on — tap to turn off' : 'Turn help mode on (sizing, effective M, Q, SPR, pot odds)'}
+          className={`rounded-full px-2.5 py-1 flex items-center gap-1 text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors ${
+            helpOn ? 'bg-amber-500 hover:bg-amber-400 text-black' : 'bg-[#15181d] hover:bg-[#2a2f37] border border-[#2a2f37] text-slate-300'
+          }`}
+        >
+          <span className="text-sm leading-none">❓</span> Help{helpOn ? ' on' : ''}
+        </button>
+      </div>
 
       {mustAllinToCall || isAoFPreflop ? (
         /* When calling puts player all-in (< toCall), or in AoF preflop, show ONLY Fold and All-in on the same row */

@@ -221,6 +221,7 @@ function buildHandRecord(hand, awarded, holes, levelLabel, live = false, pots = 
 
 const DEFAULT_SETUP = {
   sessionName: '',
+  variant: 'nlh',
   gameType: 'online',
   difficulty: 'medium',
   seats: 6,
@@ -451,10 +452,12 @@ export default function BotsMode() {
     }
     const level = blindLevelsForSpeed(g.speed)[g.levelIndex] || blindLevelsForSpeed(g.speed)[0];
     const players = live.map((s) => ({ name: s.name, seat: s.seat, stack: g.stacks[s.seat] }));
-    const deck = generateGoDeck('nlh');
+    const variant = g.variant === 'plo' ? 'plo' : 'nlh';
+    const holeCount = variant === 'plo' ? 4 : 2;
+    const deck = generateGoDeck(variant);
     const dealtHoles = {};
     live.forEach((s) => {
-      const cards = [deck.pop(), deck.pop()];
+      const cards = Array.from({ length: holeCount }, () => deck.pop());
       // engine ids follow array order
       dealtHoles[players.findIndex((p) => p.seat === s.seat)] = cards;
     });
@@ -467,7 +470,8 @@ export default function BotsMode() {
         anteType: 'bba',
         anteAmount: level.ante,
         mode: 'cash',
-        variant: 'nlh',
+        variant,
+        gameType: variant === 'plo' ? 'pl' : 'nl',
         blindSeats: { sbSeat, bbSeat },
         tableSize: players.length,
         chipDenominations: [g.gameType === 'live' ? minChipForBlinds(level.bb) : 1],
@@ -729,13 +733,14 @@ export default function BotsMode() {
     const live = hand.players.filter((p) => p.status !== 'folded');
     const ids = live.map((p) => p.id);
     const holeArrays = ids.map((id) => holes[id]);
-    if (holeArrays.length < 2 || holeArrays.some((h) => !Array.isArray(h) || h.length < 2)) {
+    const needCards = hand.variant === 'plo' ? 4 : 2;
+    if (holeArrays.length < 2 || holeArrays.some((h) => !Array.isArray(h) || h.length < needCards)) {
       setEquity(null);
       return undefined;
     }
     const board = (hand.communityCards || []).filter((c) => c && !c.hidden);
     const t = setTimeout(() => {
-      const { results } = calcEquity(holeArrays, board, 1500, 'nlh');
+      const { results } = calcEquity(holeArrays, board, 1500, hand.variant || 'nlh');
       const next = {};
       ids.forEach((id, i) => { next[id] = results[i]?.win ?? 0; });
       setEquity(next);
@@ -1137,6 +1142,26 @@ export default function BotsMode() {
               <div className="mt-2 space-y-0.5 text-[11px] text-slate-500">
                 <p><span className="font-semibold text-slate-400">Online:</span> Exact stacks, pot size shown.</p>
                 <p><span className="font-semibold text-slate-400">Live:</span> Hides the pot, rounds stacks and bets to real chips, and starts bets at the level’s smallest chip.</p>
+              </div>
+            </div>
+
+            <div className="bg-[#151921] border border-slate-800 rounded-2xl p-4 shadow-xl sm:col-span-2">
+              <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400 mb-2">Variant</div>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { id: 'nlh', label: "No-Limit Hold'em", sub: '2 hole cards' },
+                  { id: 'plo', label: 'Pot-Limit Omaha', sub: '4 hole cards, use exactly 2' },
+                ].map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => setSetupDraft((s2) => ({ ...s2, variant: v.id }))}
+                    className={`px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer text-left ${(setupDraft.variant || 'nlh') === v.id ? 'bg-emerald-600/20 border-emerald-500 text-emerald-200' : 'bg-[#1d2430] border-slate-700/60 text-slate-200 hover:bg-[#283244]'}`}
+                  >
+                    {v.label}
+                    <div className="text-[10px] font-normal text-slate-400 mt-0.5">{v.sub}</div>
+                  </button>
+                ))}
               </div>
             </div>
 
