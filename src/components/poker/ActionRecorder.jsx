@@ -533,6 +533,16 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
   });
 
   const executeVoiceParsed = (parsed) => {
+    // Correction commands ("undo and call", "wrong player, check", ...):
+    // undo first, then re-run the replacement action through the latest
+    // render's executor so it validates against post-undo state.
+    if (parsed.type === 'undoThen' || parsed.action === 'undoThen') {
+      const sub = parsed.then;
+      if (canUndo && onUndo) { onUndo(); showVoiceMsg('Undone — applying correction…'); }
+      else showVoiceMsg('Nothing to undo — applying…');
+      if (sub) setTimeout(() => { try { executeVoiceRef.current?.(sub); } catch { /* stale */ } }, 250);
+      return true;
+    }
     const ctxNow = buildVoiceCtx();
     // Re-validate against live state at execution time (state may have moved on).
     if (parsed.action === 'check' && !ctxNow.canCheck) { showVoiceMsg('Check is no longer available'); return false; }
@@ -557,6 +567,9 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
     return true;
   };
 
+  const executeVoiceRef = useRef(null);
+  executeVoiceRef.current = executeVoiceParsed;
+
   const clearPendingVoice = (msg) => {
     pendingRef.current = null;
     setPendingVoice(null);
@@ -572,7 +585,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
     }
     if (!hand.currentPlayer || hand.currentPlayer < 0 || !cp) {
       const r0 = parseVoiceCommand(transcript, buildVoiceCtx());
-      if (r0.type === 'undo' && canUndo && onUndo) onUndo();
+      if ((r0.type === 'undo' || r0.type === 'undoThen') && canUndo && onUndo) onUndo();
       return;
     }
     // Fragment buffer: Chrome sometimes finalizes mid-phrase when the speaker
@@ -583,7 +596,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
     const frag = voiceFragmentRef.current;
     if (frag && Date.now() - frag.at < 3000) {
       const combined = parseVoiceCommand(`${frag.text} ${transcript}`, buildVoiceCtx());
-      if (combined.type === 'action') {
+      if (combined.type === 'action' || combined.type === 'undoThen') {
         voiceFragmentRef.current = null;
         executeVoiceParsed(combined);
         return;
@@ -591,6 +604,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
     }
     voiceFragmentRef.current = null;
     const r = parseVoiceCommand(transcript, buildVoiceCtx());
+    if (r.type === 'undoThen') { executeVoiceParsed(r); return; }
     if (r.type === 'undo') {
       if (canUndo && onUndo) { onUndo(); showVoiceMsg('Undone'); }
       else showVoiceMsg('Nothing to undo');

@@ -151,7 +151,9 @@ export function parseVoiceCommand(rawText, ctx = {}) {
   text = text.replace(FILLER_RE, '');
 
   if (CONFIRM_WORDS.has(text)) return { type: 'confirm' };
-  if (CANCEL_WORDS.has(text)) return { type: 'cancel' };
+  // "never mind" after a recorded action means "undo that" (handled below);
+  // it only cancels when there is nothing to undo, which the undo path covers.
+  if (CANCEL_WORDS.has(text) && !/^never ?mind$/.test(text)) return { type: 'cancel' };
   // Simple-verb text: drop a bare leading "i" and trailing politeness, so
   // "i fold", "fold please" and "i check guys" match the same as "fold".
   const verbText = (sv) => {
@@ -163,6 +165,27 @@ export function parseVoiceCommand(rawText, ctx = {}) {
   };
   if (/^(undo|take (it|that) back|revert)$/.test(verbText(text))) return { type: 'undo' };
   if (/^(next hand|deal|next|deal (it|the next one))$/.test(verbText(text))) return { type: 'next' };
+
+  // Voice corrections: as many ways as possible to say "that was wrong".
+  // corrText is the simple-verb-normalized utterance, so every phrase below
+  // also works with a leading "i"/"i'll" or trailing "please".
+  const corrText = verbText(text);
+  const UNDO_RE = /^(undo(\s+(that|it|this|last|the last|last action|the last action|last bet|last raise|last call|last check|last fold|last move|last play|action|one))?|take (it|that|this) back|take back( one)?|revert( that| it| this)?|go back( one)?|previous( action| one)?|back( one)?|scratch (that|it)|never ?mind|forget (that|it|last)|cancel (that|it|last|last action)|wrong( one| player| person)?|that was wrong|not (that|him|her|them)|oops|sorry( undo)?)$/;
+  if (UNDO_RE.test(corrText)) return { type: 'undo' };
+  // "...and do X instead" / "actually X" / "change it to X": undo, then apply
+  // X as a fresh whole-utterance command once the undo has landed.
+  const corrMatch = corrText.match(/^(undo and|undo then|take it back and|change it to|change to|correct it to|correct to|actually|instead|no wait|wait|correction|wrong player|wrong person)[ :]+(.+)$/);
+  if (corrMatch) {
+    const sub = parseVoiceCommand(corrMatch[2], ctx);
+    if (sub.type === 'action') return { type: 'undoThen', then: sub, label: sub.label };
+    // The replacement may only be legal AFTER the undo (e.g. the player
+    // wrongly called, now wants to check: pre-undo a check is impossible).
+    // Re-parse against a permissive context; execution re-validates live.
+    const relaxed = { ...ctx, canCheck: true, canCall: true, canRaise: true, canFold: true, aofOnly: false, currentBet: 0, minRaiseTo: 0 };
+    const sub2 = parseVoiceCommand(corrMatch[2], relaxed);
+    if (sub2.type === 'action') return { type: 'undoThen', then: sub2, label: sub2.label };
+    return { type: 'reject', reason: 'Heard a correction but not a new action — say e.g. "undo and call"' };
+  }
 
   // Negations and other-directed speech never parse.
   if (/\b(don't|do not|never|not)\b/.test(text) && !/\b(hundred|thousand|million|billion)\b/.test(text)) {
