@@ -104,6 +104,8 @@ export default function GameOverScreen({ gameOver, isCash, onNewSession }) {
             <SettleUpScreen
               plain
               activePlayers={gameOver?.remaining || []}
+              startedAt={session.sessionStartedAt}
+              bigBlind={session.hand?.bigBlind || session.config?.bigBlind}
               currency={session.currency || session.config?.currency || ''}
             />
           </div>

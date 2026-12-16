@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { playBlindUpChime } from '@/lib/chime';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Trophy,
@@ -81,6 +82,14 @@ export default function MTTDirector() {
       setShowEndTournamentModal(true);
     }
   }, [mtt.active, remainingPlayers]);
+
+  // Blind-up chime whenever the clock's level advances.
+  const prevClockLevelRef = useRef(mtt.clock?.level || 0);
+  useEffect(() => {
+    const lvl = mtt.clock?.level || 0;
+    if (lvl > prevClockLevelRef.current) playBlindUpChime();
+    prevClockLevelRef.current = lvl;
+  }, [mtt.clock?.level]);
 
 
 

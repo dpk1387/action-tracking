@@ -54,6 +54,7 @@ import { rewardFor, mixedRewardFor } from '@/lib/sevenTwoPatterns';
 import { suggestAnte } from '@/lib/poker';
 import { suggestNextBlinds, suggestNextAnte } from '@/lib/tournamentStructures';
 import { advanceToNextHand, initLevelTimer, advanceTimerSegment, removeScheduleStops, pauseLevelTimer, resumeLevelTimer, levelTimerState, formatTimer, formatTimerLabel, nudgeLevelTimer, scheduledLevelNumber, appliedLevelNumber } from '@/lib/levelTimer';
+import { playBlindUpChime } from '@/lib/chime';
 import { minChipForBlinds, roundHandToMinChip } from '@/lib/tableRules';
 import { buildBustRecovery, recoveryChips } from '@/lib/bustRecovery';
 
@@ -470,6 +471,7 @@ export default function PokerTracker() {
       config,
       hand,
       gameOver,
+      sessionStartedAt: sessionStore.get().sessionStartedAt,
       hideAmounts,
       showStacksRow,
       displayUnit,
@@ -479,6 +481,15 @@ export default function PokerTracker() {
       isFullScreen,
     });
   }, [config, hand, gameOver, hideAmounts, showStacksRow, displayUnit, holeCards, goHoleCards, history, isFullScreen]);
+
+  // Blind-up chime: fire whenever the applied blind level advances, however
+  // it advanced (timer, manual Next Level, color-up race, Director-style skip).
+  const prevBlindLevelRef = useRef(hand?.blindLevel ?? 0);
+  useEffect(() => {
+    const lvl = hand?.blindLevel ?? 0;
+    if (lvl > prevBlindLevelRef.current) playBlindUpChime();
+    prevBlindLevelRef.current = lvl;
+  }, [hand?.blindLevel]);
 
   useEffect(() => {
     if (!hand || hand.mode !== 'tournament') return;
@@ -2266,7 +2277,7 @@ export default function PokerTracker() {
     const resumeFrozen = {};
     (restoredHand.players || []).forEach((p) => { resumeFrozen[p.seat] = p.initialStack != null ? p.initialStack : p.stack; });
     setFrozenStacks(resumeFrozen);
-    sessionStore.set({ config: cfg, hand: restoredHand, gameOver: saved.gameOver || null, history: savedHistory, cashLedger: saved.cashLedger || {} });
+    sessionStore.set({ config: cfg, hand: restoredHand, gameOver: saved.gameOver || null, history: savedHistory, cashLedger: saved.cashLedger || {}, sessionStartedAt: saved.sessionStartedAt || Date.now() });
     if (restoredHand?.mode === 'cash') seedCashLedgerFromHand(restoredHand);
     setSavedSession(null);
   };
@@ -2300,7 +2311,7 @@ export default function PokerTracker() {
       const resumeFrozen = {};
       (restoredHand.players || []).forEach((p) => { resumeFrozen[p.seat] = p.initialStack != null ? p.initialStack : p.stack; });
       setFrozenStacks(resumeFrozen);
-      sessionStore.set({ config: cfg, hand: restoredHand, gameOver: res.saved.gameOver || null, history: savedHistory, cashLedger: res.saved.cashLedger || {} });
+      sessionStore.set({ config: cfg, hand: restoredHand, gameOver: res.saved.gameOver || null, history: savedHistory, cashLedger: res.saved.cashLedger || {}, sessionStartedAt: res.saved.sessionStartedAt || Date.now() });
       if (restoredHand?.mode === 'cash') seedCashLedgerFromHand(restoredHand);
       setSavedSession(null);
       setResumeChecked(true);
@@ -3498,6 +3509,8 @@ export default function PokerTracker() {
       {showSettleUp && isCash && (
         <SettleUpScreen
           activePlayers={hand?.players || []}
+          startedAt={sessionStore.get().sessionStartedAt}
+          bigBlind={hand?.bigBlind}
           currency={hand?.currency || config?.currency || ''}
           onClose={() => setShowSettleUp(false)}
           onProceed={() => { setShowSettleUp(false); setShowEndSession(true); }}

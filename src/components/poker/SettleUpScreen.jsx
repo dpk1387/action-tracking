@@ -13,15 +13,30 @@ function fmtSigned(n, cur) {
  * (or current stack if still in), net, plus who-pays-whom transfers.
  * Props: activePlayers [{seat,name,stack}], currency, onClose?, onProceed? (label), plain (no card chrome)
  */
-export default function SettleUpScreen({ activePlayers = [], currency = '', onClose = null, onProceed = null, proceedLabel = 'Continue', plain = false }) {
+export default function SettleUpScreen({ activePlayers = [], currency = '', onClose = null, onProceed = null, proceedLabel = 'Continue', plain = false, startedAt = null, bigBlind = null }) {
   const { rows, totalIn, totalOut, imbalance } = useMemo(() => settleUpRows(activePlayers), [activePlayers]);
   const payments = useMemo(() => buildSettlements(rows), [rows]);
   const [copied, setCopied] = useState(false);
 
+  // Session clock: how long the session has run, and each player's net in
+  // big blinds per hour. Only shown when we know both the start time and BB.
+  const hours = startedAt && Date.now() > startedAt ? (Date.now() - startedAt) / 3600000 : 0;
+  const bb = Number(bigBlind) > 0 ? Number(bigBlind) : 0;
+  const showBB = hours > 0 && bb > 0;
+  const bbPerHour = (net) => (showBB ? net / bb / hours : null);
+  const fmtBBhr = (v) => `${v > 0.005 ? '+' : v < -0.005 ? '−' : ''}${Math.abs(v).toFixed(1)} BB/hr`;
+  const durationText = (() => {
+    if (!hours) return null;
+    const mins = Math.round(hours * 60);
+    const h = Math.floor(mins / 60); const m = mins % 60;
+    return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+  })();
+
   const cur = currency || '';
   const summaryText = [
     'Settle-up',
-    ...rows.map((r) => `${r.name}: bought in ${money(r.boughtIn, cur)}, cashed out ${money(r.cashedOut, cur)}, net ${fmtSigned(r.net, cur)}`),
+    ...(durationText ? [`Session length: ${durationText}`] : []),
+    ...rows.map((r) => `${r.name}: bought in ${money(r.boughtIn, cur)}, cashed out ${money(r.cashedOut, cur)}, net ${fmtSigned(r.net, cur)}${bbPerHour(r.net) != null ? ` (${fmtBBhr(bbPerHour(r.net))})` : ''}`),
     payments.length ? '' : null,
     ...(payments.length ? ['Payments:', ...payments.map((p) => `${p.from} pays ${p.to} ${money(p.amount, cur)}`)] : ['All square — no payments needed.']),
   ].filter((l) => l != null).join('\n');
@@ -46,6 +61,9 @@ export default function SettleUpScreen({ activePlayers = [], currency = '', onCl
         )}
       </div>
       <p className="text-xs text-slate-400 mb-4">Buy-ins include rebuys. Players still in the game are settled at their current stack.</p>
+      {durationText && (
+        <p className="text-xs text-slate-300 mb-3 -mt-2">⏱ Session length: <span className="font-mono font-semibold text-white">{durationText}</span></p>
+      )}
 
       {rows.length === 0 ? (
         <div className="text-sm text-slate-500 py-4 text-center">No buy-in data for this session.</div>
@@ -57,6 +75,7 @@ export default function SettleUpScreen({ activePlayers = [], currency = '', onCl
               <span className="w-24 text-right">Bought in</span>
               <span className="w-24 text-right">Cashed out</span>
               <span className="w-20 text-right">Net</span>
+              {showBB && <span className="w-20 text-right">BB/hr</span>}
             </div>
             {rows.map((r) => (
               <div key={r.seat} className="flex items-center text-sm rounded-lg bg-[#15181d] border border-[#2a2f37] px-2 py-1.5">
@@ -69,6 +88,11 @@ export default function SettleUpScreen({ activePlayers = [], currency = '', onCl
                 <span className={`w-20 text-right font-mono font-bold ${r.net > 0.005 ? 'text-emerald-300' : r.net < -0.005 ? 'text-rose-300' : 'text-slate-300'}`}>
                   {fmtSigned(r.net, cur)}
                 </span>
+                {showBB && (
+                  <span className={`w-20 text-right font-mono text-xs ${r.net > 0.005 ? 'text-emerald-300' : r.net < -0.005 ? 'text-rose-300' : 'text-slate-400'}`}>
+                    {fmtBBhr(bbPerHour(r.net))}
+                  </span>
+                )}
               </div>
             ))}
             <div className="flex text-xs text-slate-400 px-2 pt-1">
@@ -76,6 +100,7 @@ export default function SettleUpScreen({ activePlayers = [], currency = '', onCl
               <span className="w-24 text-right font-mono">{money(totalIn, cur)}</span>
               <span className="w-24 text-right font-mono">{money(totalOut, cur)}</span>
               <span className="w-20 text-right font-mono">{money(totalOut, cur) === money(totalIn, cur) ? '✓ balanced' : `Δ ${fmtSigned(imbalance, cur)}`}</span>
+              {showBB && <span className="w-20 text-right font-mono">—</span>}
             </div>
           </div>
 
