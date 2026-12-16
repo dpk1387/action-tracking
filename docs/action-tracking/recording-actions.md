@@ -38,10 +38,10 @@ Tap the mic once to turn voice control on; it stays on until you tap it off (no 
 - Fraction-of-pot voice sizing (“half pot”, “a third”) was removed — it was rarely said live and is ambiguous. “Pot” as a sizing word is only valid in pot-limit games.
 
 ## Help mode
-The ❓ toggle in the recorder turns on Help mode, and the app remembers whether it is on. It shows, for the player to act:
-- a **sizing translator**: the typed amount as a % of the pot and in BB;
-- **pot odds** when facing a call: the required equity % and the odds ratio;
-- **M-value** and **effective M**: stack ÷ (blinds + antes per round); effective M uses the smaller of your stack and the biggest opponent stack still in the hand.
+The ❓ Help toggle sits inline in the betting layout next to Voice, and the app remembers whether it is on. It shows, for the player to act:
+- **effective M**: M × (players/10), where M is stack ÷ (small blind + big blind + antes over a full orbit); under a big-blind ante it is simply stack ÷ 2.5 BB, rounded to 0.1. Every player's tag shows their effective M;
+- **effective stack and SPR**: the smallest stack still in the hand (highlighted on the table) and SPR = effective stack ÷ pot;
+- **pot odds**, under the board next to SPR, as a ratio and a percent (e.g. 3:1 (25%)) when facing a call — the ratio is pot before the call to the amount to call, to the nearest 0.1.
 
 Help mode is deliberately arithmetic only — it never rates made hands, draws, outs, or equity.
 
