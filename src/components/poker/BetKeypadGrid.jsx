@@ -1,7 +1,7 @@
 import { Delete } from 'lucide-react';
 
 const TOP_ROW = ['0', '1', '2', '3', '4', '5', '6', '7'];
-const BOTTOM_ROW = ['8', '9', '.', 'K'];
+const BOTTOM_ROW = ['8', '9', '.', 'K', 'B'];
 const CASH_TOP_ROW = ['0', '1', '2', '3', '4', '5', '6'];
 const CASH_BOTTOM_ROW = ['7', '8', '9', '.'];
 
@@ -23,14 +23,14 @@ export default function BetKeypadGrid({ onKey, disabled = false, cash = false, d
         </button>
       ))}
       </div>
-      <div className="grid grid-cols-5 gap-1">
+      <div className={`grid ${cash ? 'grid-cols-5' : 'grid-cols-6'} gap-1`}>
       {(cash ? CASH_BOTTOM_ROW : BOTTOM_ROW).map((key) => (
         <button
           key={key}
           type="button"
           disabled={disabled || (key === '.' && decimalDisabled)}
           onClick={() => onKey(key)}
-          className={key === 'K'
+          className={key === 'K' || key === 'B'
             ? 'py-2.5 rounded-xl bg-emerald-950/70 active:bg-emerald-900 text-emerald-300 font-black text-base shadow border border-emerald-700/60 transition-transform active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed'
             : keyClass}
         >

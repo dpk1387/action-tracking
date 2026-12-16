@@ -36,7 +36,7 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
   const [showDirectorTournamentsModal, setShowDirectorTournamentsModal] = useState(false);
   const [activeTournaments, setActiveTournaments] = useState(() => mttStore.getTournaments().filter((t) => t.active));
 
-  // Tabs for Saved Sessions section: 'in_progress' | 'completed' | 'bots' | 'hand_histories'
+  // Tabs for Saved Sessions section: 'in_progress' | 'completed' | 'bots'
   const [sessionTab, setSessionTab] = useState('in_progress');
   const [completedList, setCompletedList] = useState(() => getCompletedSessions());
   const [viewingCompleted, setViewingCompleted] = useState(null);
@@ -381,17 +381,6 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
               >
                 <Bot size={13} /> Bot Sessions {botsSessions.length > 0 ? `(${botsSessions.length})` : ''}
               </button>
-              <button
-                type="button"
-                onClick={() => setSessionTab('hand_histories')}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  sessionTab === 'hand_histories'
-                    ? 'bg-[#2a2f37] text-white shadow'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <History size={13} /> Hand Histories {handHistoriesList.length > 0 ? `(${handHistoriesList.length})` : ''}
-              </button>
             </div>
 
             {sessionTab === 'in_progress' && sessions.length > 0 && (
@@ -416,16 +405,6 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
               </button>
             )}
 
-            {sessionTab === 'hand_histories' && handHistoriesList.length > 0 && (
-              <button
-                type="button"
-                onClick={handleClearAllHandHistories}
-                className="text-[11px] text-rose-400 hover:text-rose-300 flex items-center gap-1 cursor-pointer"
-                title="Clear all saved hand histories"
-              >
-                <Trash2 size={12} /> Clear all
-              </button>
-            )}
           </div>
 
           {/* TAB 1: IN PROGRESS SESSIONS */}
@@ -792,82 +771,6 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
             </div>
           )}
 
-          {/* TAB 4: HAND HISTORIES */}
-          {sessionTab === 'hand_histories' && (
-            <div className="space-y-2.5">
-              {handHistoriesList.length === 0 ? (
-                <div className="py-10 text-center text-xs text-slate-500">
-                  No saved hand histories yet. Whenever you save an in-progress or completed session, all played hands are automatically archived here.
-                </div>
-              ) : (
-                handHistoriesList.map((hh) => (
-                  <div
-                    key={hh.id}
-                    onClick={() => setViewingHandHistory(hh)}
-                    className="group relative rounded-lg border border-[#2a2f37] bg-[#1e2227] hover:bg-[#242a30] hover:border-emerald-500/50 p-3.5 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0 pr-10">
-                        <div className="text-sm font-bold text-white truncate flex items-center gap-2 mb-1">
-                          {hh.mode === 'tournament' ? (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-950 border border-amber-500/40 text-amber-300 uppercase">
-                              Tournament
-                            </span>
-                          ) : (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-950 border border-emerald-500/40 text-emerald-300 uppercase">
-                              Cash
-                            </span>
-                          )}
-                          <span className="truncate">{hh.sessionName || 'Hand History'}</span>
-                        </div>
-
-                        <div className="text-xs text-slate-400 flex items-center gap-3 flex-wrap">
-                          <span className="flex items-center gap-1 text-slate-300 font-semibold">
-                            <History size={12} className="text-emerald-400" />
-                            {hh.hands?.length || hh.handCount || 0} Hands Recorded
-                          </span>
-                          {(hh.lastSavedAt || hh.completedAt || hh.createdAt) && (
-                            <span className="flex items-center gap-1 text-slate-500">
-                              <Calendar size={12} /> {new Date(hh.lastSavedAt || hh.completedAt || hh.createdAt).toLocaleDateString()}
-                            </span>
-                          )}
-                        </div>
-
-                        {hh.playerNames && hh.playerNames.length > 0 && (
-                          <div className="flex items-center gap-1.5 mt-1.5 text-xs text-slate-500 truncate">
-                            <Users size={12} className="shrink-0" />
-                            <span className="truncate">{hh.playerNames.join(', ')}</span>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setViewingHandHistory(hh);
-                          }}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-600/50 text-emerald-300 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
-                        >
-                          <Eye size={13} /> View Hands
-                        </button>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeleteHandHistory(hh.id, e)}
-                      title="Delete hand history"
-                      className="absolute top-3 right-3 p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-[#2a2f37] transition-colors cursor-pointer"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
         </div>
       </div>
 

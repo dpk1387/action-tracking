@@ -1794,6 +1794,8 @@ export function normalizeActionsForDisplay(hand, rawHistory, seatedPlayersInput,
         rawBetTo,
         rawWentAllIn,
         uncalledAmount,
+        potBefore: act.potBefore ?? null,
+        betChips: act.betChips ?? null,
         displaySuppressed: isZeroEffectiveBet,
         isEffective: !hideAmounts,
       };
@@ -2080,6 +2082,7 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
     if (p.stack === 0) p.status = 'allin';
     if (h.ootActions) h.ootActions = h.ootActions.filter((o) => o.playerId !== p.id);
   } else if (type === 'bet' || type === 'raise') {
+    const potBeforeAction = h.players.reduce((s, pl) => s + (Number(pl.totalBet) || 0), 0);
     const raiseTo = Math.max(prevPlayerBet, Number(amount) || 0);
     const pay = Math.max(0, raiseTo - p.currentBet);
     const actual = Math.min(pay, p.stack);
@@ -2117,6 +2120,8 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
     p.lastAction = {
       type: baseType,
       amount: p.currentBet,
+      betChips: actual,
+      potBefore: potBeforeAction,
       raiseLevel: level || (isRaise ? 2 : 1),
       didIncrease: increased,
       facingBet: prevGlobalBet,
@@ -2124,6 +2129,7 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
     if (wentAllin) p.status = 'allin';
     p.hasActed = true;
   } else if (type === 'allin') {
+    const potBeforeAction = h.players.reduce((s, pl) => s + (Number(pl.totalBet) || 0), 0);
     const pay = p.stack;
     const prevLastRaise = h.lastRaiseAmount || h.bigBlind || h.bombAmount || 10;
     p.stack = 0;
@@ -2159,6 +2165,8 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
     p.lastAction = {
       type: isCoveredCall && !hideAmounts ? 'call' : 'allin',
       amount: newBet,
+      betChips: pay,
+      potBefore: potBeforeAction,
       ...(isCoveredCall ? { callAmount: pay } : {}),
       raiseLevel: isCoveredCall ? (prevGlobalRaiseLevel || 1) : (level || (isRaise ? 2 : 1)),
       didIncrease: increased && !isCoveredCall,
@@ -2279,6 +2287,8 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
     isAggressive,
     rawPot: rawPotAfter,
     pot: potAfter,
+    potBefore: p.lastAction?.potBefore ?? null,
+    betChips: p.lastAction?.betChips ?? null,
   });
 
   // Dynamically normalize all active-street actions (recalculates caps on folds too)
@@ -3825,6 +3835,176 @@ function cmpScore(a, b) {
   return 0;
 }
 
+
+// --- Fast packed-score 5-card evaluators (numeric scores compare identically
+// to cmpScore on the array scores from evaluate7/evaluate5DeucesWild: category
+// doubled so 8.5 five-of-a-kind sorts between straight flush (8) and royal (9),
+// then up to five base-15 tiebreak digits, zero-padded on the right). ---
+function pack5(cat, t1 = 0, t2 = 0, t3 = 0, t4 = 0, t5 = 0) {
+  let x = cat * 2;
+  x = x * 15 + t1; x = x * 15 + t2; x = x * 15 + t3; x = x * 15 + t4; x = x * 15 + t5;
+  return x;
+}
+const PACK_ROYAL = pack5(9, 14);
+const PACK_SF_A = pack5(8, 14);
+
+function evaluate5Num(c1, c2, c3, c4, c5) {
+  const vals = [RV[c1.rank], RV[c2.rank], RV[c3.rank], RV[c4.rank], RV[c5.rank]].sort((a, b) => b - a);
+  const flush = c1.suit === c2.suit && c2.suit === c3.suit && c3.suit === c4.suit && c4.suit === c5.suit;
+  // distinct ranks descending + straight high (mirrors straightHigh in evaluate7)
+  let sh = 0;
+  {
+    const d = [];
+    for (const v of vals) if (d[d.length - 1] !== v) d.push(v);
+    if (d.length === 5) {
+      if (d[0] - d[4] === 4) sh = d[0];
+      else if (d[0] === 14 && d[1] === 5 && d[4] === 2) sh = 5;
+    }
+  }
+  if (flush && sh) return pack5(8, sh);
+  // rank groups from the sorted values: [rank,count] runs
+  const groups = [];
+  for (const v of vals) {
+    const g = groups[groups.length - 1];
+    if (g && g[0] === v) g[1]++;
+    else groups.push([v, 1]);
+  }
+  groups.sort((a, b) => b[1] - a[1] || b[0] - a[0]);
+  const g0 = groups[0];
+  const g1 = groups[1];
+  if (g0[1] === 4) {
+    const k = vals.find((v) => v !== g0[0]);
+    return pack5(7, g0[0], k);
+  }
+  if (g0[1] === 3 && g1 && g1[1] === 2) return pack5(6, g0[0], g1[0]);
+  if (flush) return pack5(5, vals[0], vals[1], vals[2], vals[3], vals[4]);
+  if (sh) return pack5(4, sh);
+  if (g0[1] === 3) {
+    const k = vals.filter((v) => v !== g0[0]);
+    return pack5(3, g0[0], k[0], k[1]);
+  }
+  if (g0[1] === 2 && g1 && g1[1] === 2) {
+    const k = vals.find((v) => v !== g0[0] && v !== g1[0]);
+    return pack5(2, g0[0], g1[0], k);
+  }
+  if (g0[1] === 2) {
+    const k = vals.filter((v) => v !== g0[0]);
+    return pack5(1, g0[0], k[0], k[1], k[2]);
+  }
+  return pack5(0, vals[0], vals[1], vals[2], vals[3], vals[4]);
+}
+
+function evaluateOmahaNum(hole, board) {
+  let best = -1;
+  for (let i = 0; i < hole.length; i++) {
+    for (let j = i + 1; j < hole.length; j++) {
+      for (let a = 0; a < board.length; a++) {
+        for (let b = a + 1; b < board.length; b++) {
+          for (let c = b + 1; c < board.length; c++) {
+            const sc = evaluate5Num(hole[i], hole[j], board[a], board[b], board[c]);
+            if (sc > best) best = sc;
+          }
+        }
+      }
+    }
+  }
+  return best;
+}
+
+// Numeric twin of evaluate5DeucesWild (same ordering, packed score out).
+function evaluate5DeucesNum(c1, c2, c3, c4, c5) {
+  const all = [c1, c2, c3, c4, c5];
+  const nats = all.filter((c) => c && c.rank !== '2');
+  const w = 5 - nats.length;
+  if (w === 0) {
+    const sc = evaluate5Num(c1, c2, c3, c4, c5);
+    return sc === PACK_SF_A ? PACK_ROYAL : sc;
+  }
+  if (w >= 5) return PACK_ROYAL;
+  const royalRank = (r) => RV[r] >= 10;
+  if (w === 4) {
+    const c = nats[0];
+    return royalRank(c.rank) ? PACK_ROYAL : pack5(8.5, RV[c.rank]);
+  }
+  if (w === 3) {
+    const [a, b] = nats;
+    const v1 = RV[a.rank]; const v2 = RV[b.rank];
+    if (v1 === v2) return pack5(8.5, v1);
+    if (a.suit === b.suit && royalRank(a.rank) && royalRank(b.rank)) return PACK_ROYAL;
+    if (a.suit === b.suit) {
+      for (let h = 13; h >= 5; h--) if (fitsStraightWindow([a.rank, b.rank], h)) return pack5(8, h);
+    }
+    return pack5(7, Math.max(v1, v2), Math.min(v1, v2));
+  }
+  if (w === 2) {
+    const [a, b, c] = nats;
+    const v1 = RV[a.rank]; const v2 = RV[b.rank]; const v3 = RV[c.rank];
+    if (v1 === v2 && v2 === v3) return pack5(8.5, v1);
+    const sameSuit3 = a.suit === b.suit && b.suit === c.suit;
+    if (sameSuit3 && royalRank(a.rank) && royalRank(b.rank) && royalRank(c.rank)) return PACK_ROYAL;
+    if (sameSuit3) {
+      for (let h = 13; h >= 5; h--) if (fitsStraightWindow([a.rank, b.rank, c.rank], h)) return pack5(8, h);
+    }
+    if (v1 === v2 || v1 === v3 || v2 === v3) {
+      const quadRank = (v1 === v2 || v1 === v3) ? v1 : v2;
+      const kicker = (v1 === v2) ? v3 : (v1 === v3 ? v2 : v1);
+      return pack5(7, quadRank, kicker);
+    }
+    if (sameSuit3) {
+      const naturalVals = [v1, v2, v3];
+      const avail = [14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3].filter((val) => !naturalVals.includes(val));
+      const fv = [...naturalVals, avail[0], avail[1]].sort((x, y) => y - x);
+      return pack5(5, fv[0], fv[1], fv[2], fv[3], fv[4]);
+    }
+    for (let h = 14; h >= 5; h--) {
+      if (fitsStraightWindow([a.rank, b.rank, c.rank], h)) return pack5(4, h);
+    }
+    const sv = [v1, v2, v3].sort((x, y) => y - x);
+    return pack5(3, sv[0], sv[1], sv[2]);
+  }
+  // w === 1
+  const natRanks = nats.map((c) => RV[c.rank]);
+  if (natRanks[0] === natRanks[1] && natRanks[1] === natRanks[2] && natRanks[2] === natRanks[3]) {
+    return pack5(8.5, natRanks[0]);
+  }
+  const existing = new Set(nats.map((c) => c.rank + c.suit));
+  let best = -1;
+  for (const r of ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3']) {
+    for (const s of SUITS) {
+      if (existing.has(r + s)) continue;
+      let sc = evaluate5Num(nats[0], nats[1], nats[2], nats[3], { rank: r, suit: s });
+      if (sc === PACK_SF_A) sc = PACK_ROYAL;
+      if (sc > best) best = sc;
+      if (best === PACK_ROYAL) return best;
+    }
+  }
+  return best;
+}
+
+function forEachCombo5(cards, fn) {
+  const n = cards.length;
+  const idx = [0, 1, 2, 3, 4];
+  for (;;) {
+    if (fn(cards[idx[0]], cards[idx[1]], cards[idx[2]], cards[idx[3]], cards[idx[4]]) === false) return;
+    let p = 4;
+    while (p >= 0 && idx[p] === n - 5 + p) p--;
+    if (p < 0) return;
+    idx[p]++;
+    for (let q = p + 1; q < 5; q++) idx[q] = idx[q - 1] + 1;
+  }
+}
+
+function evaluate7DeucesNum(cards) {
+  let best = -1;
+  forEachCombo5(cards, (a, b, c, d, e) => {
+    const sc = evaluate5DeucesNum(a, b, c, d, e);
+    if (sc > best) best = sc;
+    if (best === PACK_ROYAL) return false;
+    return true;
+  });
+  return best;
+}
+
 export function evaluate7(cards, shortDeck = false) {
   const vals = cards.map((c) => RV[c.rank]).sort((a, b) => b - a);
   const suitCount = { s: 0, h: 0, d: 0, c: 0 };
@@ -4155,7 +4335,16 @@ export function calcEquity(holes, board, iterations = 20000, variant = 'nlh', ho
   const numPlayers = holes.length;
   const realBoard = Array.isArray(board) ? board.filter((c) => c && !c.hidden) : [];
   const lowGame = meta.group === 'low';
-  const effectiveIters = variant === 'deuces_wild' ? Math.min(iterations, 3000) : iterations;
+  let effectiveIters = variant === 'deuces_wild' ? Math.min(iterations, 3000) : iterations;
+  if (variant === 'deuces_wild') effectiveIters = Math.min(effectiveIters, 2000);
+  // Cost-aware cap: Omaha-style evaluation costs C(holeSize,2)*C(5,3) 5-card
+  // evaluations per player per iteration (150 at PLO6), so scale iterations
+  // down to keep total work bounded instead of freezing the UI.
+  if (meta.group === 'omaha') {
+    const combosPerEval = (holeSize * (holeSize - 1)) / 2 * 10;
+    const budget = 900000;
+    effectiveIters = Math.min(effectiveIters, Math.max(600, Math.floor(budget / Math.max(1, numPlayers) / combosPerEval)));
+  }
   const used = new Set();
   for (const h of holes) if (h) for (const c of h) used.add(c.rank + c.suit);
   for (const c of realBoard) used.add(c.rank + c.suit);
@@ -4189,15 +4378,17 @@ export function calcEquity(holes, board, iterations = 20000, variant = 'nlh', ho
   let unknownHoles = 0;
   for (let i = 0; i < numPlayers; i++) if (!holes[i]) unknownHoles++;
   const totalDraw = needBoard + unknownHoles * holeSize;
+  const numericEval = meta.group === 'omaha' || variant === 'deuces_wild';
   const evalFn = variant === 'lazy_pineapple'
     ? (h, b) => evaluateLazyPineapple(h, b, meta.deck === 'short')
     : meta.group === 'omaha'
-    ? (h, b) => evaluateOmahaStyle(h, b)
+    ? (h, b) => evaluateOmahaNum(h, b)
     : meta.group === 'low'
     ? (h, b) => evaluateLow([...h, ...b], meta.lowKind === 'a5', meta.lowKind === '27')
     : variant === 'deuces_wild'
-    ? (h, b) => evaluate7DeucesWild([...h, ...b])
+    ? (h, b) => evaluate7DeucesNum([...h, ...b])
     : (h, b) => evaluate7([...h, ...b], meta.deck === 'short');
+  const cmp = numericEval ? (a, b) => (a < b ? -1 : a > b ? 1 : 0) : cmpScore;
   const isSecondBest = variant === 'second_best';
   const wins = new Array(numPlayers).fill(0);
   let splits = 0;
@@ -4222,21 +4413,21 @@ export function calcEquity(holes, board, iterations = 20000, variant = 'nlh', ho
 
     let targetScore;
     if (isSecondBest && numPlayers >= 2) {
-      const sorted = [...scores].sort((a, b) => cmpScore(b, a));
+      const sorted = [...scores].sort((a, b) => cmp(b, a));
       const topScore = sorted[0];
-      const secondScoreObj = sorted.find((s) => cmpScore(s, topScore) !== 0);
+      const secondScoreObj = sorted.find((s) => cmp(s, topScore) !== 0);
       targetScore = secondScoreObj ? secondScoreObj : topScore;
     } else {
       let best = scores[0];
       for (let i = 1; i < numPlayers; i++) {
-        const c = cmpScore(scores[i], best);
+        const c = cmp(scores[i], best);
         if (meta.low ? c < 0 : c > 0) best = scores[i];
       }
       targetScore = best;
     }
 
     const winners = [];
-    for (let i = 0; i < numPlayers; i++) if (cmpScore(scores[i], targetScore) === 0) winners.push(i);
+    for (let i = 0; i < numPlayers; i++) if (cmp(scores[i], targetScore) === 0) winners.push(i);
     if (winners.length === 1) wins[winners[0]]++;
     else splits++;
   }
@@ -4245,34 +4436,36 @@ export function calcEquity(holes, board, iterations = 20000, variant = 'nlh', ho
   return { results, split: (splits / effectiveIters) * 100 };
 }
 
+/**
+ * Effective M-ratio: M × (players / 10), where M = stack / orbit cost and
+ * the orbit cost is SB + BB + antes over a full orbit (ante × all players).
+ * With a big-blind ante the effective M is stack / (2.5 × BB).
+ * Bomb pots have no blinds: the orbit cost is ante × players.
+ */
 export function calculateEffectiveM(player, hand) {
-  if (!hand || hand.mode === 'cash' || !player) return null;
+  if (!hand || !player) return null;
   const stack = Number(player.stack) || 0;
   const sb = Number(hand.smallBlind) || 0;
   const bb = Number(hand.bigBlind) || 0;
-  const playersRemaining = (hand.players || []).filter((p) => (p.stack || 0) > 0).length || (hand.players || []).length || 1;
+  const n = (hand.players || []).length || 1;
 
   if (isBombPotVariant(hand.variant) || (sb === 0 && bb === 0 && hand.bombPot)) {
     const anteVal = Number(hand.bombAmount || hand.anteAmount) || 0;
-    const orbitCost = anteVal * playersRemaining;
+    const orbitCost = anteVal * n;
     if (orbitCost <= 0) return null;
-    const basicM = stack / orbitCost;
-    return basicM * (playersRemaining / 10);
+    return (stack / orbitCost) * (n / 10);
   }
 
-  let antes = 0;
-  if (hand.anteType === 'traditional' && Number(hand.anteAmount) > 0) {
-    antes = Number(hand.anteAmount) * playersRemaining;
-  } else if (hand.anteType === 'bba') {
-    antes = Number(hand.anteAmount) > 0 ? Number(hand.anteAmount) : bb;
+  if (hand.anteType === 'bba') {
+    const cost = 2.5 * bb;
+    if (cost <= 0) return null;
+    return stack / cost;
   }
 
+  const antes = hand.anteType === 'traditional' ? (Number(hand.anteAmount) || 0) * n : 0;
   const orbitCost = sb + bb + antes;
   if (orbitCost <= 0) return null;
-
-  const basicM = stack / orbitCost;
-  const effectiveM = basicM * (playersRemaining / 10);
-  return effectiveM;
+  return (stack / orbitCost) * (n / 10);
 }
 
 export function calculateAllInOuts(hand, holeCards) {

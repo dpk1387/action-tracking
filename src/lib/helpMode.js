@@ -35,24 +35,68 @@ export function potOddsInfo({ pot, call } = {}) {
   };
 }
 
+/** Always one decimal place (M/Q/SPR are rounded to the nearest 0.1). */
+export function fmt1(x) {
+  if (!Number.isFinite(x)) return '—';
+  return Number(x).toFixed(1);
+}
+
 /**
- * M-value and effective M-value for the current player.
- * M = stack / (SB + BB + total antes this round).
- * Effective M uses the effective stack: the smaller of your stack and the
- * biggest stack still in the hand against you.
+ * M and effective M for a stack.
+ * Orbit cost = SB + BB + antes over a full orbit (ante × player count).
+ * M = stack / orbit cost. Effective M = M × (players / 10).
+ * With a big-blind ante the orbit effectively costs 2.5 BB, so the
+ * effective M is simply stack / (2.5 × BB).
  */
-export function mValueInfo({ stack, smallBlind, bigBlind, antePerPlayer = 0, activeCount = 0, opponentStacks = [] } = {}) {
+export function mValueInfo({ stack, smallBlind, bigBlind, antePerPlayer = 0, playerCount = 0, activeCount = 0, anteType = '' } = {}) {
+  const s = Number(stack);
+  const bb = Number(bigBlind) || 0;
+  const n = Number(playerCount) > 0 ? Number(playerCount) : Number(activeCount) || 0;
+  if (!Number.isFinite(s)) return null;
+  if (anteType === 'bba') {
+    const cost = 2.5 * bb;
+    if (cost <= 0) return null;
+    const m = s / cost;
+    return { m: fmt1(m), effectiveM: fmt1(m), cost };
+  }
   const cost =
     (Number(smallBlind) || 0) +
-    (Number(bigBlind) || 0) +
-    (Number(antePerPlayer) || 0) * (Number(activeCount) || 0);
+    bb +
+    (Number(antePerPlayer) || 0) * n;
+  if (cost <= 0) return null;
+  const m = s / cost;
+  const effectiveM = n > 0 ? m * (n / 10) : m;
+  return { m: fmt1(m), effectiveM: fmt1(effectiveM), cost };
+}
+
+/** Q-ratio: your stack divided by the average stack at the table. */
+export function qRatioInfo({ stack, stacks } = {}) {
   const s = Number(stack);
-  if (!Number.isFinite(s) || cost <= 0) return null;
-  const opp = (opponentStacks || []).map(Number).filter((n) => Number.isFinite(n) && n > 0);
-  const effStack = opp.length ? Math.min(s, Math.max(...opp)) : s;
-  return {
-    m: fmtNum(s / cost, 1),
-    effectiveM: fmtNum(effStack / cost, 1),
-    cost,
-  };
+  const vals = (stacks || []).map(Number).filter((n) => Number.isFinite(n));
+  if (!Number.isFinite(s) || !vals.length) return null;
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  if (avg <= 0) return null;
+  return { q: fmt1(s / avg), average: avg };
+}
+
+/** SPR: effective stack divided by the current pot. */
+export function sprInfo({ effectiveStack, pot } = {}) {
+  const eff = Number(effectiveStack);
+  const p = Number(pot);
+  if (!Number.isFinite(eff) || !Number.isFinite(p) || p <= 0) return null;
+  return { spr: fmt1(eff / p) };
+}
+
+/**
+ * The effective stack: the smallest stack still in the hand (not folded,
+ * with chips behind). Returns { playerId, name, stack } or null.
+ */
+export function effectiveStackPlayer(players) {
+  const live = (players || []).filter((p) => p && p.status !== 'folded' && (Number(p.stack) || 0) > 0);
+  if (!live.length) return null;
+  let best = live[0];
+  for (const p of live) {
+    if ((Number(p.stack) || 0) < (Number(best.stack) || 0)) best = p;
+  }
+  return { playerId: best.id, name: best.name, stack: Number(best.stack) || 0 };
 }
