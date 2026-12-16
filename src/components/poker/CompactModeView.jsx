@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import BetKeypadGrid from '@/components/poker/BetKeypadGrid';
 import { Maximize2, Undo2, Clock, ArrowRight, Zap, CheckCircle2, RotateCcw } from 'lucide-react';
-import { bettingFrozen, calculateAllInOuts, effectiveHoleSize, evaluateWinners, formatBetAmount, formatBlinds, formatPlayerTagAmount, formatPotAmount, formatPotOutcome, formatSessionName, hasSoleDeepestStack, holeCardsComplete, mandatoryCallBlocker, money, parseAmount, positionForSeat, potTotal, RANKS, STREET_LABEL, SUITS, variantRanks } from '@/lib/poker';
+import MississippiStraddlePicker from '@/components/poker/MississippiStraddlePicker';
+import { bettingFrozen, calculateAllInOuts, effectiveHoleSize, evaluateWinners, formatBetAmount, formatBlinds, formatPlayerTagAmount, formatPotAmount, formatPotOutcome, formatSessionName, hasSoleDeepestStack, holeCardsComplete, mandatoryCallBlocker, money, normalizeStraddleType, parseAmount, positionForSeat, potTotal, RANKS, STREET_LABEL, SUITS, variantRanks } from '@/lib/poker';
 import {
   levelTimerState,
   formatTimer,
   formatTimerLabel,
   scheduledLevelNumber,
 } from '@/lib/levelTimer';
+import { parseSpokenCards, supportsSuitedRuns } from '@/lib/spokenCards';
 
 function KeyBadge({ label }) {
   return (
@@ -66,12 +68,18 @@ export default function CompactModeView({
   onOpenTempGameModal = undefined,
 }) {
   const [raiseAmount, setRaiseAmount] = useState('');
+  const [showMissPicker, setShowMissPicker] = useState(false);
   const [muckArmed, setMuckArmed] = useState(false);
   const raiseInputRef = useRef(null);
 
   // All-in card entry state
   const [activeSlotId, setActiveSlotId] = useState(null);
   const [selectedRank, setSelectedRank] = useState(null);
+  const [compactVoiceOn, setCompactVoiceOn] = useState(false);
+  const [compactVoiceMsg, setCompactVoiceMsg] = useState('');
+  const compactVoiceRecRef = useRef(null);
+  const compactVoiceOnRef = useRef(false);
+  const spokenCompactRef = useRef(null);
 
   // Next-street (non-all-in) card entry state
   const [streetCards, setStreetCards] = useState([]);
@@ -94,6 +102,7 @@ export default function CompactModeView({
   useEffect(() => {
     setRaiseAmount('');
     setMuckArmed(false);
+    setShowMissPicker(false);
   }, [hand.currentPlayer, hand.street]);
 
   useEffect(() => {
@@ -170,6 +179,11 @@ export default function CompactModeView({
     ? defaultBaseStraddle
     : (defaultBaseStraddle * Math.pow(2, hand.straddleLevel || 0));
   const straddlePutsAllIn = cp ? cp.stack <= (straddleAmt - cp.currentBet) : false;
+  const isMississippi = normalizeStraddleType(hand) === 'mississippi';
+  const openStraddle = () => {
+    if (isMississippi) setShowMissPicker(true);
+    else onAction(straddlePutsAllIn ? 'allin' : 'straddle', straddleAmt);
+  };
   const straddleLabel = straddlePutsAllIn ? 'All-in' : `Straddle ${money(straddleAmt, cur)}`;
 
   const submitRaise = () => {
@@ -334,7 +348,7 @@ export default function CompactModeView({
       } else if (key === 'S') {
         if (canStraddle && !mustAllinToCall && !ootPassiveBound) {
           e.preventDefault();
-          onAction(straddlePutsAllIn ? 'allin' : 'straddle', straddleAmt);
+          openStraddle();
         }
       } else if (key === 'P') {
         if (isPL && !mustAllinToCall && !ootPassiveBound) {
@@ -349,7 +363,7 @@ export default function CompactModeView({
   }, [
     cp, canCheck, toCall, mustAllinToCall, canRaise, canMinRaise, showMinRaise, minRaise,
     canStraddle, straddleAmt, straddlePutsAllIn, isPL, isFL, flCanRaise, flRaiseTo,
-    isBet, ootPassiveBound, onUndo, canUndo, muckArmed
+    isBet, ootPassiveBound, onUndo, canUndo, muckArmed, isMississippi
   ]);
 
   const timerState = hand ? levelTimerState(hand, now) : null;
@@ -588,6 +602,112 @@ export default function CompactModeView({
     setSelectedRank(null);
   };
 
+  const processSpokenCompact = (txt) => {
+    const { cards } = parseSpokenCards(txt, { allowSuitRun: supportsSuitedRuns(hand.variant || hand.baseVariant) });
+    if (!cards.length) {
+      setCompactVoiceMsg("No card caught — say e.g. 'ace of spades, king of diamonds'");
+      return;
+    }
+    const allowed = variantRanks(hand.variant);
+    const used = new Set(usedCardsSet);
+    const holeLocal = {};
+    const boardLocal = {};
+    const getHole = (pid) => holeLocal[pid] || (holeLocal[pid] = [...(holeCards[pid] || [])]);
+    const getBoard = (bi) => boardLocal[bi] || (boardLocal[bi] = [...((bi === 1 ? hand.communityCards : bi === 2 ? hand.boardB : hand.boardC) || [])]);
+    let ptr = currentSlot ? orderedSlots.findIndex((sl) => sl.id === currentSlot.id) : 0;
+    if (ptr < 0) ptr = 0;
+    let added = 0;
+    const skipped = [];
+    const changedHoles = new Set();
+    const changedBoards = new Set();
+    for (const cardStr of cards) {
+      const c = { rank: cardStr[0], suit: cardStr[1] };
+      const key = cardStr;
+      while (ptr < orderedSlots.length) {
+        const sl = orderedSlots[ptr];
+        const cur = sl.type === 'hole' ? getHole(sl.playerId)[sl.cardIdx] : getBoard(sl.boardIndex)[sl.cardIdx];
+        if (!cur) break;
+        ptr += 1;
+      }
+      if (!allowed.includes(c.rank) || used.has(key) || ptr >= orderedSlots.length) { skipped.push(key); continue; }
+      const sl = orderedSlots[ptr];
+      if (sl.type === 'hole') {
+        getHole(sl.playerId)[sl.cardIdx] = { rank: c.rank, suit: c.suit };
+        changedHoles.add(sl.playerId);
+      } else {
+        getBoard(sl.boardIndex)[sl.cardIdx] = { rank: c.rank, suit: c.suit };
+        changedBoards.add(sl.boardIndex);
+      }
+      used.add(key);
+      added += 1;
+      ptr += 1;
+    }
+    if (!added) {
+      setCompactVoiceMsg('No new cards added' + (skipped.length ? ` — skipped: ${skipped.join(' ')} (used or not needed)` : ''));
+      return;
+    }
+    changedHoles.forEach((pid) => { if (onHoleChange) onHoleChange(pid, holeLocal[pid]); });
+    changedBoards.forEach((bi) => {
+      if (onSetBoardCards) onSetBoardCards(bi, boardLocal[bi]);
+      else if (onDealBoard) boardLocal[bi].forEach((card) => { if (card) onDealBoard(bi, [card]); });
+    });
+    if (ptr < orderedSlots.length) setActiveSlotId(orderedSlots[ptr].id);
+    setCompactVoiceMsg(`Added ${added} card(s)` + (skipped.length ? ` — skipped: ${skipped.join(' ')} (used or not needed)` : ''));
+  };
+
+  useEffect(() => {
+    spokenCompactRef.current = processSpokenCompact;
+  });
+
+  // Voice card dictation for hole/board slots: stays on until toggled off.
+  useEffect(() => {
+    compactVoiceOnRef.current = compactVoiceOn;
+    if (!compactVoiceOn) {
+      try { compactVoiceRecRef.current?.stop(); } catch { /* already stopped */ }
+      compactVoiceRecRef.current = null;
+      return;
+    }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      setCompactVoiceMsg('Voice not supported in this browser (try Chrome)');
+      setCompactVoiceOn(false);
+      return;
+    }
+    const rec = new SR();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = 'en-US';
+    rec.onresult = (e) => {
+      for (let i = e.resultIndex; i < e.results.length; i += 1) {
+        const res = e.results[i];
+        const txt = res[0]?.transcript || '';
+        if (res.isFinal && txt.trim()) spokenCompactRef.current?.(txt.trim());
+      }
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        setCompactVoiceMsg('Microphone permission denied');
+        setCompactVoiceOn(false);
+      }
+    };
+    rec.onend = () => {
+      if (compactVoiceOnRef.current) {
+        try { rec.start(); } catch { /* restart race: onend fires again */ }
+      }
+    };
+    compactVoiceRecRef.current = rec;
+    try { rec.start(); } catch { /* already started */ }
+    setCompactVoiceMsg('Voice cards on — say cards as they land ("ace of spades, king diamonds"); tap 🎤 to turn off');
+    return () => {
+      try { rec.stop(); } catch { /* noop */ }
+      if (compactVoiceRecRef.current === rec) compactVoiceRecRef.current = null;
+    };
+  }, [compactVoiceOn]);
+
+  useEffect(() => () => {
+    try { compactVoiceRecRef.current?.stop(); } catch { /* noop */ }
+  }, []);
+
   // Used cards set to prevent duplicates
   const usedCardsSet = useMemo(() => {
     const set = new Set();
@@ -630,28 +750,7 @@ export default function CompactModeView({
 
         {/* Action Controls */}
         <div className="flex items-center gap-1.5">
-          {isCash && onOpenTempGameModal && (
-            <button
-              type="button"
-              onClick={onOpenTempGameModal}
-              title="Temporary Game Schedule"
-              className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 border shadow transition-colors cursor-pointer ${
-                hand?.isTemporaryGame
-                  ? 'bg-amber-950 border-amber-500 text-amber-200 animate-pulse'
-                  : (hand?.temporaryGames || []).length > 0
-                  ? 'bg-amber-950/40 border-amber-600/60 text-amber-300'
-                  : 'bg-[#222834] hover:bg-[#2d3545] text-slate-300 border-slate-700/60'
-              }`}
-            >
-              <Zap size={13} className="text-amber-400" />
-              <span className="hidden sm:inline">Temp</span>
-              {(hand?.temporaryGames || []).length > 0 && (
-                <span className="px-1 py-0.2 rounded-full text-[9px] bg-amber-500 text-black font-black font-mono">
-                  {(hand?.temporaryGames || []).length}
-                </span>
-              )}
-            </button>
-          )}
+
 
           <button
             type="button"
@@ -980,6 +1079,13 @@ export default function CompactModeView({
                 </span>
                 <button
                   type="button"
+                  onClick={() => setCompactVoiceOn((v) => !v)}
+                  className={`text-[10px] px-2 py-0.5 rounded font-bold cursor-pointer border ${compactVoiceOn ? 'bg-rose-950/80 text-rose-300 border-rose-500/50' : 'bg-[#151921] text-slate-200 border-slate-600 hover:bg-[#1f2633]'}`}
+                >
+                  🎤 Voice {compactVoiceOn ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
                   onClick={handleClearCurrentSlot}
                   className="text-[10px] text-rose-400 hover:text-rose-300 bg-rose-950/60 border border-rose-800/80 px-2 py-0.5 rounded font-bold cursor-pointer"
                 >
@@ -987,53 +1093,32 @@ export default function CompactModeView({
                 </button>
               </div>
 
-              {/* Rank Row */}
-              <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${variantRankRow.length}, minmax(0, 1fr))` }}>
-                {variantRankRow.map((r) => {
-                  const isSelected = selectedRank === r;
-                  return (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => setSelectedRank(r)}
-                      className={`py-2 rounded-md font-black text-xs transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-amber-500 text-black shadow-md ring-1 ring-amber-300 scale-105'
-                          : 'bg-[#1d2430] hover:bg-[#283244] text-slate-200 border border-slate-700/60'
-                      }`}
-                    >
-                      {r === 'T' ? '10' : r}
-                    </button>
-                  );
-                })}
-              </div>
+              {compactVoiceMsg && <div className="text-[11px] text-amber-300">{compactVoiceMsg}</div>}
 
-              {/* Suit Row */}
-              <div className="grid grid-cols-4 gap-1.5 pt-1">
-                {Object.entries(SUIT_INFO).map(([suitKey, info]) => {
-                  const cardKey = selectedRank ? (selectedRank + suitKey) : null;
-                  const isUsed = cardKey ? usedCardsSet.has(cardKey) : false;
-
-                  return (
-                    <button
-                      key={suitKey}
-                      type="button"
-                      disabled={!selectedRank || isUsed}
-                      onClick={() => {
-                        if (selectedRank && !isUsed) {
-                          handlePickCard({ rank: selectedRank, suit: suitKey });
-                        }
-                      }}
-                      className={`py-2 px-2 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 border transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
-                        info.bg
-                      }`}
-                    >
-                      <span className={`text-base font-extrabold leading-none ${info.color}`}>{info.symbol}</span>
-                      <span className="text-white text-xs">{selectedRank ? (selectedRank === 'T' ? '10' : selectedRank) : ''}{info.symbol}</span>
-                      {isUsed && <span className="text-[9px] text-slate-500 line-through">used</span>}
-                    </button>
-                  );
-                })}
+              {/* Full 52-card grid: one tap picks rank+suit together */}
+              <div className="space-y-1.5">
+                {Object.entries(SUIT_INFO).map(([suitKey, info]) => (
+                  <div key={suitKey} className="flex items-center gap-1.5">
+                    <span className={`w-4 shrink-0 text-center text-sm font-black ${info.color}`}>{info.symbol}</span>
+                    <div className="grid gap-1 flex-1" style={{ gridTemplateColumns: `repeat(${variantRankRow.length}, minmax(0, 1fr))` }}>
+                      {variantRankRow.map((r) => {
+                        const cardKey = r + suitKey;
+                        const isUsed = usedCardsSet.has(cardKey);
+                        return (
+                          <button
+                            key={r}
+                            type="button"
+                            disabled={isUsed}
+                            onClick={() => handlePickCard({ rank: r, suit: suitKey })}
+                            className={`py-1.5 rounded-md font-black text-xs transition-all cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed hover:brightness-125 ${info.bg} ${info.color}`}
+                          >
+                            {r === 'T' ? '10' : r}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           )}
@@ -1454,12 +1539,20 @@ export default function CompactModeView({
             )
           )}
 
+          {showMissPicker && canStraddle && (
+            <MississippiStraddlePicker
+              hand={hand}
+              amountLabel={money(straddleAmt, cur)}
+              onPick={(idx) => { setShowMissPicker(false); onAction(idx, 'straddle', straddleAmt); }}
+              onCancel={() => setShowMissPicker(false)}
+            />
+          )}
           {/* Row 3: Special Actions: Straddle, Pot, All-in */}
-          <div className="flex flex-wrap gap-2">
+          {!showMissPicker && (<div className="flex flex-wrap gap-2">
             {canStraddle && !mustAllinToCall && !ootPassiveBound && (
               <button
                 type="button"
-                onClick={() => onAction(straddlePutsAllIn ? 'allin' : 'straddle', straddleAmt)}
+                onClick={openStraddle}
                 className={`flex-1 py-2.5 px-3 rounded-xl text-white font-bold text-xs shadow-md flex items-center justify-center cursor-pointer transition-colors ${
                   straddlePutsAllIn ? 'bg-rose-800 hover:bg-rose-700' : 'bg-amber-900/80 hover:bg-amber-800 border border-amber-600/60'
                 }`}
@@ -1490,7 +1583,7 @@ export default function CompactModeView({
                 <KeyBadge label="⇧A" />
               </button>
             )}
-          </div>
+          </div>)}
             </>
           )}
         </div>

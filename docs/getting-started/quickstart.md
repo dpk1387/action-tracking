@@ -1,7 +1,7 @@
 # Quickstart
 
 ## Before you start
-You can play without an account; local sessions are saved in your browser. Sign in if you want sessions synced across devices.
+You can play without an account; local sessions are saved in your browser. Sign in to save data to your account instead: signed-in data is mirrored to the cloud (owner-scoped) and follows you across browsers and devices. See [Troubleshooting](../reference/troubleshooting.md) if sign-in sync does not appear.
 
 ## Action Tracker (live table)
 1. **Start Poker → Action Tracker Mode**.

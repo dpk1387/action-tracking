@@ -1,6 +1,6 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
 import { appParams } from '@/lib/app-params';
-import { db } from '@/api/base44Client';
+import { db, syncRemoteSavedSessions } from '@/api/base44Client';
 import { auth } from '@/lib/firebaseClient';
 import { onAuthStateChanged } from 'firebase/auth';
 import { syncRemoteCompletedSessions } from '@/lib/completedSessionsStore';
@@ -36,20 +36,16 @@ export const AuthProvider = ({ children }) => {
         setIsAuthenticated(true);
         localStorage.setItem('poker_auth_user', JSON.stringify(userObj));
         syncRemoteCompletedSessions();
+        syncRemoteSavedSessions(true);
       } else {
-        const u = localStorage.getItem('poker_auth_user');
-        if (u) {
-          try {
-            setUser(JSON.parse(u));
-            setIsAuthenticated(true);
-          } catch {
-            setUser(null);
-            setIsAuthenticated(false);
-          }
-        } else {
-          setUser(null);
-          setIsAuthenticated(false);
-        }
+        // Signed out (or the cached user was never a real Firebase sign-in):
+        // clear the stale cache instead of resurrecting it as "signed in".
+        // Guest use still works — data simply stays in this browser until
+        // the user signs in for real.
+        localStorage.removeItem('poker_auth_user');
+        localStorage.removeItem('base44_access_token');
+        setUser(null);
+        setIsAuthenticated(false);
       }
       setIsLoadingAuth(false);
       setAuthChecked(true);
@@ -110,6 +106,8 @@ export const AuthProvider = ({ children }) => {
   const logout = (shouldRedirect = true) => {
     setUser(null);
     setIsAuthenticated(false);
+    localStorage.removeItem('poker_auth_user');
+    localStorage.removeItem('base44_access_token');
     db.auth.logout(shouldRedirect ? window.location.origin : undefined);
   };
 

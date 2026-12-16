@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
-import { rewardFor } from '@/lib/sevenTwoPatterns';
+import { rewardFor, mixedRewardFor } from '@/lib/sevenTwoPatterns';
 
 export default function SevenTwoAward({ hand, holeCards, onAward, onSkip, foldWinnerId, preselectId }) {
   const sg = hand.sideGames || {};
   const players = hand.players;
-  const defaultReward = Number(sg.sevenTwoRewards?.amount) || 5;
+  const isMixed = sg.sevenTwoMode === 'mixed';
+  const defaultReward = isMixed && Array.isArray(sg.sevenTwoMixed) && sg.sevenTwoMixed.length
+    ? (Number(sg.sevenTwoMixed[0].rewardBB) || 0) * (Number(hand.bigBlind) || 0)
+    : Number(sg.sevenTwoRewards?.amount) || 5;
   const sym = hand.currency || '';
 
   const [playerId, setPlayerId] = useState(preselectId != null ? preselectId : null);
@@ -18,7 +21,7 @@ export default function SevenTwoAward({ hand, holeCards, onAward, onSkip, foldWi
 
   const defaultFor = (pid) => {
     const hole = pid != null ? holeCards[pid] : null;
-    const r = rewardFor(sg.sevenTwoRewards, hole, defaultReward);
+    const r = isMixed ? mixedRewardFor(sg.sevenTwoMixed, hole, hand.bigBlind) : rewardFor(sg.sevenTwoRewards, hole, defaultReward);
     return r != null ? String(r) : String(defaultReward);
   };
 

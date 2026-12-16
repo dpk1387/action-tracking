@@ -1,5 +1,17 @@
 # Version History
 
+## 2026-12-15 — AoF, Mississippi Straddle, Voice & Card Entry, Exports, Saved Cash Structures
+- **All-In or Fold**: NLH AoF and PLO AoF degen variants (cash only; Fold/All-In only, `F` / `Shift+A` / `Ctrl+Z`, post-hand rebuy/rathole modal, **All busts rebuy**); Bomb Pot is now the only degen temp game.
+- **Straddles**: Mississippi straddle (button priority, straddler acts last preflop) alongside UTG; straddle settings order and Straddle button placement updated.
+- **Voice control**: toggle mic with whole-utterance grammar (fold/check/call/all-in/bet/raise amounts, spoken numbers, K/M/B); fraction-of-pot voice sizing removed. **Card entry**: all 52 cards at once, glued typing, suited-run voice entry in the 12 main variants, per-player 🎤 in the all-in panel.
+- **Keypad**: digits/`.`/`K`/backspace work globally; `K` cycles K→M→B; `R` focuses or submits; new phone/large-screen layouts; cash keypad drops `K`.
+- **Setup & structures**: ×1,000 scaling with K/M display; blind presets for chip bases 1/5/25/100/500 (100-base Balanced colors up 500→1,000 between levels 12–13); saved cash structures (blinds/variant/roster); player profiles with usual buy-in, notes, and automatic color dots.
+- **Accounts**: sign-in saves data to your account via an owner-scoped cloud mirror; the local-only fallback user was removed. Note: `firestore.rules` must be deployed by the project owner for sync to work.
+- **Exports**: hand history now offers .txt, CSV, Excel (.xlsx), and Google Sheets; spreadsheet exports include Hands + Stats tabs and a Notes tab when profiles have notes (21px rows, 11pt).
+- **End of cash games**: settle-up screen from the cash ledger; hand-history **Stack graph** per player.
+- **Help mode** (❓, remembered): sizing translator (% of pot / BB), pot odds, and M/effective M — arithmetic only, no hand advice.
+- **GO Mode**: menu labels PLO4/PLO5/PLO6/PLO8 (Hi/Lo); K/M bet display when the smallest chip is ≥100 (M-only from 100K).
+
 ## 1.11.0 — PokerStars Export, Sheet Structures and Short Deck
 - **PokerStars `.txt` export** for every mode (Action Tracker, GO, Degen, Bots), alongside CSV and Google Sheets.
 - **Hand history** restores on resume and merges by hand number.

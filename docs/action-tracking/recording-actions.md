@@ -9,7 +9,7 @@ The action recorder validates minimum raises, chip denominations, pot-limit and 
 - **Min** — bets or raises the legal minimum.
 - **Pot** — pot-limit maximum (or all-in if the stack is smaller).
 - **All-in** — commits the remaining stack; hidden when no other active player has chips behind.
-- **Straddle** — preflop in no-limit cash games when straddles are enabled and the seat is eligible.
+- **Straddle** — preflop in no-limit cash games when straddles are enabled and the seat is eligible. With a Mississippi straddle selected, pressing `S` (or the **Straddle** button) opens a picker listing every player by priority (button first … small blind last), one button per name. On large screens Straddle shares a row with Min and sits next to All-In's row; on small screens it is in the first row, [Fold | Call | Min | Straddle].
 
 Rules the tracker enforces:
 - Raise amounts are **totals for the street**: facing a $10 bet, typing 30 raises to $30.
@@ -22,11 +22,34 @@ Rules the tracker enforces:
   - Facing a raise: `2.5x 3x 3.5x 4x`.
   - Multiplier results round to the nearest multiple of the lowest chip in play (2.5x of 125 fills 325 at 25 chips, never 312.5).
 - **Postflop**: `1/3`, `1/2`, `2/3`, `Pot`.
-- Tap the amount to type it directly; on phones an on-screen keypad is used instead of the system keyboard.
+- Tap the amount to type it directly; on phones an on-screen keypad is used instead of the system keyboard. Digits, `.`, `K`, and backspace also work globally from a physical keyboard — typing `8` appends `8` without clicking the chips box. `K` cycles the suffix K → M → B → K. The decimal key is disabled while the amount already contains a `.`.
+- Invalid amounts (for example 37 at 25/50 blinds, below the minimum raise, over the stack, or over the pot in pot-limit games) are rejected with no action.
 
 ## Layout
-- **Phone / narrow screens**: table on top, betting controls below, with the level clock and blinds in the betting header so nothing needs scrolling. **Full screen** hides the rest of the browser UI.
-- **Desktop**: controls sit beside the table; **All In** takes a full-width row and preflop shortcuts sit left of the chips box. When calling puts a player all-in, only **Fold** and **All In** are shown.
+- **Phone / narrow screens**: table on top, betting controls below, with the level clock and blinds in the betting header so nothing needs scrolling. Rows are [Fold | Call | Min | Straddle], [presets | chips box | Bet/Raise | All-In/Pot], then the keypad: [0–7], [8, 9, `.`, `K`, delete] in tournaments; in cash games the `K` key is removed, so the rows are [0–6] and [7, 8, 9, `.`, delete]. **Full screen** hides the rest of the browser UI.
+- **Large screens**: row 1 is Fold/Call; row 2 is Straddle/Min when a straddle is available (Min moves up to row 1 when there is no straddle or it is a tournament); row 3 is presets/chips/Bet-Raise; row 4 is All-In/Pot. When calling puts a player all-in, only **Fold** and **All In** are shown.
+- **All-In or Fold (preflop)**: only **Fold** and **All-In** are shown; the raise controls, chips box, Min, and Straddle are hidden and disabled, and shortcuts are limited to `F`, `Shift+A`, and `Ctrl+Z`.
+
+## Voice control
+Tap the mic once to turn voice control on; it stays on until you tap it off (no push-to-talk, no auto-timeout). Commands apply to the current player only and must be the whole utterance — casual speech such as “I need to call someone” does not register. There is no confirmation prompt; undo a mistaken voice action with `Ctrl+Z`.
+
+- Fold: “fold”, “I fold”. Check: “check”, “I check”. Call. All-in: “all in”, “I'm all in”.
+- Bet/raise with amounts: “raise to 200”, “raise 200”, bare “200”, “raise the minimum”, “make it 200”, “I'll do 200” — and the same phrasings with “bet” or “re-raise”. Large numbers can be spoken in words (“two hundred thousand”); `K`/`M`/`B` spoken suffixes work too.
+- Fraction-of-pot voice sizing (“half pot”, “a third”) was removed — it was rarely said live and is ambiguous. “Pot” as a sizing word is only valid in pot-limit games.
+
+## Help mode
+The ❓ toggle in the recorder turns on Help mode, and the app remembers whether it is on. It shows, for the player to act:
+- a **sizing translator**: the typed amount as a % of the pot and in BB;
+- **pot odds** when facing a call: the required equity % and the odds ratio;
+- **M-value** and **effective M**: stack ÷ (blinds + antes per round); effective M uses the smaller of your stack and the biggest opponent stack still in the hand.
+
+Help mode is deliberately arithmetic only — it never rates made hands, draws, outs, or equity.
+
+## Card entry
+- The card picker shows all 52 cards at once — tap a card directly, with no rank-then-suit steps. Suited sub-decks (Short Deck) show only the cards in play.
+- Typing works glued (`AsKd2c`) as well as spaced; several streets can be entered at once, and the next street is offered automatically at street boundaries.
+- Voice card entry understands suited runs in the 12 main variants (NLH, PLO/PLO4/5/6/8, Short Deck, Pineapple, Lazy/Crazy Pineapple, Super Hold'em, Dramaha): “queen ten of diamonds” → Qd Td; “ace jack nine of spades” → As Js 9s. A different suit named mid-run stays separate (“jack ten nine of diamonds, eight of spades” → Jd Td 9d 8s), and a lone rank never guesses a suit.
+- In the all-in panel, each player's 🎤 button targets that player's hole cards, and spoken hole-card entry works there too.
 
 ## Out-of-turn actions
 Tap the **Out-of-Turn** badge on a seat ahead of the current player to record their intended fold, call or raise; it is applied when action reaches them.
@@ -38,12 +61,13 @@ Tap the **Out-of-Turn** badge on a seat ahead of the current player to record th
 | `F` | Fold (press again to confirm a muck when checking is free) |
 | `X` | Check / Call |
 | `C` | Check / Call |
-| `R` | Focus the bet box, or submit when an amount is entered |
+| `R` | Focus/select the chips box when empty; submit bet/raise when an amount is entered (invalid amounts are a no-op) |
+| `Enter` | Submit bet/raise |
 | `M` | Min |
 | `S` | Straddle when available |
 | `P` | Pot (pot-limit games) |
 | `Shift + A` | All-in |
-| `U` / `Ctrl+Z` / `Cmd+Z` | Undo |
+| `U` / `Ctrl+Z` / `Cmd+Z` | Undo (also undoes a voice action) |
 
 ## Compact Mode
 **Advanced → Compact Mode** gives a condensed stack strip, pot/street header, inline card entry, keypad and the same action buttons. The header toggle returns to the full table.

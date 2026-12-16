@@ -24,13 +24,14 @@
 ## 2. Structure and pacing
 - **Chip denominations**: the chips in play; used to build valid levels and validate bets.
 - **Level timing**: **Minutes** (default 15, minimum 3), **Hands** (default 15, minimum 2), or **Orbits** (default 2).
-- **Speed presets**: **Turbo (12 levels)**, **Balanced (16)**, **Deep (20)**. These preset schedules are the shipped default structures; picking one fills the schedule with those exact levels.
+- **Speed presets**: **Turbo (12 levels)**, **Balanced (16)**, **Deep (20)**. These preset schedules are the shipped default structures; picking one fills the schedule with those exact levels. Presets are built for chip bases 1, 5, 25, 100, and 500 (the smallest chip in play), so the same structure is available at any chip scale. The 100-chip-base Balanced preset includes a 500 → 1,000 chip color-up between levels 12 and 13.
+- **×1,000**: multiplies blinds, antes, and chip stacks by 1,000 for display and entry, shown as K/M instead of long zero strings. BB-denominated stacks are unaffected.
 - Set a desired total duration and break interval, or generate from the preset directly.
 
 ## 3. Blinds, antes and schedule
 - **Ante structure**: none, traditional, big blind ante (with optional short-handed and early-level rules), big blind half ante, or button ante.
 - **Short deck** is the exception: the ante is fixed by the schedule — the **small blind column is the per-player ante** and the **big blind column is the button's total**. There is no ante type or ante amount to choose.
-- **Blind schedule editor**: edit small blind, big blind, ante or duration per level; drag to reorder; add levels or breaks; add color-up / chip-race rows (retired chip and replacement).
+- **Blind schedule editor**: edit small blind, big blind, ante or duration per level; drag to reorder; add levels or breaks; add color-up / chip-race rows (retired chip and replacement). **Saved structures** also cover cash games: a cash structure saves the name, blinds/antes/straddle settings, variant, and player roster (names, stacks, usual buy-ins).
 - In **GO Mode**, scheduled breaks and color-ups are skipped so play keeps moving.
 
 ## 4. Advanced (clock and eliminations)

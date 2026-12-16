@@ -8,22 +8,22 @@ User documentation for tracking live poker hands, running pass-and-play home gam
 - [Choosing a Mode](getting-started/choosing-a-mode.md) — Which mode fits your game.
 
 ## Action Tracking
-- [Cash Game Setup](action-tracking/cash-game-setup.md) — Seats, variants, blinds, antes, straddles, bomb pots, stacks.
+- [Cash Game Setup](action-tracking/cash-game-setup.md) — Seats, variants, blinds, antes, Mississippi straddles, profiles, saved structures, stacks.
 - [Tournament Setup](action-tracking/tournament-setup.md) — Formats, chip denominations, blind schedules, pacing, action clock.
-- [Recording Actions](action-tracking/recording-actions.md) — Betting controls, presets, shortcuts, all-in runouts, Undo.
+- [Recording Actions](action-tracking/recording-actions.md) — Betting controls, keypad, voice control, help mode, shortcuts, all-in runouts, Undo.
 - [Managing Players](action-tracking/managing-players.md) — Adding players, rebuys, cashouts, late reg, re-entries, bust recovery.
 - [Managing Hands](action-tracking/managing-hands.md) — Hole cards, boards, side pots, showdowns, Run It 2x/3x.
-- [Session Management](action-tracking/session-management.md) — Saving, resuming, TV sharing, hand history and exports.
+- [Session Management](action-tracking/session-management.md) — Accounts and sync, settle-up, stack graph, TV sharing, hand history and exports.
 
 ## GO Mode (Deckless Pass & Play)
 - [GO Mode Overview](go-mode/overview.md) — Supported variants and how pass-and-play works.
 - [Playing a Hand](go-mode/playing-a-hand.md) — Handoffs, peeking at cards, betting, discards, runouts.
 - [Settings](go-mode/settings.md) — Per-player display, stack approximation, PIN and privacy.
 
-## Degen Variants (NLH)
+## Degen Variants
 - [Overview](degen-variants/overview.md) — Launching Degen Variants and where they work.
-- [Supported Variants](degen-variants/supported-variants.md) — Rules for all 12 house variants.
-- [Variant Settings & Side Games](degen-variants/variant-settings.md) — Kill Pot, 7-2, Stand Up, bomb pots, temp games.
+- [Supported Variants](degen-variants/supported-variants.md) — Rules for all 14 house variants, including NLH AoF and PLO AoF.
+- [Variant Settings & Side Games](degen-variants/variant-settings.md) — Kill Pot, 7-2 (Standard/Mixed), Stand Up, and bomb pots.
 
 ## Play Bots
 - [Play Bots Overview](bots-mode/overview.md) — Difficulty, Online vs Live, speeds, playstyles.

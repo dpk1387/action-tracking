@@ -1,5 +1,9 @@
 // Play Bots sessions live in localStorage so an in-progress game can be
 // resumed from the home screen and a finished one keeps its hand history.
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from './firebaseClient';
+import { cloudUpsert, cloudDelete, cloudFetchMine } from './cloudSync';
+
 const STORAGE_KEY = 'poker_bots_sessions_v1';
 const MAX_SESSIONS = 40;
 const listeners = new Set();
@@ -40,11 +44,33 @@ export function upsertBotsSession(session) {
   if (idx >= 0) list[idx] = session;
   else list.unshift(session);
   writeAll(list);
+  if (auth.currentUser) cloudUpsert('bots_sessions', session.id, session);
 }
 
 export function deleteBotsSession(id) {
   writeAll(readAll().filter((s) => s.id !== id));
+  cloudDelete('bots_sessions', id);
 }
+
+export async function syncRemoteBotsSessions() {
+  if (!auth.currentUser) return;
+  const remote = await cloudFetchMine('bots_sessions');
+  if (!remote.length) return;
+  const local = readAll();
+  const byId = new Map(local.map((s) => [s.id, s]));
+  let changed = false;
+  remote.forEach((r) => {
+    if (!r?.id) return;
+    const l = byId.get(r.id);
+    if (!l || (Number(r.updatedAt) || 0) > (Number(l.updatedAt) || 0)) { byId.set(r.id, r); changed = true; }
+  });
+  if (changed) writeAll(Array.from(byId.values()));
+  // Claim local sessions the account does not have yet.
+  const remoteIds = new Set(remote.map((r) => r.id));
+  local.forEach((s) => { if (!remoteIds.has(s.id)) cloudUpsert('bots_sessions', s.id, s); });
+}
+
+onAuthStateChanged(auth, (user) => { if (user) syncRemoteBotsSessions(); });
 
 export function subscribeBotsSessions(fn) {
   listeners.add(fn);

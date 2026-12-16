@@ -11,9 +11,9 @@
 ## Supported variants
 | Variant | Betting | Cards | Rule |
 | --- | --- | --- | --- |
-| No-Limit Hold'em | NL | 2 | Standard. |
+| NLH (No-Limit Hold'em) | NL | 2 | Standard. The badge reads NLH. |
 | PLO4 / PLO5 / PLO6 | PL | 4 / 5 / 6 | Use exactly 2 hole cards with 3 board cards. |
-| Omaha Hi/Lo (8+) | PL | 4 | Split between best high and best qualifying low. |
+| PLO8 (Hi/Lo) | PL | 4 | Split between best high and best qualifying low. |
 | Short Deck (6+) | NL | 2 | 36-card deck; flush beats full house. |
 | Pineapple | NL | 3 → 2 | Discard before the flop. |
 | Crazy Pineapple | NL | 3 → 2 | Discard after the flop betting round. |
@@ -23,7 +23,8 @@
 ## Differences from Action Tracker
 - Cards are dealt and shown by the app; there is no manual card entry.
 - Privacy: hold-to-open handoffs, hold-to-show cards, hide on window blur or screen lock, optional PIN, optional stack approximation in cash games.
-- Degen Variants are not available.
+- Degen Variants are not available, including All-In or Fold (NLH AoF / PLO AoF).
+- Bet amounts in the bet box and the Min label use compact K/M display when the smallest chip is at least 100: amounts of 1,000+ show as K and 1M+ as M. If the smallest chip is 100K or more, everything is shown in M only (for example 0.1M, 1.5M). Below a 100 chip, amounts show as plain digits with commas.
 - Fixed Limit runs as No Limit (Pot Limit for Omaha).
 - Tournament breaks and color-ups are skipped, and the action clock does not run during handoffs.
 

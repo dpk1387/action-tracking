@@ -13,7 +13,7 @@
 - **Fold** — asks to confirm when checking is free.
 - **Check / Call** — checks or calls; becomes **All-in** when the stack is shorter than the call.
 - **Min** — minimum legal bet or raise.
-- **Bet / Raise** — type an amount or use the − / + steppers (0.5 BB), then submit.
+- **Bet / Raise** — type an amount or use the − / + steppers (0.5 BB), then submit. With a smallest chip of 100 or more, the bet box and Min label show compact K/M amounts (1,000+ as K, 1M+ as M; exclusively M when the smallest chip is 100K+).
 - **Pot** (pot-limit variants), **All In**.
 - **Show Stacks** reveals opponents' stacks, rounded per the session's stack approximation.
 - **Advanced** in the header: timer nudges and structure setup.

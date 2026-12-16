@@ -15,7 +15,7 @@ export default function SavedStructuresDialog({ getCurrentData, onLoad, onClose 
     const name = newName.trim();
     if (!name) return setError('Enter a name for this structure.');
     const data = getCurrentData();
-    if (!data || !Array.isArray(data.schedule)) return setError('Current setup is not a valid tournament structure.');
+    if (!data || (data.mode !== 'cash' && !Array.isArray(data.schedule))) return setError('Current setup is not a valid structure.');
     saveStructure(name, data);
     setNewName('');
     setError('');
@@ -53,7 +53,7 @@ export default function SavedStructuresDialog({ getCurrentData, onLoad, onClose 
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
       <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[#2a2f37] bg-[#1e2227] p-6 shadow-2xl">
         <div className="flex items-center justify-between mb-5">
-          <h2 className="text-xl font-semibold text-white">Saved tournament structures</h2>
+          <h2 className="text-xl font-semibold text-white">Saved structures</h2>
           <button onClick={onClose} className="text-slate-400 hover:text-white cursor-pointer"><X size={20} /></button>
         </div>
         <div className="rounded-lg border border-[#2a2f37] bg-[#15181d] p-3 mb-4">
@@ -63,7 +63,7 @@ export default function SavedStructuresDialog({ getCurrentData, onLoad, onClose 
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSave()}
-              placeholder="Structure name (e.g. Saturday Freezeout)"
+              placeholder="Structure name (e.g. Saturday Freezeout / Tuesday Cash)"
               className="flex-1 rounded-md bg-[#1e2227] border border-[#2a2f37] px-3 py-2 text-white text-sm focus:outline-none focus:border-[#4a5a4a] placeholder:text-slate-500"
             />
             <button onClick={handleSave} className="flex items-center gap-1.5 rounded-md bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-3 py-2 whitespace-nowrap cursor-pointer">
@@ -85,10 +85,15 @@ export default function SavedStructuresDialog({ getCurrentData, onLoad, onClose 
                   <span className="text-sm font-medium text-white truncate">{s.name}</span>
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  {(s.structureData.schedule || []).length} levels
+                  {s.structureData.mode === 'cash' ? (
+                    <>
+                      {s.structureData.variant || 'cash'} · blinds {s.structureData.smallBlind}/{s.structureData.bigBlind}
+                      {(s.structureData.playersRoster || []).filter((pl) => pl.name).length ? ` · ${(s.structureData.playersRoster || []).filter((pl) => pl.name).map((pl) => pl.name).join(', ')}` : ''}
+                    </>
+                  ) : (<>{(s.structureData.schedule || []).length} levels
                   {s.structureData.startingStack ? ` · ${Number(s.structureData.startingStack).toLocaleString()} stack` : ''}
                   {s.structureData.tournamentFormat ? ` · ${s.structureData.tournamentFormat}` : ''}
-                  {s.structureData.levelDurationMinutes ? ` · ${s.structureData.levelDurationMinutes}m levels` : (s.structureData.levelMethod ? ` · ${s.structureData.levelValue} ${s.structureData.levelMethod}` : '')}
+                  {s.structureData.levelDurationMinutes ? ` · ${s.structureData.levelDurationMinutes}m levels` : (s.structureData.levelMethod ? ` · ${s.structureData.levelValue} ${s.structureData.levelMethod}` : '')}</>)}
                 </div>
               </div>
               <button onClick={() => handleLoad(s)} className="flex items-center gap-1.5 rounded-md bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-xs px-2.5 py-2 whitespace-nowrap cursor-pointer">

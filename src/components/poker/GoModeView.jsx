@@ -26,6 +26,7 @@ import {
   parseBetShorthand,
   stepBetAmount,
   getLowestDenomination,
+  formatCompactBetAmount,
 } from '@/lib/goMode';
 import { levelTimerState, formatTimer, formatTimerLabel } from '@/lib/levelTimer';
 import HandHistoryModal from './HandHistoryModal';
@@ -242,6 +243,7 @@ export default function GoModeView({
   // Smallest chip on the table for this level; bet steps are half a big blind
   // rounded to that chip, and every size we produce is aligned to it.
   const minChip = minChipForBlinds(hand?.bigBlind || hand?.bombAmount || hand?.anteAmount || getLowestDenomination(hand));
+  const compactMinRaise = formatCompactBetAmount(minRaise, getLowestDenomination(hand));
   const stepSize = Math.max(minChip, roundToNearest((effBlind || 0) / 2, minChip));
   const alignToChip = (value) => roundToNearest(value, minChip);
 
@@ -1465,7 +1467,7 @@ export default function GoModeView({
                 type="text"
                 value={raiseInput}
                 onChange={(e) => setRaiseInput(e.target.value)}
-                placeholder={`Min ${minRaise}`}
+                placeholder={`Min ${compactMinRaise}`}
                 className="w-32 px-3 py-2 rounded-xl bg-[#11141b] border border-slate-700 text-white text-sm font-bold text-center focus:outline-none focus:border-amber-400"
                 title="Shortcut: R to focus"
               />
@@ -1485,13 +1487,13 @@ export default function GoModeView({
                 <button
                   type="button"
                   onClick={() => {
-                    setRaiseInput(String(minRaise));
+                    setRaiseInput(compactMinRaise);
                     raiseInputRef.current?.focus();
                   }}
                   className="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-xs cursor-pointer border border-slate-700"
                   title="Shortcut: M"
                 >
-                  Min <span className="kbd-shortcut-hint hidden md:inline">(M)</span>
+                  Min {compactMinRaise} <span className="kbd-shortcut-hint hidden md:inline">(M)</span>
                 </button>
               )}
 

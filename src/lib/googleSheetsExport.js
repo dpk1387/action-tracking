@@ -12,6 +12,7 @@ import {
 } from '@/lib/poker';
 import { sortGoHoleCards } from '@/lib/goMode';
 import { computePlayerStats } from '@/lib/botStats';
+import { listProfiles } from '@/lib/playerProfilesStore';
 
 // Initialize Firebase App
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
@@ -655,6 +656,42 @@ export function buildStatsRows(hands, options = {}) {
   return [headerRow, ...statRows];
 }
 
+// "Notes" sheet rows: columns are player names (same order as Stats), with one
+// "Notes" row holding each player's saved profile note. Player columns are all
+// the same long width and the text wraps (see formatting below). Only included
+// in an export when at least one player actually has a note.
+export function buildNotesRows(hands, options = {}) {
+  const heroName = options.heroName || 'You';
+  const orderedNames = [];
+  const seen = new Set();
+  const addName = (name) => {
+    if (!name || seen.has(name)) return;
+    seen.add(name);
+    orderedNames.push(name);
+  };
+  if (Array.isArray(options.seats)) options.seats.forEach((st) => { if (st?.name) addName(st.name); });
+  const allNames = [];
+  (hands || []).forEach((h) => { (h.players || []).forEach((pl) => { if (pl?.name) allNames.push(pl.name); }); });
+  if (allNames.includes(heroName)) addName(heroName);
+  allNames.forEach(addName);
+
+  const profileByLower = new Map();
+  try { listProfiles().forEach((pr) => { if (pr?.name) profileByLower.set(String(pr.name).toLowerCase(), pr); }); } catch (_) {}
+  const noteFor = (name) => {
+    const fromOpts = options.notesByName?.[name];
+    if (fromOpts != null) return String(fromOpts);
+    return String(profileByLower.get(String(name).toLowerCase())?.notes || '');
+  };
+  const notes = orderedNames.map(noteFor);
+  return {
+    rows: [
+      ['Player', ...orderedNames],
+      ['Notes', ...notes],
+    ],
+    hasAnyNote: notes.some((n) => n && n.trim()),
+  };
+}
+
 export async function exportHandsToGoogleSheet(hands, options = {}) {
   if (!Array.isArray(hands) || hands.length === 0) {
     throw new Error('No hands played to export.');
@@ -712,6 +749,10 @@ export async function exportHandsToGoogleSheet(hands, options = {}) {
 
   const statsRows = buildStatsRows(sortedHands, options);
   const statsNumCols = statsRows[0]?.length || 1;
+  const notesData = buildNotesRows(sortedHands, options);
+  const includeNotes = notesData.hasAnyNote;
+  const notesRows = notesData.rows;
+  const notesNumCols = notesRows[0]?.length || 1;
 
   const dateStr = new Date().toISOString().split('T')[0];
   const customName = (options.sessionName || options.titleName || '').trim();
@@ -719,6 +760,12 @@ export async function exportHandsToGoogleSheet(hands, options = {}) {
     ? `${customName} - ${dateStr}`
     : `Poker Session Hand History - ${dateStr}`;
   const title = options.title || defaultTitle;
+
+  // Hand-history downloads pass a unit ('chips' | 'bb'): those get exactly two
+  // tabs — "Hands" (in the chosen unit) and "Stats" — matching the layout the
+  // bots-mode sheet uses for its Stats tab. Callers without a unit (bots mode,
+  // session-end screens) keep the existing Hands (Chips) / Hands (BB) / Stats.
+  const singleTab = options.unit === 'chips' || options.unit === 'bb';
 
   const createRes = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
     method: 'POST',
@@ -731,9 +778,11 @@ export async function exportHandsToGoogleSheet(hands, options = {}) {
         title,
       },
       sheets: [
-        { properties: { title: 'Hands (Chips)' } },
-        { properties: { title: 'Hands (BB)' } },
+        ...(singleTab
+          ? [{ properties: { title: 'Hands' } }]
+          : [{ properties: { title: 'Hands (Chips)' } }, { properties: { title: 'Hands (BB)' } }]),
         { properties: { title: 'Stats' } },
+        ...(includeNotes ? [{ properties: { title: 'Notes' } }] : []),
       ],
     }),
   });
@@ -749,33 +798,51 @@ export async function exportHandsToGoogleSheet(hands, options = {}) {
 
   const chipsSheet = sheetData.sheets?.[0];
   const chipsSheetId = chipsSheet?.properties?.sheetId ?? 0;
-  const chipsSheetTitle = chipsSheet?.properties?.title || 'Hands (Chips)';
+  const chipsSheetTitle = chipsSheet?.properties?.title || (singleTab ? 'Hands' : 'Hands (Chips)');
 
-  const bbSheet = sheetData.sheets?.[1];
+  const bbSheet = singleTab ? null : sheetData.sheets?.[1];
   const bbSheetId = bbSheet?.properties?.sheetId ?? 1;
   const bbSheetTitle = bbSheet?.properties?.title || 'Hands (BB)';
 
-  const statsSheet = sheetData.sheets?.[2];
+  const statsSheet = sheetData.sheets?.[singleTab ? 1 : 2];
   const statsSheetId = statsSheet?.properties?.sheetId;
   const statsSheetTitle = statsSheet?.properties?.title || 'Stats';
+  const notesSheet = includeNotes ? sheetData.sheets?.[singleTab ? 2 : 3] : null;
+  const notesSheetId = notesSheet?.properties?.sheetId;
+  const notesSheetTitle = notesSheet?.properties?.title || 'Notes';
 
-  const batchData = [
-    {
-      range: `'${chipsSheetTitle}'!A1`,
-      majorDimension: 'ROWS',
-      values: chipsRows,
-    },
-    {
-      range: `'${bbSheetTitle}'!A1`,
-      majorDimension: 'ROWS',
-      values: bbRows,
-    },
-  ];
+  const batchData = singleTab
+    ? [
+        {
+          range: `'${chipsSheetTitle}'!A1`,
+          majorDimension: 'ROWS',
+          values: options.unit === 'bb' ? bbRows : chipsRows,
+        },
+      ]
+    : [
+        {
+          range: `'${chipsSheetTitle}'!A1`,
+          majorDimension: 'ROWS',
+          values: chipsRows,
+        },
+        {
+          range: `'${bbSheetTitle}'!A1`,
+          majorDimension: 'ROWS',
+          values: bbRows,
+        },
+      ];
   if (statsRows.length > 0 && statsSheetId != null) {
     batchData.push({
       range: `'${statsSheetTitle}'!A1`,
       majorDimension: 'ROWS',
       values: statsRows,
+    });
+  }
+  if (includeNotes && notesSheetId != null) {
+    batchData.push({
+      range: `'${notesSheetTitle}'!A1`,
+      majorDimension: 'ROWS',
+      values: notesRows,
     });
   }
 
@@ -914,26 +981,31 @@ export async function exportHandsToGoogleSheet(hands, options = {}) {
     return reqs;
   }
 
-  const requests = [
-    ...buildHandsFormatRequests(
-      chipsSheetId,
-      chipsRows.length,
-      chipsMaxCols,
-      chipsInfoHeaderRowIndices,
-      chipsBoardRowIndices,
-      chipsBorderRowIndices,
-      chipsWinCells
-    ),
-    ...buildHandsFormatRequests(
-      bbSheetId,
-      bbRows.length,
-      bbMaxCols,
-      bbInfoHeaderRowIndices,
-      bbBoardRowIndices,
-      bbBorderRowIndices,
-      bbWinCells
-    ),
-  ];
+  const handsFormatArgs = options.unit === 'bb'
+    ? [chipsSheetId, bbRows.length, bbMaxCols, bbInfoHeaderRowIndices, bbBoardRowIndices, bbBorderRowIndices, bbWinCells]
+    : [chipsSheetId, chipsRows.length, chipsMaxCols, chipsInfoHeaderRowIndices, chipsBoardRowIndices, chipsBorderRowIndices, chipsWinCells];
+  const requests = singleTab
+    ? [...buildHandsFormatRequests(...handsFormatArgs)]
+    : [
+        ...buildHandsFormatRequests(
+          chipsSheetId,
+          chipsRows.length,
+          chipsMaxCols,
+          chipsInfoHeaderRowIndices,
+          chipsBoardRowIndices,
+          chipsBorderRowIndices,
+          chipsWinCells
+        ),
+        ...buildHandsFormatRequests(
+          bbSheetId,
+          bbRows.length,
+          bbMaxCols,
+          bbInfoHeaderRowIndices,
+          bbBoardRowIndices,
+          bbBorderRowIndices,
+          bbWinCells
+        ),
+      ];
 
   // Style the "Stats" sheet
   if (statsSheetId != null && statsRows.length > 0) {
@@ -1110,6 +1182,72 @@ export async function exportHandsToGoogleSheet(hands, options = {}) {
     }
   }
 
+  // Style the "Notes" sheet: same font as Stats, every player column long and
+  // equal-width (400px), text wraps inside the cell, label column narrower.
+  if (includeNotes && notesSheetId != null) {
+    requests.push(
+      {
+        updateDimensionProperties: {
+          range: { sheetId: notesSheetId, dimension: 'COLUMNS', startIndex: 1, endIndex: notesNumCols },
+          properties: { pixelSize: 400 },
+          fields: 'pixelSize',
+        },
+      },
+      {
+        updateDimensionProperties: {
+          range: { sheetId: notesSheetId, dimension: 'COLUMNS', startIndex: 0, endIndex: 1 },
+          properties: { pixelSize: 120 },
+          fields: 'pixelSize',
+        },
+      },
+      {
+        repeatCell: {
+          range: { sheetId: notesSheetId, startRowIndex: 0, endRowIndex: notesRows.length, startColumnIndex: 0, endColumnIndex: notesNumCols },
+          cell: {
+            userEnteredFormat: {
+              textFormat: { fontFamily: 'Noto Sans JP' },
+              wrapStrategy: 'WRAP',
+              verticalAlignment: 'TOP',
+              horizontalAlignment: 'LEFT',
+            },
+          },
+          fields: 'userEnteredFormat.textFormat.fontFamily,userEnteredFormat.wrapStrategy,userEnteredFormat.verticalAlignment,userEnteredFormat.horizontalAlignment',
+        },
+      },
+      {
+        repeatCell: {
+          range: { sheetId: notesSheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: notesNumCols },
+          cell: {
+            userEnteredFormat: {
+              backgroundColor: { red: 0.94, green: 0.95, blue: 0.97 },
+              textFormat: { fontFamily: 'Noto Sans JP', bold: true },
+            },
+          },
+          fields: 'userEnteredFormat.backgroundColor,userEnteredFormat.textFormat.fontFamily,userEnteredFormat.textFormat.bold',
+        },
+      },
+      {
+        updateBorders: {
+          range: { sheetId: notesSheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: notesNumCols },
+          bottom: { style: 'SOLID', width: 1, color: { red: 0.7, green: 0.72, blue: 0.76 } },
+        },
+      },
+      {
+        repeatCell: {
+          range: { sheetId: notesSheetId, startRowIndex: 1, endRowIndex: 2, startColumnIndex: 0, endColumnIndex: 1 },
+          cell: { userEnteredFormat: { textFormat: { fontFamily: 'Noto Sans JP', bold: true } } },
+          fields: 'userEnteredFormat.textFormat.fontFamily,userEnteredFormat.textFormat.bold',
+        },
+      },
+      {
+        updateSheetProperties: {
+          properties: { sheetId: notesSheetId, gridProperties: { frozenRowCount: 1, frozenColumnCount: 1 } },
+          fields: 'gridProperties.frozenRowCount,gridProperties.frozenColumnCount',
+        },
+      }
+    );
+  }
+
   try {
     await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, {
       method: 'POST',
@@ -1129,3 +1267,206 @@ export async function exportHandsToGoogleSheet(hands, options = {}) {
     title,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Excel (.xlsx) download — same sheets/formatting as the Google export, but
+// generated locally so it needs no Google sign-in or Sheets API approval.
+// Open the file in Google Sheets (Drive → Open with) and the formatting
+// (multiple tabs, bold winners, header fill, freeze panes, number formats)
+// carries over.
+// ---------------------------------------------------------------------------
+export async function exportHandsToXlsx(hands, options = {}) {
+  if (!Array.isArray(hands) || hands.length === 0) {
+    throw new Error('No hands played to export.');
+  }
+
+  const { default: ExcelJS } = await import('exceljs');
+
+  const sortedHands = [...hands].sort((a, b) => (a.handNumber || 0) - (b.handNumber || 0));
+  const singleTab = options.unit === 'chips' || options.unit === 'bb';
+
+  const buildUnit = (unit) => {
+    const rows = [];
+    const borderRows = [];
+    const infoRows = [];
+    const boardRows = [];
+    const winCells = [];
+    let maxCols = 2;
+    sortedHands.forEach((h) => {
+      const start = rows.length;
+      infoRows.push(start);
+      boardRows.push(start + 1);
+      const built = buildHandRows(h, { ...options, unit, displayUnit: unit });
+      rows.push(...built.rows);
+      (built.borderBottomOffsets || []).forEach((o) => borderRows.push(start + o));
+      (built.winCells || []).forEach((wc) => winCells.push({ row: start + wc.rowOffset, col: wc.colIndex }));
+      if (built.numCols > maxCols) maxCols = built.numCols;
+    });
+    return { rows, borderRows, infoRows, boardRows, winCells, maxCols };
+  };
+
+  // Match the Google Sheets export: it sets only the font family
+  // (Noto Sans JP) and inherits Sheets defaults — 21px rows (15.75pt in
+  // Excel units) and 105px columns (~15 Excel width units). Font size is
+  // 11pt per the sheet template these exports are compared against.
+  const FONT = { name: 'Noto Sans JP', size: 11 };
+  const ROW_HEIGHT_PT = 15.75; // 21px at 96dpi
+  const COL_WIDTH = 15; // ~105px
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'Poker Action Tracker';
+
+  const addHandsSheet = (title, data) => {
+    const ws = workbook.addWorksheet(title);
+    ws.columns = Array.from({ length: Math.max(data.maxCols, 2) }, () => ({
+      width: COL_WIDTH,
+    }));
+    ws.addRows(data.rows.map((r) => (r || []).map((c) => (c == null ? '' : String(c)))));
+    for (let r = 1; r <= data.rows.length; r++) {
+      ws.getRow(r).height = ROW_HEIGHT_PT;
+    }
+    const infoSet = new Set(data.infoRows);
+    const boardSet = new Set(data.boardRows);
+    const borderSet = new Set(data.borderRows);
+    for (let r = 1; r <= data.rows.length; r++) {
+      for (let c = 1; c <= data.maxCols; c++) {
+        const cell = ws.getCell(r, c);
+        cell.font = FONT;
+        cell.alignment = {
+          horizontal: infoSet.has(r - 1) || (boardSet.has(r - 1) && c === 2) ? 'left' : 'center',
+          vertical: 'middle',
+        };
+        if (borderSet.has(r - 1)) {
+          cell.border = {
+            ...(cell.border || {}),
+            bottom: { style: 'thin', color: { argb: 'FFBFBFBF' } },
+          };
+        }
+      }
+    }
+    data.winCells.forEach(({ row, col }) => {
+      const cell = ws.getCell(row + 1, col + 1);
+      cell.font = { ...FONT, bold: true };
+    });
+    return ws;
+  };
+
+  if (singleTab) {
+    addHandsSheet('Hands', buildUnit(options.unit));
+  } else {
+    addHandsSheet('Hands (Chips)', buildUnit('chips'));
+    addHandsSheet('Hands (BB)', buildUnit('bb'));
+  }
+
+  // Stats sheet — identical layout/formatting to the Google export.
+  const statsRows = buildStatsRows(sortedHands, options);
+  if (statsRows.length > 0) {
+    const ws = workbook.addWorksheet('Stats');
+    const numCols = statsRows[0]?.length || 1;
+    ws.columns = Array.from({ length: numCols }, () => ({ width: COL_WIDTH }));
+    ws.views = [{ state: 'frozen', xSplit: 1, ySplit: 1, topLeftCell: 'B2', activeCell: 'B2' }];
+    const statDefs = STATS_SHEET_COLUMNS.filter((c) => c.key !== 'player');
+
+    statsRows.forEach((rowValues, rIdx) => {
+      const row = ws.addRow([]);
+      row.height = ROW_HEIGHT_PT;
+      for (let cIdx = 0; cIdx < numCols; cIdx++) {
+        const cell = row.getCell(cIdx + 1);
+        let value = rowValues?.[cIdx] ?? '';
+        let numFmt = null;
+        if (rIdx > 0 && cIdx > 0) {
+          const key = statDefs[rIdx - 1]?.key;
+          const raw = String(value ?? '');
+          if (key === 'hands' || key === 'rank') {
+            const n = Number(raw);
+            if (Number.isFinite(n)) { value = n; numFmt = '#,##0'; }
+          } else if (key === 'af') {
+            const n = Number(raw);
+            if (Number.isFinite(n)) { value = n; numFmt = raw.includes('.') ? '0.0' : '0'; }
+          } else if (key && key !== 'playstyle' && raw && raw !== '—' && raw !== '∞') {
+            const n = Number(raw.replace('%', ''));
+            if (Number.isFinite(n)) {
+              value = n / 100;
+              numFmt = /\.\d+%$/.test(raw) && !/\.0%$/.test(raw) ? '0.0%' : '0%';
+            }
+          }
+        }
+        cell.value = value === '' || value == null ? null : value;
+        cell.font = FONT;
+        if (numFmt) cell.numFmt = numFmt;
+        cell.alignment = {
+          horizontal: cIdx === 0 ? 'left' : 'center',
+          vertical: 'middle',
+        };
+      }
+    });
+
+    // Header row: fill + bold + bottom border; first column bold.
+    for (let c = 1; c <= numCols; c++) {
+      const cell = ws.getCell(1, c);
+      cell.font = { ...FONT, bold: true };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F3F7' } };
+      cell.border = {
+        ...(cell.border || {}),
+        bottom: { style: 'thin', color: { argb: 'FFB3B8C2' } },
+      };
+    }
+    for (let r = 2; r <= statsRows.length; r++) {
+      const cell = ws.getCell(r, 1);
+      cell.font = { ...FONT, bold: true };
+    }
+  }
+
+  // Notes sheet (only when someone has a note): same 11pt font as every other
+  // tab, every player column long (width 55) and equal, long text wraps.
+  const notesDataX = buildNotesRows(sortedHands, options);
+  if (notesDataX.hasAnyNote) {
+    const ws = workbook.addWorksheet('Notes');
+    const nCols = notesDataX.rows[0]?.length || 1;
+    ws.columns = Array.from({ length: nCols }, (_, i) => ({ width: i === 0 ? 15 : 55 }));
+    ws.views = [{ state: 'frozen', xSplit: 1, ySplit: 1, topLeftCell: 'B2', activeCell: 'B2' }];
+    notesDataX.rows.forEach((rowValues, rIdx) => {
+      const row = ws.addRow([]);
+      // Wrap-aware height: ~55 chars per line in a width-55 column.
+      let lines = 1;
+      rowValues.forEach((v, cIdx) => {
+        if (cIdx === 0) return;
+        const text = String(v ?? '');
+        text.split('\n').forEach((seg) => { lines = Math.max(lines, Math.ceil(Math.max(1, seg.length) / 52)); });
+      });
+      row.height = rIdx === 0 ? ROW_HEIGHT_PT : Math.min(409, Math.max(ROW_HEIGHT_PT, lines * ROW_HEIGHT_PT));
+      for (let cIdx = 0; cIdx < nCols; cIdx++) {
+        const cell = row.getCell(cIdx + 1);
+        cell.value = rowValues?.[cIdx] ?? null;
+        cell.font = rIdx === 0 || cIdx === 0 ? { ...FONT, bold: true } : FONT;
+        if (rIdx === 0) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F3F7' } };
+        cell.alignment = { horizontal: 'left', vertical: 'top', wrapText: true };
+      }
+      if (rIdx === 0) {
+        for (let c = 1; c <= nCols; c++) {
+          ws.getCell(1, c).border = { bottom: { style: 'thin', color: { argb: 'FFB3B8C2' } } };
+        }
+      }
+    });
+  }
+
+  const dateStr = new Date().toISOString().split('T')[0];
+  const rawPrefix = options.filenamePrefix || options.sessionName || options.titleName || 'Poker_Hand_History';
+  const prefix = String(rawPrefix).replace(/[\\/:*?"<>|]/g, '').trim() || 'Poker_Hand_History';
+  const filename = `${prefix}_${dateStr}.xlsx`;
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+  return { filename };
+}
+

@@ -3,7 +3,7 @@ import { Download, ExternalLink, FileSpreadsheet, Loader2, X } from 'lucide-reac
 import HandHistoryCard from '@/components/poker/HandHistoryCard';
 import { computePlayerStats } from '@/lib/botStats';
 import { STYLE_SHORT } from '@/lib/bots';
-import { exportHandsToGoogleSheet, exportHandsToCSV } from '@/lib/googleSheetsExport';
+import { exportHandsToGoogleSheet, exportHandsToCSV, exportHandsToXlsx } from '@/lib/googleSheetsExport';
 
 const STAT_ROWS = [
   { key: 'vpip', label: 'VPIP' },
@@ -70,6 +70,20 @@ export default function BotsSessionModal({ session, onClose }) {
   const outcomeLabel = session.outcome === 'win' ? 'You won' : session.outcome === 'bust' ? 'You busted' : 'Ended early';
   const seatsLabel = session.setup?.seats === 2 ? 'Heads-up' : `${session.setup?.seats || '—'}-max`;
   const isLive = session.setup?.gameType === 'live';
+
+  const handleExportXlsx = async () => {
+    try {
+      await exportHandsToXlsx(records, {
+        filenamePrefix: (session.sessionName || session.name || '').trim() ? (session.sessionName || session.name || '').trim().replace(/\s+/g, '_') : 'Play_Bots_Hand_History',
+        seats: session?.seats,
+        heroName,
+        gameType: isLive ? 'live' : 'online',
+        live: isLive,
+      });
+    } catch (e) {
+      setExportError(e?.message || 'Export to Excel failed.');
+    }
+  };
 
   const handleExportCSV = () => {
     if (!records.length) {
@@ -176,6 +190,15 @@ export default function BotsSessionModal({ session, onClose }) {
             >
               <Download size={14} />
               Export CSV
+            </button>
+            <button
+              onClick={handleExportXlsx}
+              disabled={records.length === 0}
+              title="Download a formatted .xlsx (open in Google Sheets — no sign-in needed)"
+              className="px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shadow"
+            >
+              <FileSpreadsheet size={14} />
+              Export Excel (.xlsx)
             </button>
             <button
               type="button"

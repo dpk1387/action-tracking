@@ -8,7 +8,17 @@
 
 **Short deck ante** — in short deck the schedule's small blind column is the per-player ante and the big blind column is the button's total commitment.
 
-**Straddle** — an optional blind bet after the big blind in cash games.
+**Straddle** — an optional blind bet after the big blind in cash games. UTG straddle is posted left of the big blind; a **Mississippi straddle** may be posted by anyone by counter-clockwise priority from the button (button first), for 2 BB before cards are dealt, with the straddler acting last preflop.
+
+**AoF (All-In or Fold)** — cash-only degen variants (NLH AoF, PLO AoF) where preflop you may only fold or go all-in.
+
+**Rathole** — taking chips off a stack mid-session. In All-In or Fold, you rathole back down to exactly the starting stack after a hand.
+
+**M / effective M** — Help-mode values: stack ÷ (blinds + antes per round); effective M uses the smaller of your stack and the biggest opponent stack still in.
+
+**Settle-up** — the cash-game end screen showing bought-in vs cashed-out per player and the payments to square up to zero.
+
+**K/M, ×1,000** — K = thousands, M = millions, B = billions. ×1,000 scales blinds/antes/stacks ×1000 for display and entry.
 
 **Bomb pot** — a hand where everyone posts before the flop and preflop betting is skipped.
 
@@ -38,9 +48,9 @@
 
 **Dead button** — the button keeps moving to the next empty seat after a bust instead of skipping.
 
-**Temp game** — a variant or limit scheduled for specific hands, then reverted.
+**Temp game** — formerly a variant or limit scheduled for specific hands, then reverted. The Temp Game scheduling option was removed; **Bomb pot** is now the only degen “temp game”.
 
-**Side game** — an optional cash rule (Kill Pot, 7-2, Stand Up / Nit Game) running alongside the main game.
+**Side game** — an optional cash rule (Kill Pot, 7-2, Stand Up / Nit Game) running alongside the main game. The **7-2 game** pays a bounty (default flat 10 × BB) when someone wins with 7-2; **Standard** mode has no suited bonus, and **Mixed** mode pays from a customizable hand → reward-in-BB awards table.
 
 **Degen variant** — a Hold'em house game (2nd Best, Deuces Wild, Red River, etc.) with an extra rule.
 

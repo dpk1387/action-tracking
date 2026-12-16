@@ -32,3 +32,17 @@ Only completed hands export. The PokerStars file needs at least one hand to be v
 
 ## Choices are greyed out
 The reason appears under the disabled control — for example late registration closed, the rebuy cap exceeded, or a freezeout format.
+
+## Signed in but data does not sync
+Signing in saves your data to your account: the local stores are mirrored to the cloud, owner-scoped to your account, and there is no local-only fallback user. If a signed-in account shows no sessions on another device, the deployment may be missing its security rules: the project's `firestore.rules` (owner-scoped — you can only read and write your own documents) must be deployed by the project owner for account sync to work. This cannot be fixed from the app itself.
+- Check you are signed in with the same account on both devices.
+- Guests are intentionally local-only: sign in to follow your data across browsers.
+
+## Google Sheets export blocked (school accounts)
+**Export to Google Sheets** uses the Google Sheets API, and on some school/managed accounts that needs the app approved by the account admin. If the export fails or hangs on sign-in, use **Export Excel (.xlsx)** instead: it produces the same Hands/Stats (and Notes) tabs, opens natively in Google Sheets with formatting kept, and needs no sign-in or OAuth approval.
+
+## Voice control does nothing — or the wrong thing
+Voice control needs microphone permission and works best in Chrome/Edge; check the browser's site permissions if tapping the mic does nothing. Commands apply to the current player only and must be the whole utterance ("I need to call someone" will not register; "call" will). There is no confirmation prompt — undo a mistaken voice action with `Ctrl+Z`. Fraction-of-pot phrasings ("half pot") are not understood.
+
+## Controls look missing in All-In or Fold
+That is intentional: in AoF preflop only Fold and All-In are shown and usable, shortcuts are `F`, `Shift+A`, and `Ctrl+Z`, and **Variant & side games** is disabled.

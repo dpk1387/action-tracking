@@ -12,18 +12,18 @@
 Cash or tournament, with full hand records: bets, raises, hole cards, board, side pots, all-in equity and results.
 
 - Variants: NLH, PLO, PLO5, PLO6, PLO8, Short Deck, Pineapple, Crazy Pineapple, Lazy Pineapple, Super Hold'em.
-- Cash extras: temp games, Kill Pot, 7-2, Stand Up / Nit Game, bomb pots.
-- Exports: PokerStars `.txt`, CSV, Google Sheets.
+- Cash extras: Kill Pot, 7-2, Stand Up / Nit Game, bomb pots. All-In or Fold (NLH AoF / PLO AoF) is its own cash-only degen variant.
+- Exports: PokerStars `.txt`, CSV, Excel (`.xlsx`), and Google Sheets.
 
 ## GO Mode
 The app shuffles and deals for a group sharing one phone or tablet.
 
-- Same 10 variants as Action Tracker.
+- 10 variants: NLH, PLO4, PLO5, PLO6, PLO8 (Hi/Lo), Short Deck, Pineapple, Crazy Pineapple, Lazy Pineapple, Super Hold'em. Bet amounts in the bet box and Min label use K/M shorthand when the smallest chip is at least 100 (see [GO Mode Overview](../go-mode/overview.md)).
 - Hold-to-open turns, hold-to-show cards, optional per-player PIN, optional stack approximation in cash games.
 - Degen Variants are not available in GO Mode.
 
 ## Degen Variants
-Action Tracker pre-configured with one of 12 NLH rule sets: 2nd Best, Win the Button, Deuces Wild, 3-2-1, Ocean, Red River, Bomb Pot, Double Board Bomb Pot, Naked Hold'em, Pirate Poker, Mandatory 3-Bet, Mandatory Raise.
+Action Tracker pre-configured with one of 14 rule sets: 2nd Best, Win the Button, Deuces Wild, 3-2-1, Ocean, Red River, Bomb Pot, Double Board Bomb Pot, Naked Hold'em, Pirate Poker, Mandatory 3-Bet, Mandatory Raise, NLH AoF, and PLO AoF. The AoF games are cash only.
 
 ## Play Bots
 Practice alone against bots.

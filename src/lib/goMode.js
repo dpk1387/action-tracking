@@ -210,6 +210,24 @@ export function getLowestDenomination(hand) {
 }
 
 /**
+ * Compact bet-size display for the GO Mode bet box / Min label.
+ * Only kicks in when the smallest chip is at least 100: then amounts >= 1000
+ * use K, and >= 1M use M. If the smallest chip is 100K or more, everything is
+ * shown in M (e.g. 0.1M, 1.5M). Below a 100 chip, plain digits with commas.
+ */
+export function formatCompactBetAmount(val, smallestChip) {
+  const n = Number(val) || 0;
+  const chip = Number(smallestChip) || 0;
+  const trim = (x) => { const r = Math.round(x * 100) / 100; return String(r); };
+  if (chip >= 100000) return `${trim(n / 1000000)}M`;
+  if (chip >= 100) {
+    if (n >= 1000000) return `${trim(n / 1000000)}M`;
+    if (n >= 1000) return `${trim(n / 1000)}K`;
+  }
+  return n.toLocaleString('en-US');
+}
+
+/**
  * Auto-fill hidden community cards from the deck in GO Mode.
  */
 export function fillGoCommunityCards(hand, goHoleCards = {}) {

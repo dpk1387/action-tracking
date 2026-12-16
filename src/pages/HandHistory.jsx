@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, FileSpreadsheet, Loader2, ExternalLink } from 'lucide-react';
 import { useSession } from '@/lib/sessionStore';
 import HandHistoryCard from '@/components/poker/HandHistoryCard';
-import { exportHandsToGoogleSheet, exportHandsToCSV } from '@/lib/googleSheetsExport';
+import StackGraph from '@/components/poker/StackGraph';
+import { exportHandsToGoogleSheet, exportHandsToCSV, exportHandsToXlsx } from '@/lib/googleSheetsExport';
 import { downloadPokerStarsTxt } from '@/lib/pokerStarsExport';
 import { Download } from 'lucide-react';
 
@@ -33,6 +34,14 @@ export default function HandHistory() {
       setError(e?.message || 'Export to Google Sheets failed.');
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleExportXlsx = async () => {
+    try {
+      await exportHandsToXlsx(hands, { unit, hideAmounts: Boolean(session.hideAmounts) });
+    } catch (e) {
+      setError(e?.message || 'Export to Excel failed.');
     }
   };
 
@@ -104,6 +113,15 @@ export default function HandHistory() {
               Export CSV
             </button>
             <button
+              onClick={handleExportXlsx}
+              disabled={!hands.length}
+              title="Download a formatted .xlsx (open in Google Sheets — no sign-in needed)"
+              className="rounded-lg bg-teal-700 hover:bg-teal-600 text-sm px-3.5 py-2 font-bold flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow transition-colors"
+            >
+              <FileSpreadsheet size={16} />
+              Export Excel (.xlsx)
+            </button>
+            <button
               onClick={handleExport}
               disabled={!hands.length || exporting}
               className="rounded-lg bg-emerald-700 hover:bg-emerald-600 text-sm px-3.5 py-2 font-bold flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow transition-colors"
@@ -136,6 +154,7 @@ export default function HandHistory() {
           <div className="text-slate-400 text-sm">No hands played yet in this session.</div>
         ) : (
           <div className="space-y-4">
+            <StackGraph hands={hands} unit={unit} currency={session.config?.currency || session.hand?.currency || ''} />
             {[...hands].reverse().map((h) => <HandHistoryCard key={h.handNumber} h={h} displayUnit={unit} hideAmounts={Boolean(session.hideAmounts)} />)}
           </div>
         )}
