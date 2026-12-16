@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import BetKeypadGrid from '@/components/poker/BetKeypadGrid';
 import MississippiStraddlePicker from '@/components/poker/MississippiStraddlePicker';
 import { bettingFrozen, formatBlinds, isAllInOrFoldVariant, isBombPotVariant, mandatoryCallBlocker, minChipInPlay, money, normalizeStraddleType, parseAmount, potTotal } from '@/lib/poker';
-import { sizingInfo, mValueInfo, qRatioInfo, sprInfo, effectiveStackPlayer } from '@/lib/helpMode';
+import { mValueInfo, sprInfo, effectiveStackPlayer } from '@/lib/helpMode';
 import { parseVoiceCommand } from '@/lib/voiceCommands';
 import { formatTimer, formatTimerLabel, levelTimerState, scheduledLevelNumber } from '@/lib/levelTimer';
 
@@ -84,8 +84,6 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
   const isBet = hand.currentBet === 0;
 
   const potNow = potTotal(hand);
-  const helpTyped = parseAmount(amount);
-  const helpSizing = sizingInfo({ typed: helpTyped, pot: potNow, bigBlind: hand.bigBlind || 0 });
   const helpM = mValueInfo({
     stack: cp?.stack,
     smallBlind: hand.smallBlind || 0,
@@ -94,7 +92,6 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
     playerCount: hand.players.length,
     anteType: hand.anteType || '',
   });
-  const helpQ = qRatioInfo({ stack: cp?.stack, stacks: (hand.players || []).map((pl) => pl.stack) });
   const helpEffStack = effectiveStackPlayer(hand.players);
   const helpSPR = sprInfo({ effectiveStack: helpEffStack?.stack, pot: potNow });
   const facingBet = hand.currentBet;
@@ -719,34 +716,16 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
         <div className="rounded-lg px-3 py-2 mb-2 text-xs sm:text-sm bg-amber-950/40 border border-amber-600/50 text-amber-100" aria-label="Help mode">
           <div className="font-semibold mb-1">❓ Help — {cp.name}&apos;s turn</div>
           <div className="space-y-0.5">
-            <div>
-              <span className="text-amber-300 font-semibold">Sizing:</span>{' '}
-              {helpTyped != null && helpTyped > 0
-                ? <>typed {money(helpTyped, cur)} = {helpSizing?.potPct ? <>{helpSizing.potPct} of the pot ({money(potNow, cur)})</> : '—'}{helpSizing?.bb ? <> · {helpSizing.bb} BB</> : ''}</>
-                : <>type an amount in the box and it shows as % of pot / in BB (pot now {money(potNow, cur)})</>}
-            </div>
             {helpM && (
               <div>
                 <span className="text-amber-300 font-semibold">Effective M:</span>{' '}
                 {helpM.effectiveM} (M {helpM.m}) — stack ÷ {money(helpM.cost, cur)} per round (blinds + antes)
               </div>
             )}
-            {helpQ && (
-              <div>
-                <span className="text-amber-300 font-semibold">Q:</span>{' '}
-                {helpQ.q} — your stack ÷ average stack
-              </div>
-            )}
             {helpEffStack && helpSPR && (
               <div>
                 <span className="text-amber-300 font-semibold">Effective stack / SPR:</span>{' '}
-                {helpEffStack.name} {money(helpEffStack.stack, cur)} · SPR {helpSPR.spr} (pot odds + SPR show under the board)
-              </div>
-            )}
-            {cp.stack > 0 && hand.bigBlind > 0 && (
-              <div>
-                <span className="text-amber-300 font-semibold">Stack:</span>{' '}
-                {money(cp.stack, cur)} ({Math.round((cp.stack / hand.bigBlind) * 10) / 10} BB)
+                {helpEffStack.name} {money(helpEffStack.stack, cur)} · SPR {helpSPR.spr}
               </div>
             )}
           </div>
@@ -799,7 +778,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
           type="button"
           onClick={() => setHelpOn((v) => !v)}
           aria-pressed={helpOn}
-          title={helpOn ? 'Help mode on — tap to turn off' : 'Turn help mode on (sizing, effective M, Q, SPR, pot odds)'}
+          title={helpOn ? 'Help mode on — tap to turn off' : 'Turn help mode on (effective M, SPR, pot odds)'}
           className={`rounded-full px-2.5 py-1 flex items-center gap-1 text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors ${
             helpOn ? 'bg-amber-500 hover:bg-amber-400 text-black' : 'bg-[#15181d] hover:bg-[#2a2f37] border border-[#2a2f37] text-slate-300'
           }`}

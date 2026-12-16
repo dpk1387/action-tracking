@@ -29,13 +29,15 @@ export function potOddsInfo({ pot, call } = {}) {
   const c = Number(call);
   if (!Number.isFinite(c) || c <= 0) return null;
   const finalPot = (Number.isFinite(p) && p > 0 ? p : 0) + c;
+  const potVal = Number.isFinite(p) && p > 0 ? p : 0;
   return {
     pct: fmtPct((c / finalPot) * 100),
-    odds: `${fmtNum(finalPot / c, 1)}:1`,
+    // Classic pot odds: pot before the call, to the amount to call (e.g. 3:1).
+    odds: potVal > 0 ? `${fmtNum(potVal / c, 1)}:1` : null,
   };
 }
 
-/** Always one decimal place (M/Q/SPR are rounded to the nearest 0.1). */
+/** Always one decimal place (M/SPR are rounded to the nearest 0.1). */
 export function fmt1(x) {
   if (!Number.isFinite(x)) return '—';
   return Number(x).toFixed(1);
@@ -67,16 +69,6 @@ export function mValueInfo({ stack, smallBlind, bigBlind, antePerPlayer = 0, pla
   const m = s / cost;
   const effectiveM = n > 0 ? m * (n / 10) : m;
   return { m: fmt1(m), effectiveM: fmt1(effectiveM), cost };
-}
-
-/** Q-ratio: your stack divided by the average stack at the table. */
-export function qRatioInfo({ stack, stacks } = {}) {
-  const s = Number(stack);
-  const vals = (stacks || []).map(Number).filter((n) => Number.isFinite(n));
-  if (!Number.isFinite(s) || !vals.length) return null;
-  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-  if (avg <= 0) return null;
-  return { q: fmt1(s / avg), average: avg };
 }
 
 /** SPR: effective stack divided by the current pot. */

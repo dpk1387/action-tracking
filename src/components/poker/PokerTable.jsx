@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { Clock, Minimize2 } from 'lucide-react';
 import { money, formatPotAmount, formatPlayerTagAmount, formatBetAmount, formatSidePotAmount, SUIT_SYMBOL, SUIT_RED, SUIT_COLOR_CLASS, suitColorClass, rankDisplay, variantMeta, describeHand, calculateAllInOuts, isAllInSituation, isAllInShowdown, hasSoleDeepestStack, bettingFrozen, getLastActionPlayerName, isBombPotVariant, getDisplayLastAction, getDisplayStreetBet, potTotal } from '@/lib/poker';
 import AllInView from './AllInView';
-import { mValueInfo, qRatioInfo, sprInfo, effectiveStackPlayer } from '@/lib/helpMode';
+import { mValueInfo, sprInfo, effectiveStackPlayer } from '@/lib/helpMode';
 
 function raiseLabelLocal(level) {
   if (!level || level <= 1) return 'Bet';
@@ -122,18 +122,23 @@ export default function PokerTable({
     const costToCall = Math.min(toCall, actor.stack || 0);
     const potNow = potTotal(hand);
     const totalPotAfterCall = potNow + costToCall;
-    if (totalPotAfterCall <= 0) return { percent: 0, costToCall: 0, totalPotAfterCall: 0, playerName: actor.name };
+    if (totalPotAfterCall <= 0) return { percent: 0, ratio: null, costToCall: 0, totalPotAfterCall: 0 };
     const pct = Math.round((costToCall / totalPotAfterCall) * 100);
+    // Ratio = pot before the call : amount to call, to the nearest 0.1, no trailing zero (e.g. 4:1, 2.5:1).
+    let ratio = null;
+    if (costToCall > 0) {
+      const x = Math.round((potNow / costToCall) * 10) / 10;
+      ratio = Number.isInteger(x) ? `${x}:1` : `${x.toFixed(1)}:1`;
+    }
     return {
       percent: pct,
+      ratio,
       costToCall,
       totalPotAfterCall,
-      playerName: actor.name,
     };
   })();
 
   const helpEffStack = helpMode ? effectiveStackPlayer(hand.players) : null;
-  const helpStacks = (hand.players || []).map((pl) => pl.stack);
   const helpSPR = helpMode ? sprInfo({ effectiveStack: helpEffStack?.stack, pot: potTotal(hand) }) : null;
 
   const hasAllIn = nonFolded.some((p) => p.status === 'allin' || p.stack <= 0 || p.lastAction?.type === 'allin');
@@ -318,7 +323,7 @@ export default function PokerTable({
           if (!(bc > 0 && pb > 0)) return null;
           return Math.round((bc / pb) * 100);
         })();
-        const displayLaTextPct = betPct != null && displayLaText ? `${displayLaText} (${betPct}%)` : displayLaText;
+        const displayLaTextPct = displayLaText; // bet % renders on its own line below the pill (tag is too narrow for "Bet 1,000 (40%)")
         const isLongStatus = displayLaText === 'Waiting for the rest of the players';
         const showBetChip = isLastActionOnly ? (p.name === lastActionPlayerName) : true;
 
@@ -400,11 +405,10 @@ export default function PokerTable({
                     playerCount: (hand.players || []).length,
                     anteType: hand.anteType || '',
                   });
-                  const qr = qRatioInfo({ stack: p.stack, stacks: helpStacks });
-                  if (!mv && !qr) return null;
+                  if (!mv) return null;
                   return (
                     <div className="text-[10px] tabular-nums font-medium text-cyan-300 mt-0.5 whitespace-nowrap">
-                      {mv ? `Eff M ${mv.effectiveM}` : ''}{mv && qr ? ' · ' : ''}{qr ? `Q ${qr.q}` : ''}
+                      Eff M {mv.effectiveM}
                     </div>
                   );
                 })()}
@@ -435,6 +439,13 @@ export default function PokerTable({
                     </span>
                   </div>
                 ) : null}
+
+                {/* Bet size vs pot on its own line — the pill is too narrow for "Bet 1,000 (40%)" */}
+                {betPct != null && displayLaText && (
+                  <div className="text-[10px] tabular-nums font-medium text-cyan-300 mt-0.5 whitespace-nowrap">
+                    {betPct}% of pot
+                  </div>
+                )}
 
                 {/* Pirate Poker: the one hole card this player exposed is public */}
                 {exposedCards && exposedCards[p.id] && (
@@ -577,15 +588,10 @@ export default function PokerTable({
               })()}
             {helpMode && potOdds && (
               <div className="flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-600/70 text-emerald-300 text-xs font-semibold shadow-sm mt-1">
-                <span>Pot odds: {potOdds.percent}%</span>
+                <span>Pot odds: {potOdds.ratio ? `${potOdds.ratio} ` : ''}({potOdds.percent}%)</span>
                 {helpSPR && (
                   <span className="text-[10px] text-emerald-400/80 font-normal">
                     SPR {helpSPR.spr}
-                  </span>
-                )}
-                {potOdds.costToCall > 0 && (
-                  <span className="text-[10px] text-emerald-400/80 font-normal">
-                    ({potOdds.playerName ? `${potOdds.playerName} ` : ''}calls {money(potOdds.costToCall, cur)})
                   </span>
                 )}
               </div>
