@@ -13,6 +13,7 @@ import DiscardStep from '@/components/poker/DiscardStep';
 import ExposeStep from '@/components/poker/ExposeStep';
 import NextLevelDialog from '@/components/poker/NextLevelDialog';
 import RebuyCashoutDialog from '@/components/poker/RebuyCashoutDialog';
+import AofHandEndModal from '@/components/poker/AofHandEndModal';
 import LateEntryDialog from '@/components/poker/LateEntryDialog';
 import ReentryDialog from '@/components/poker/ReentryDialog';
 import RebuyDialog from '@/components/poker/RebuyDialog';
@@ -21,13 +22,14 @@ import ShareDialog from '@/components/poker/ShareDialog';
 import SettingsModal from '@/components/poker/SettingsModal';
 import StartScreen from '@/components/poker/StartScreen';
 import EndSessionDialog from '@/components/poker/EndSessionDialog';
+import SettleUpScreen from '@/components/poker/SettleUpScreen';
+import { seedCashLedger, seedCashLedgerFromHand, recordCashBuyIn, recordCashOut } from '@/lib/cashLedger';
 import BreakDialog from '@/components/poker/BreakDialog';
 import GameOverScreen from '@/components/poker/GameOverScreen';
 import SetLevelDialog from '@/components/poker/SetLevelDialog';
 import BombPotDialog from '@/components/poker/BombPotDialog';
 import CompactModeView from '@/components/poker/CompactModeView';
 import GoModeView from '@/components/poker/GoModeView';
-import TemporaryGameModal from '@/components/poker/TemporaryGameModal';
 import { findPlanForHand } from '@/lib/tempGameScheduler';
 import { dealGoHoleCards, goHoleSize, fillGoCommunityCards, runOutGoBoardIfFrozen, dealNextGoStreet, getDefaultStackRounding, getLowestDenomination } from '@/lib/goMode';
 import { Undo2, Eye, EyeOff, Share2, Save, Power, Rewind, FastForward, Snowflake, Clock, UserPlus, Minimize2, Maximize2, Zap, Settings, ChevronDown, ChevronUp } from 'lucide-react';
@@ -46,9 +48,9 @@ import {
   startHand, applyAction, reconcileHandHideAmounts, dealNextStreet, fillBoard, endHand, computePots, awardPots, nextHand,
   positionForSeat, getButtonIndex, firstActiveAfter, money, formatPotAmount, formatPotOutcome, formatSessionName, getMultipleBoardWinPercentages, potTotal, STREET_LABEL, calcEquity, VARIANTS, GAME_TYPES, variantMeta, tryAutoWinners, winningHandCards, refundUncontestedPots, effectiveHoleSize, holeCardsComplete, recomputeBlindsForLevel, postBlinds, bbaPotOpts, recordOutOfTurn, formatBlinds, bettingFrozen, isAllInShowdown, parseAmount, clone, calcAnteForType,
   anteForLevel,
-  goDiscardStage, rebuyBlocker, isPotLimitVariant, goModeSupported, isBombPotVariant,
+  goDiscardStage, rebuyBlocker, isPotLimitVariant, goModeSupported, isBombPotVariant, isAllInOrFoldVariant, aofDefaultStackBB,
 } from '@/lib/poker';
-import { rewardFor } from '@/lib/sevenTwoPatterns';
+import { rewardFor, mixedRewardFor } from '@/lib/sevenTwoPatterns';
 import { suggestAnte } from '@/lib/poker';
 import { suggestNextBlinds, suggestNextAnte } from '@/lib/tournamentStructures';
 import { advanceToNextHand, initLevelTimer, advanceTimerSegment, removeScheduleStops, pauseLevelTimer, resumeLevelTimer, levelTimerState, formatTimer, formatTimerLabel, nudgeLevelTimer, scheduledLevelNumber, appliedLevelNumber } from '@/lib/levelTimer';
@@ -124,11 +126,11 @@ export default function PokerTracker() {
     }
   };
   const [showRebuy, setShowRebuy] = useState(false);
+  const [showAofHandEnd, setShowAofHandEnd] = useState(false);
   const [showReentry, setShowReentry] = useState(false);
   const [ruleNotice, setRuleNotice] = useState(null);
   const [showLateEntry, setShowLateEntry] = useState(false);
   const [showBombPotModal, setShowBombPotModal] = useState(false);
-  const [showTempGameModal, setShowTempGameModal] = useState(false);
   const [runTimesInput, setRunTimesInput] = useState('2');
   const [runTimesApplied, setRunTimesApplied] = useState(1);
   const [freezeStacks, setFreezeStacks] = useState(true);
@@ -184,6 +186,7 @@ export default function PokerTracker() {
   const [savedUpdatedAt, setSavedUpdatedAt] = useState(null);
   const [resumeChecked, setResumeChecked] = useState(false);
   const [showEndSession, setShowEndSession] = useState(false);
+  const [showSettleUp, setShowSettleUp] = useState(false);
   const [endingSession, setEndingSession] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [showBreak, setShowBreak] = useState(false);
@@ -657,6 +660,7 @@ export default function PokerTracker() {
   const pushHistory = (h) => setHistory((prev) => [...prev, h]);
 
   const handleSave = (cfg) => {
+    if (!hand && (cfg?.mode === 'cash' || cfg?.players?.length)) seedCashLedger(cfg.players || []);
     setConfig(cfg);
     if (cfg.stackRounding !== undefined) setStackRounding(cfg.stackRounding);
     if (hand) {
@@ -685,6 +689,15 @@ export default function PokerTracker() {
         };
       });
 
+      if (hand.mode === 'cash' || cfg.mode === 'cash') {
+        updatedPlayers.forEach((p, idx) => {
+          const existing = hand.players.find((x) => x.seat === p.seat) || hand.players[idx];
+          const d = (Number(p.stack) || 0) - (Number(existing?.stack) || 0);
+          if (d > 0) recordCashBuyIn(Number(p.seat), p.name, d);
+          else if (d < 0) recordCashOut(Number(p.seat), p.name, -d);
+        });
+      }
+
       const snap = {};
       updatedPlayers.forEach((p) => { snap[p.seat] = p.stack; });
       setFrozenStacks(snap);
@@ -705,7 +718,8 @@ export default function PokerTracker() {
           tableSize: cfg.tableSize || prev.tableSize,
           doubleBoard: !!cfg.doubleBoard,
           baseDoubleBoard: !!cfg.doubleBoard,
-          allowStraddle: !!cfg.allowStraddle,
+          allowStraddle: cfg.straddleType ? cfg.straddleType !== 'none' : !!cfg.allowStraddle,
+          straddleType: cfg.straddleType || (cfg.allowStraddle ? 'utg' : 'none'),
           allowMultiStraddle: !!cfg.allowMultiStraddle,
           mandatoryStraddle: !!cfg.mandatoryStraddle,
           bombPot: !!cfg.bombPot,
@@ -1074,7 +1088,8 @@ export default function PokerTracker() {
     });
   };
 
-  const sevenTwoActive = (h) => !!(h?.sideGames?.sevenTwo);
+  const sevenTwoModeOf = (h) => h?.sideGames?.sevenTwoMode || (h?.sideGames?.sevenTwo ? 'standard' : 'off');
+  const sevenTwoActive = (h) => sevenTwoModeOf(h) !== 'off';
 
   const sevenTwoQualifyingWinner = (awarded) => {
     if (!sevenTwoActive(awarded)) return null;
@@ -1085,7 +1100,9 @@ export default function PokerTracker() {
     const wid = mainWinners[0].playerId;
     const hole = holeCards[wid];
     if (!hole || hole.length < 2) return null;
-    const amt = rewardFor(sg.sevenTwoRewards, hole, tenBB, tenBB);
+    const amt = sevenTwoModeOf(awarded) === 'mixed'
+      ? mixedRewardFor(sg.sevenTwoMixed, hole, awarded.bigBlind)
+      : rewardFor(sg.sevenTwoRewards, hole, tenBB, tenBB);
     if (amt == null || amt <= 0) return null;
     return { playerId: wid, amount: amt };
   };
@@ -1307,6 +1324,7 @@ export default function PokerTracker() {
       reentries: isRebuy ? (Number(elim.reentries) || 0) : (Number(elim.reentries) || 0) + 1,
       rebuys: isRebuy ? (Number(elim.rebuys) || 0) + 1 : (Number(elim.rebuys) || 0),
     };
+    if (base.mode === 'cash' && stack > 0) recordCashBuyIn(Number(elim.seat), elim.name, stack);
     const res = nextHand({ ...rec.appliedHand, pendingAdjust: {}, pendingPlayers: [pending] });
     if (!res?.hand) return;
     if (!res.hand.inBreak && (rec.appliedHand.tLevel !== rec.baseHand?.tLevel || Boolean(rec.baseHand?.inBreak) !== Boolean(res.hand.inBreak))) {
@@ -1334,14 +1352,63 @@ export default function PokerTracker() {
     endTournament(rec.winner, rec.baseHand);
   };
 
-  const proceedToNextHand = () => {
-    if (hand && hand.phase === 'awarded') {
-      recordHand(hand);
+  // Cash All-In or Fold: rebuy adds one starting stack (the stack set at setup);
+  // rathole removes chips back down to exactly the starting stack.
+  const handleAofHandEndConfirm = ({ rebuyIds, ratholeIds, rebuySeats }) => {
+    if (!hand) return;
+    const bb = Number(hand.bigBlind) || 0;
+    const rebuyChips = Number(hand.startingStack) || (aofDefaultStackBB(hand.variant) || 8) * bb; // one starting stack, as set at setup
+    const initialStack = Number(hand.startingStack) || rebuyChips;
+    const pendingAdjust = { ...(hand.pendingAdjust || {}) };
+    const players = hand.players.map((p) => {
+      if (rebuyIds.has(p.id)) {
+        recordCashBuyIn(Number(p.seat), p.name, rebuyChips);
+        pendingAdjust[p.id] = (pendingAdjust[p.id] || 0) + rebuyChips;
+        return { ...p, rebuys: (p.rebuys || 0) + 1 };
+      }
+      if (ratholeIds.has(p.id)) {
+        const removed = (Number(p.stack) || 0) - initialStack;
+        if (removed > 0) recordCashOut(Number(p.seat), p.name, removed);
+        pendingAdjust[p.id] = (pendingAdjust[p.id] || 0) + (initialStack - (Number(p.stack) || 0));
+        return p;
+      }
+      return p;
+    });
+    const pendingPlayers = [...(hand.pendingPlayers || [])];
+    (hand.eliminatedPlayers || []).forEach((e) => {
+      if (rebuySeats.has(Number(e.seat))) {
+        recordCashBuyIn(Number(e.seat), e.name, rebuyChips);
+        pendingPlayers.push({ name: e.name, seat: Number(e.seat), stack: rebuyChips, rebuys: (e.rebuys || 0) + 1 });
+      }
+    });
+    const adjusted = { ...hand, players, pendingAdjust, pendingPlayers };
+    setShowAofHandEnd(false);
+    setHand(adjusted);
+    proceedToNextHand(adjusted);
+  };
+
+  const handleAofHandEndSkip = () => {
+    setShowAofHandEnd(false);
+    proceedToNextHand();
+  };
+
+  const proceedToNextHand = (handOverride) => {
+    // Guard: callers wired straight to onClick pass the mouse event here; only
+    // a real hand object (with players) counts as an override.
+    const hasOverride = !!(handOverride && Array.isArray(handOverride.players));
+    const srcHand = hasOverride ? handOverride : hand;
+    // Cash All-In or Fold: after every hand, pick rebuys/ratholes first.
+    if (!hasOverride && srcHand && srcHand.phase === 'awarded' && srcHand.mode === 'cash' && isAllInOrFoldVariant(srcHand.variant)) {
+      setShowAofHandEnd(true);
+      return;
     }
-    let currentHand = hand;
+    if (srcHand && srcHand.phase === 'awarded') {
+      recordHand(srcHand);
+    }
+    let currentHand = srcHand;
     let nextBombPot = null;
-    if (hand && hand.nextHandBombPot) {
-      nextBombPot = hand.nextHandBombPot;
+    if (srcHand && srcHand.nextHandBombPot) {
+      nextBombPot = srcHand.nextHandBombPot;
     }
 
     const nextHandNum = (currentHand?.handNumber || 1) + 1;
@@ -2075,6 +2142,7 @@ export default function PokerTracker() {
       return;
     }
     if (isEliminated) {
+      if (isCash && amt > 0) recordCashBuyIn(Number(target.seat), target.name, amt);
       setHand((prev) => ({
         ...prev,
         pendingPlayers: [
@@ -2084,6 +2152,8 @@ export default function PokerTracker() {
       }));
       return;
     }
+    if (isCash && amt > 0) recordCashBuyIn(Number(target.seat), target.name, amt);
+    if (isCash && amt < 0) recordCashOut(Number(target.seat), target.name, -amt);
     setHand((prev) => {
       const updatedPlayers = (prev.players || []).map((p) => {
         if (p.id === pid) {
@@ -2104,6 +2174,7 @@ export default function PokerTracker() {
   };
 
   const handleLateEntry = (nm, stk, seat, leftOfPlayerId) => {
+    if (hand?.mode === 'cash' && seat && Number(stk) > 0) recordCashBuyIn(Number(seat), nm, Number(stk));
     setHand((prev) => {
       let finalSeat = seat ? Number(seat) : null;
       if (!finalSeat && leftOfPlayerId != null) {
@@ -2140,6 +2211,7 @@ export default function PokerTracker() {
       setRuleNotice(`Re-entry blocked: max ${maxRe} re-entries used`);
       return;
     }
+    if (hand?.mode === 'cash') recordCashBuyIn(Number(seat), name, Number(hand.startingStack || 100 * hand.bigBlind));
     setHand((prev) => {
       const stk = prev.startingStack || 100 * prev.bigBlind;
       const elim = findBusted(prev);
@@ -2192,7 +2264,8 @@ export default function PokerTracker() {
     const resumeFrozen = {};
     (restoredHand.players || []).forEach((p) => { resumeFrozen[p.seat] = p.initialStack != null ? p.initialStack : p.stack; });
     setFrozenStacks(resumeFrozen);
-    sessionStore.set({ config: cfg, hand: restoredHand, gameOver: saved.gameOver || null, history: savedHistory });
+    sessionStore.set({ config: cfg, hand: restoredHand, gameOver: saved.gameOver || null, history: savedHistory, cashLedger: saved.cashLedger || {} });
+    if (restoredHand?.mode === 'cash') seedCashLedgerFromHand(restoredHand);
     setSavedSession(null);
   };
 
@@ -2225,7 +2298,8 @@ export default function PokerTracker() {
       const resumeFrozen = {};
       (restoredHand.players || []).forEach((p) => { resumeFrozen[p.seat] = p.initialStack != null ? p.initialStack : p.stack; });
       setFrozenStacks(resumeFrozen);
-      sessionStore.set({ config: cfg, hand: restoredHand, gameOver: res.saved.gameOver || null, history: savedHistory });
+      sessionStore.set({ config: cfg, hand: restoredHand, gameOver: res.saved.gameOver || null, history: savedHistory, cashLedger: res.saved.cashLedger || {} });
+      if (restoredHand?.mode === 'cash') seedCashLedgerFromHand(restoredHand);
       setSavedSession(null);
       setResumeChecked(true);
     } catch { /* ignored */ }
@@ -2352,7 +2426,7 @@ export default function PokerTracker() {
             };
           }
         }
-        await saveNow({ config, hand: handToSave, gameOver, equity, hideAmounts, holeCards, isGoMode, history: sessionStore.get().history });
+        await saveNow({ config, hand: handToSave, gameOver, equity, hideAmounts, holeCards, isGoMode, history: sessionStore.get().history, cashLedger: sessionStore.get().cashLedger || {} });
       }
     } finally { setEndingSession(false); }
     setShowEndSession(false);
@@ -2580,7 +2654,7 @@ export default function PokerTracker() {
       if (sg.killPot) out.push('Kill');
       if (sg.halfKill) out.push('Half-kill');
       if (hand.bombPot) out.push('Bomb');
-      if (sg.sevenTwo) out.push('7-2');
+      if (sg.sevenTwoMode === 'mixed') out.push('7-2 Mixed'); else if (sg.sevenTwo) out.push('7-2');
       if (sg.standUp) out.push('Stand up');
     } else {
       if (sg.bounty || hand.bountyConfig?.bounty) out.push('Bounty');
@@ -2648,7 +2722,7 @@ export default function PokerTracker() {
           rebuyBlockedReason={rebuyBlockedReason}
           onOpenReentry={isReentryFormat && !isGoTournamentOver ? () => setShowReentry(true) : null}
           reentryBlockedReason={reentryBlockedReason}
-          onEndSession={() => setShowEndSession(true)}
+          onEndSession={() => (isCash ? setShowSettleUp(true) : setShowEndSession(true))}
           showPosition={showPosition}
           timerPaused={timerPaused}
           timerCanNudge={timerCanNudge}
@@ -2690,7 +2764,6 @@ export default function PokerTracker() {
             onHoleChange={handleHoleChange}
             equity={equity}
             onSetBoardCards={handleSetBoardCards}
-            onOpenTempGameModal={() => setShowTempGameModal(true)}
           />
         </div>
       ) : (
@@ -2805,30 +2878,8 @@ export default function PokerTracker() {
                     <button onClick={() => setShowShare(true)} className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-sm px-3 py-2 flex items-center gap-1 cursor-pointer">
                       <Share2 size={16} /> Share & TV
                     </button>
-                    {isCash && (
+                    {isCash && !isAllInOrFoldVariant(hand?.variant) && (
                       <Link to="/variant" className="rounded-lg bg-[#2a2f37] hover:bg-[#363c45] text-sm px-3 py-2">Variant & side games</Link>
-                    )}
-                    {isCash && (
-                      <button
-                        type="button"
-                        onClick={() => setShowTempGameModal(true)}
-                        className={`rounded-lg text-sm px-3 py-2 font-semibold flex items-center gap-1.5 cursor-pointer border transition-colors shadow ${
-                          hand?.isTemporaryGame
-                            ? 'bg-amber-950/80 border-amber-500 text-amber-200 animate-pulse'
-                            : (hand?.temporaryGames || []).length > 0
-                            ? 'bg-amber-950/40 border-amber-600/60 text-amber-300 hover:bg-amber-900/60'
-                            : 'bg-[#2a2f37] hover:bg-[#363c45] text-slate-200 border-slate-700'
-                        }`}
-                        title="Temporarily change game or schedule temporary games (e.g. PLO6 Bomb pot every 5 hands)"
-                      >
-                        <Zap size={15} className="text-amber-400" />
-                        <span>Temp Game</span>
-                        {(hand?.temporaryGames || []).length > 0 && (
-                          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500 text-black font-black font-mono">
-                            {(hand?.temporaryGames || []).length}
-                          </span>
-                        )}
-                      </button>
                     )}
                     {isCash && (
                       <>
@@ -2931,7 +2982,7 @@ export default function PokerTracker() {
                     <button onClick={handleEndHand} className="rounded-lg bg-[#c94c4c] hover:bg-[#d95959] text-sm px-3 py-2 cursor-pointer">
                       End hand
                     </button>
-                    <button onClick={() => setShowEndSession(true)} className="rounded-lg bg-[#2a2f37] hover:bg-[#363c45] text-sm px-3 py-2 flex items-center gap-1 cursor-pointer">
+                    <button onClick={() => (isCash ? setShowSettleUp(true) : setShowEndSession(true))} className="rounded-lg bg-[#2a2f37] hover:bg-[#363c45] text-sm px-3 py-2 flex items-center gap-1 cursor-pointer">
                       <Power size={16} /> End session
                     </button>
                   </div>
@@ -3194,7 +3245,7 @@ export default function PokerTracker() {
                 )}
                 <div className="mt-4 flex flex-wrap items-center gap-3 pt-2 border-t border-[#2a2f37]">
                   <button
-                    onClick={proceedToNextHand}
+                    onClick={() => proceedToNextHand()}
                     className="rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-semibold text-base px-5 py-2.5 shadow-lg shadow-emerald-950/40 cursor-pointer flex items-center gap-2 transition-all"
                   >
                     <span>{isActionTournamentOver ? 'End Tournament' : 'Next Hand'}</span>
@@ -3363,6 +3414,16 @@ export default function PokerTracker() {
           onEnd={handleBustEnd}
         />
       )}
+      {showAofHandEnd && hand && (
+        <AofHandEndModal
+          hand={hand}
+          rebuyChips={(aofDefaultStackBB(hand.variant) || 8) * (Number(hand.bigBlind) || 0)}
+          initialStack={Number(hand.startingStack) || ((aofDefaultStackBB(hand.variant) || 8) * (Number(hand.bigBlind) || 0))}
+          currency={hand.currency || config?.currency || ''}
+          onConfirm={handleAofHandEndConfirm}
+          onSkip={handleAofHandEndSkip}
+        />
+      )}
       {showRebuy && isCash && (
         <RebuyCashoutDialog hand={hand} onApply={handleRebuy} onClose={() => setShowRebuy(false)} />
       )}
@@ -3430,6 +3491,15 @@ export default function PokerTracker() {
           seatingMode={isCash ? 'players' : 'seats'}
           onAdd={handleLateEntry}
           onClose={() => setShowLateEntry(false)}
+        />
+      )}
+      {showSettleUp && isCash && (
+        <SettleUpScreen
+          activePlayers={hand?.players || []}
+          currency={hand?.currency || config?.currency || ''}
+          onClose={() => setShowSettleUp(false)}
+          onProceed={() => { setShowSettleUp(false); setShowEndSession(true); }}
+          proceedLabel="End session…"
         />
       )}
       {showEndSession && (
@@ -3507,18 +3577,6 @@ export default function PokerTracker() {
           onDismiss={handleDismissMysteryBounty}
         />
       )}
-
-      {/* Temporary Game Scheduling Modal */}
-      <TemporaryGameModal
-        isOpen={showTempGameModal}
-        onClose={() => setShowTempGameModal(false)}
-        currentHandNumber={hand?.handNumber || 1}
-        currentHand={hand}
-        existingPlans={hand?.temporaryGames || []}
-        onSavePlan={handleSaveTemporaryPlan}
-        onDeletePlan={handleDeleteTemporaryPlan}
-        onRevertToBaseGame={handleRevertToBaseGame}
-      />
 
       {/* Poker Display Settings Modal */}
       <SettingsModal

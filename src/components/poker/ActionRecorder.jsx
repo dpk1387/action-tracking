@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import BetKeypadGrid from '@/components/poker/BetKeypadGrid';
-import { bettingFrozen, formatBlinds, isBombPotVariant, mandatoryCallBlocker, minChipInPlay, money, parseAmount, potTotal } from '@/lib/poker';
+import MississippiStraddlePicker from '@/components/poker/MississippiStraddlePicker';
+import { bettingFrozen, formatBlinds, isAllInOrFoldVariant, isBombPotVariant, mandatoryCallBlocker, minChipInPlay, money, normalizeStraddleType, parseAmount, potTotal } from '@/lib/poker';
+import { sizingInfo, potOddsInfo, mValueInfo } from '@/lib/helpMode';
+import { parseVoiceCommand } from '@/lib/voiceCommands';
 import { formatTimer, formatTimerLabel, levelTimerState, scheduledLevelNumber } from '@/lib/levelTimer';
 
 function KeyBadge({ label }) {
@@ -13,6 +16,7 @@ function KeyBadge({ label }) {
 
 export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false, onSelectRedRiverColor, compact = false, now: nowProp = null, hideAmounts = false }) {
   const [amount, setAmount] = useState('');
+  const [showMissPicker, setShowMissPicker] = useState(false);
   const [muckArmed, setMuckArmed] = useState(false);
   const [isDesktop, setIsDesktop] = useState(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return true;
@@ -44,7 +48,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
   const isPL = gt === 'pl' || gt === 'pot_limit';
   const isFL = gt === 'fl' || gt === 'fixed_limit';
 
-  useEffect(() => { setAmount(''); setMuckArmed(false); }, [hand.currentPlayer, hand.street]);
+  useEffect(() => { setAmount(''); setMuckArmed(false); setShowMissPicker(false); }, [hand.currentPlayer, hand.street]);
 
   const ootForCurrent = cp && Array.isArray(hand.ootActions)
     ? hand.ootActions.find((o) => o.playerId === cp.id && o.street === hand.street)
@@ -63,6 +67,8 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
   const mustAllinToCall = cp ? (!canCheck && cp.stack <= toCall) : false;
   const mandatoryBlock = mandatoryCallBlocker(hand);
   const disableCall = mustAllinToCall || !!mandatoryBlock;
+  // All-In or Fold: preflop the recorder shows only Fold and All-in.
+  const isAoFPreflop = isAllInOrFoldVariant(hand.variant) && hand.street === 'preflop';
   const effectiveLiveBlind = (hand.street === 'preflop')
     ? (hand.anteType === 'four_blinds'
         ? (Number(hand.fourthBlind) || (hand.bigBlind * 4))
@@ -78,6 +84,17 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
   const isBet = hand.currentBet === 0;
 
   const potNow = potTotal(hand);
+  const helpTyped = parseAmount(amount);
+  const helpSizing = sizingInfo({ typed: helpTyped, pot: potNow, bigBlind: hand.bigBlind || 0 });
+  const helpPotOdds = potOddsInfo({ pot: potNow, call: callAmt });
+  const helpM = mValueInfo({
+    stack: cp?.stack,
+    smallBlind: hand.smallBlind || 0,
+    bigBlind: hand.bigBlind || 0,
+    antePerPlayer: hand.anteAmount || 0,
+    activeCount: hand.players.filter((pl) => pl.status !== 'folded').length,
+    opponentStacks: otherNonFolded.map((pl) => pl.stack),
+  });
   const facingBet = hand.currentBet;
   const potRaiseTo = isBet ? potNow : (potNow - facingBet) + 3 * facingBet;
   const potChips = cp ? potRaiseTo - cp.currentBet : 0;
@@ -112,6 +129,11 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
     ? defaultBaseStraddle
     : (defaultBaseStraddle * Math.pow(2, hand.straddleLevel || 0));
   const straddlePutsAllIn = cp ? cp.stack <= (straddleAmt - cp.currentBet) : false;
+  const isMississippi = normalizeStraddleType(hand) === 'mississippi';
+  const openStraddle = () => {
+    if (isMississippi) setShowMissPicker(true);
+    else onAction(straddlePutsAllIn ? 'allin' : 'straddle', straddleAmt);
+  };
   const straddleLabel = straddlePutsAllIn
     ? `All-in ${money((cp?.currentBet || 0) + (cp?.stack || 0), cur)}`
     : `Straddle ${money(straddleAmt, cur)}`;
@@ -131,9 +153,15 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
       return;
     }
     if (key === 'K') {
+      // Cycle the multiplier suffix: none -> K -> M -> B -> K ...
       setAmount((prev) => {
-        if (!prev || prev.includes('K') || prev.includes('k') || prev.includes('M') || prev.includes('m')) return prev;
-        return prev + 'K';
+        if (!prev) return prev;
+        const m = prev.match(/^(.*?)([KMB])?$/);
+        const base = m[1];
+        if (!base) return prev;
+        const suf = m[2] || '';
+        const next = suf === '' ? 'K' : suf === 'K' ? 'M' : suf === 'M' ? 'B' : 'K';
+        return base + next;
       });
       return;
     }
@@ -190,7 +218,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
   const minRaiseLabel = `Min ${money(minRaise, cur)}`;
 
   const handleFold = () => {
-    if (canCheck) {
+    if (canCheck && !isAoFPreflop) {
       if (!muckArmed) { setMuckArmed(true); return; }
       setMuckArmed(false);
     }
@@ -212,7 +240,9 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
       // Shift + A -> All in
       if (e.shiftKey && (e.key === 'A' || e.key === 'a')) {
         e.preventDefault();
-        if (cp && (!mustAllinToCall && !ootPassiveBound)) {
+        if (cp && isAoFPreflop) {
+          submitAllin();
+        } else if (cp && (!mustAllinToCall && !ootPassiveBound)) {
           if (isPL) potAction();
           else submitAllin();
         } else if (cp && mustAllinToCall) {
@@ -234,8 +264,24 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
       }
 
       if (!cp) return;
+      // AoF preflop: only Fold (F) and All-in (Shift+A) are legal.
+      if (isAoFPreflop && key !== 'F') return;
 
-      if (key === 'F') {
+      // Pad keys work without clicking the chips box first (typing in any
+      // input, including the chips box itself, is handled by the guard above).
+      if (!isFL && !mustAllinToCall && canMinRaise && !ootPassiveBound && !isAoFPreflop) {
+        if (/^[0-9]$/.test(e.key)) { e.preventDefault(); handleKeypadPress(e.key); return; }
+        if (e.key === '.') { e.preventDefault(); handleKeypadPress('.'); return; }
+        if (e.key === 'Backspace') { e.preventDefault(); handleKeypadPress('\u232b'); return; }
+        if (key === 'K') { e.preventDefault(); handleKeypadPress('K'); return; }
+      }
+
+      if (key === 'ENTER') {
+        if (!isFL && !mustAllinToCall && canMinRaise && !ootPassiveBound && amount.trim()) {
+          e.preventDefault();
+          submitRaise();
+        }
+      } else if (key === 'F') {
         e.preventDefault();
         handleFold();
       } else if (key === 'X' || key === 'C') {
@@ -255,8 +301,15 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
           }
         } else if (canMinRaise && !mustAllinToCall && !ootPassiveBound) {
           e.preventDefault();
-          raiseInputRef.current?.focus();
-          raiseInputRef.current?.select();
+          if (amount.trim()) {
+            // Already have an amount typed: R performs the bet/raise.
+            // submitRaise no-ops on invalid amounts (below the minimum
+            // raise, over the stack, or over the pot in pot-limit games).
+            submitRaise();
+          } else {
+            raiseInputRef.current?.focus();
+            raiseInputRef.current?.select();
+          }
         }
       } else if (key === 'M') {
         if (showMinRaise) {
@@ -266,7 +319,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
       } else if (key === 'S') {
         if (canStraddle && !mustAllinToCall && !ootPassiveBound) {
           e.preventDefault();
-          onAction(straddlePutsAllIn ? 'allin' : 'straddle', straddleAmt);
+          openStraddle();
         }
       } else if (key === 'P') {
         if (isPL && !mustAllinToCall && !ootPassiveBound) {
@@ -281,11 +334,18 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
   }, [
     cp, canCheck, toCall, mustAllinToCall, canRaise, canMinRaise, showMinRaise, minRaise,
     canStraddle, straddleAmt, straddlePutsAllIn, isPL, isFL, flCanRaise, flRaiseTo,
-    isBet, ootPassiveBound, onUndo, canUndo, muckArmed
+    isBet, ootPassiveBound, onUndo, canUndo, muckArmed, isAoFPreflop, isMississippi, amount
   ]);
 
-  if (hand.variant === 'red_river' && (hand.redRiverPendingChoice || (hand.street === 'river' && hand.currentPlayer === -1 && hand.phase !== 'ended' && !bettingFrozen(hand)))) {
-    return (
+  const missPickerPanel = (showMissPicker && canStraddle) ? (
+      <MississippiStraddlePicker
+        hand={hand}
+        amountLabel={money(straddleAmt, cur)}
+        onPick={(idx) => { setShowMissPicker(false); onAction(idx, 'straddle', straddleAmt); }}
+        onCancel={() => setShowMissPicker(false)}
+      />
+    ) : null;
+  const redRiverPanel = (hand.variant === 'red_river' && (hand.redRiverPendingChoice || (hand.street === 'river' && hand.currentPlayer === -1 && hand.phase !== 'ended' && !bettingFrozen(hand)))) ? (
       <div className="rounded-xl border border-rose-500/50 bg-[#1e2227] p-5 shadow-xl">
         <div className="text-sm font-bold text-rose-300 mb-1">
           Red River Card Color Selection
@@ -312,11 +372,9 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
           </button>
         </div>
       </div>
-    );
-  }
+    ) : null;
 
-  if (!cp || bettingFrozen(hand)) {
-    return (
+  const noActorPanel = (!cp || bettingFrozen(hand)) ? (
       <div className="rounded-xl border border-[#2a2f37] bg-[#1e2227] p-4">
         <div className="text-sm text-slate-400">
           {hand.blindsPosted === false
@@ -326,28 +384,31 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
             : (hand.message || 'Betting complete.')}
         </div>
       </div>
-    );
-  }
+    ) : null;
 
   const timerSt = levelTimerState(hand, now);
   const lvlNum = scheduledLevelNumber(hand);
   const blindsText = formatBlinds(hand);
-  const isButton = hand.players.findIndex((p) => p.id === cp.id) === hand.players.findIndex((p) => p.seat === hand.buttonSeat);
+  const isButton = hand.players.findIndex((p) => p.id === cp?.id) === hand.players.findIndex((p) => p.seat === hand.buttonSeat);
   const showRaiseControls = !isFL && !mustAllinToCall && canMinRaise && !ootPassiveBound;
   const showFlRaise = isFL && !mustAllinToCall && flCanRaise && !ootPassiveBound;
-  const showRow1MinOrFl = (!isFL && showMinRaise && !mustAllinToCall) || showFlRaise;
   const showStraddleAction = !isFL && canStraddle && !mustAllinToCall && !ootPassiveBound;
-  const showRow1StraddleNonCompact = !compact && showStraddleAction;
-  const showRow1StraddleCompactDesktop = compact && showStraddleAction;
-  const mobileRow1Cols = 2 + (showRow1MinOrFl ? 1 : 0) + (showRow1StraddleNonCompact ? 1 : 0);
-  const desktopRow1Cols = compact
-    ? (showStraddleAction ? 3 : 2 + (showRow1MinOrFl ? 1 : 0))
-    : mobileRow1Cols;
-  const colClassMap = { 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4' };
-  const mdColClassMap = { 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-4' };
-  const row1GridClass = compact && mobileRow1Cols !== desktopRow1Cols
-    ? `${colClassMap[mobileRow1Cols] || 'grid-cols-2'} ${mdColClassMap[desktopRow1Cols] || 'md:grid-cols-3'}`
-    : (colClassMap[mobileRow1Cols] || 'grid-cols-2');
+  // Betting layout breakpoints: beside-the-table (non-compact) goes "large" at
+  // lg, fullscreen (compact) at md. Small screens: row 1 = Fold, Call, Min,
+  // Straddle; row 2 = presets, chips, Bet/Raise, All-in/Pot; then the keypad.
+  // Large screens: row 1 = Fold, Call (+Min when there is no straddle row);
+  // row 2 = Straddle, Min (only when a straddle is available); row 3 =
+  // presets, chips, Bet/Raise; row 4 = All-in/Pot.
+  const bpHidden = compact ? 'md:hidden' : 'lg:hidden';
+  const bpGrid = compact ? 'md:grid' : 'lg:grid';
+  const BP_COLS = compact
+    ? { 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-4' }
+    : { 1: 'lg:grid-cols-1', 2: 'lg:grid-cols-2', 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4' };
+  const colClassMap = { 1: 'grid-cols-1', 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4' };
+  const largeRow2 = showStraddleAction && !isFL;
+  const smallRow1Cols = 2 + (showFlRaise ? 1 : 0) + (!isFL && showMinRaise ? 1 : 0) + (showStraddleAction ? 1 : 0);
+  const largeRow1Cols = 2 + (showFlRaise ? 1 : 0) + (!isFL && showMinRaise && !largeRow2 ? 1 : 0);
+  const row1GridClass = `${colClassMap[smallRow1Cols] || 'grid-cols-2'} ${BP_COLS[largeRow1Cols] || ''}`;
 
   const isPreflopShortcutsVisible = showRaiseControls
     && hand.street === 'preflop'
@@ -399,6 +460,193 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
     );
   };
 
+  const renderStraddleButton = ({ className = '' } = {}) => (
+    <button
+      onClick={openStraddle}
+      className={`${className} rounded-lg text-white text-xs sm:text-sm px-2 py-2 min-h-[38px] cursor-pointer transition-colors items-center justify-center whitespace-nowrap tabular-nums ${
+        straddlePutsAllIn ? 'bg-[#c94c4c] hover:bg-[#d95959] font-bold' : 'bg-[#6b4a2a] hover:bg-[#7d5934]'
+      }`}
+    >
+      <span className="truncate">{straddleLabel}</span>
+      <KeyBadge label="S" />
+    </button>
+  );
+
+  // ---- Voice control (toggle): mic stays armed until tapped off. ----
+  const [helpOn, setHelpOn] = useState(() => { try { return localStorage.getItem('poker_help_mode') === '1'; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem('poker_help_mode', helpOn ? '1' : '0'); } catch {} }, [helpOn]);
+  const [voiceOn, setVoiceOn] = useState(false);
+  const [voiceInterim, setVoiceInterim] = useState('');
+  const [voiceMsg, setVoiceMsg] = useState('');
+  const [pendingVoice, setPendingVoice] = useState(null); // { parsed, label, expiresAt }
+  const recognitionRef = useRef(null);
+  const voiceFragmentRef = useRef(null); // last rejected final fragment (split-phrase buffer)
+  const voiceOnRef = useRef(false);
+  const pendingRef = useRef(null);
+  const voiceMsgTimerRef = useRef(null);
+
+  const showVoiceMsg = (msg) => {
+    setVoiceMsg(msg);
+    if (voiceMsgTimerRef.current) clearTimeout(voiceMsgTimerRef.current);
+    voiceMsgTimerRef.current = setTimeout(() => setVoiceMsg(''), 3000);
+  };
+
+  const buildVoiceCtx = () => ({
+    canCheck: !!canCheck && !isAoFPreflop,
+    canCall: toCall > 0 && !disableCall && !isAoFPreflop,
+    canRaise: !!canRaise && !isAoFPreflop,
+    canFold: !ootPassiveBound,
+    aofOnly: !!isAoFPreflop,
+    isBet,
+    minRaiseTo: minRaise,
+    currentBet: hand.currentBet,
+    currentBetOfPlayer: cp?.currentBet || 0,
+    maxTotal: maxTotalCommitment,
+    potRaiseTo,
+    potCap: isPL ? potRaiseTo : Infinity,
+    fixedLimit: !!isFL,
+    fixedRaiseTo: flRaiseTo,
+    canStraddle: !!canStraddle,
+    straddlePutsAllIn: !!straddlePutsAllIn,
+    toCallAmount: toCall,
+    pot: potNow,
+    isPL: !!isPL,
+  });
+
+  const executeVoiceParsed = (parsed) => {
+    const ctxNow = buildVoiceCtx();
+    // Re-validate against live state at execution time (state may have moved on).
+    if (parsed.action === 'check' && !ctxNow.canCheck) { showVoiceMsg('Check is no longer available'); return false; }
+    if (parsed.action === 'call' && !ctxNow.canCall) { showVoiceMsg('Call is no longer available'); return false; }
+    if (parsed.action === 'raise' && !ctxNow.canRaise) { showVoiceMsg('Raise is no longer available'); return false; }
+    if (parsed.action === 'fold' && ootPassiveBound) { showVoiceMsg('Only check/call allowed here'); return false; }
+    if (parsed.action === 'straddle' && !ctxNow.canStraddle) { showVoiceMsg('Straddle is no longer available'); return false; }
+    switch (parsed.action) {
+      case 'check': onAction('check'); break;
+      case 'call': onAction('call'); break;
+      case 'fold': onAction('fold'); break;
+      case 'allin': onAction('allin'); break;
+      case 'straddle': openStraddle(); break;
+      case 'raise': {
+        const amt = isFL ? flRaiseTo : Math.min(parsed.amount, ctxNow.potCap === Infinity ? parsed.amount : ctxNow.potCap);
+        onAction(isBet ? 'bet' : 'raise', amt);
+        break;
+      }
+      default: return false;
+    }
+    showVoiceMsg(`Voice: ${parsed.label || parsed.action} — say "undo" to take it back`);
+    return true;
+  };
+
+  const clearPendingVoice = (msg) => {
+    pendingRef.current = null;
+    setPendingVoice(null);
+    if (msg) showVoiceMsg(msg);
+  };
+
+  const processVoiceTranscript = (transcript) => {
+    if (!cp) { showVoiceMsg('No player to act right now'); return; }
+    if (showMissPicker) {
+      const quick = parseVoiceCommand(transcript, buildVoiceCtx());
+      if (quick.type === 'cancel') setShowMissPicker(false);
+      return;
+    }
+    if (!hand.currentPlayer || hand.currentPlayer < 0 || !cp) {
+      const r0 = parseVoiceCommand(transcript, buildVoiceCtx());
+      if (r0.type === 'undo' && canUndo && onUndo) onUndo();
+      return;
+    }
+    // Fragment buffer: Chrome sometimes finalizes mid-phrase when the speaker
+    // pauses ("i'm" then "all in", "all" then "in", "raise to" then "200").
+    // If the previous fragment alone rejected <3s ago, try the combination
+    // first — only a clean whole-phrase parse executes, so table talk that
+    // follows a rejected fragment still cannot trigger an action.
+    const frag = voiceFragmentRef.current;
+    if (frag && Date.now() - frag.at < 3000) {
+      const combined = parseVoiceCommand(`${frag.text} ${transcript}`, buildVoiceCtx());
+      if (combined.type === 'action') {
+        voiceFragmentRef.current = null;
+        executeVoiceParsed(combined);
+        return;
+      }
+    }
+    voiceFragmentRef.current = null;
+    const r = parseVoiceCommand(transcript, buildVoiceCtx());
+    if (r.type === 'undo') {
+      if (canUndo && onUndo) { onUndo(); showVoiceMsg('Undone'); }
+      else showVoiceMsg('Nothing to undo');
+      return;
+    }
+    if (r.type === 'next') { showVoiceMsg('Use the Next Hand button'); return; }
+    if (r.type === 'confirm' || r.type === 'cancel') return; // stray confirm/cancel with nothing pending
+    if (r.type === 'reject') { voiceFragmentRef.current = { text: transcript, at: Date.now() }; showVoiceMsg(r.reason); return; }
+    executeVoiceParsed(r);
+  };
+  const processVoiceRef = useRef(processVoiceTranscript);
+  processVoiceRef.current = processVoiceTranscript;
+
+  useEffect(() => {
+    voiceOnRef.current = voiceOn;
+    if (!voiceOn) {
+      try { recognitionRef.current?.stop(); } catch { /* already stopped */ }
+      recognitionRef.current = null;
+      voiceFragmentRef.current = null;
+      setVoiceInterim('');
+      clearPendingVoice();
+      return;
+    }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      showVoiceMsg('Voice not supported in this browser (try Chrome)');
+      setVoiceOn(false);
+      return;
+    }
+    const rec = new SR();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = 'en-US';
+    rec.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i += 1) {
+        const res = e.results[i];
+        const txt = res[0]?.transcript || '';
+        if (res.isFinal) {
+          if (txt.trim()) processVoiceRef.current(txt.trim());
+        } else {
+          interim += txt;
+        }
+      }
+      setVoiceInterim(interim.trim());
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        showVoiceMsg('Microphone permission denied');
+        setVoiceOn(false);
+      }
+    };
+    rec.onend = () => {
+      if (voiceOnRef.current) {
+        try { rec.start(); } catch { /* restart race: onend will fire again */ }
+      }
+    };
+    recognitionRef.current = rec;
+    try { rec.start(); } catch { /* already started */ }
+    showVoiceMsg('Voice on — speak commands; tap 🎤 to turn off');
+    return () => {
+      try { rec.stop(); } catch { /* noop */ }
+      if (recognitionRef.current === rec) recognitionRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voiceOn]);
+
+  useEffect(() => () => {
+    try { recognitionRef.current?.stop(); } catch { /* noop */ }
+  }, []);
+
+  if (missPickerPanel) return missPickerPanel;
+  if (redRiverPanel) return redRiverPanel;
+  if (noActorPanel) return noActorPanel;
+
   return (
     <div className={`rounded-xl border border-[#2a2f37] bg-[#1e2227] ${compact ? 'p-2.5 sm:p-3' : 'p-3 sm:p-4'}`}>
       {/* Top Info Row: Left = Player to act / Name / Call prompt | Right = Blinds & Level clock */}
@@ -409,7 +657,9 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
             {cp.name}{isButton ? ' – BTN' : ''}
           </div>
           <div className="text-[11px] sm:text-xs text-slate-400 leading-tight mt-0.5">
-            {canCheck
+            {isAoFPreflop
+              ? 'All-In or Fold: shove all-in or fold.'
+              : canCheck
               ? 'Check is available.'
               : mustAllinToCall
               ? `Call ${money(callAmt, cur)} (all-in or fold)`
@@ -440,8 +690,82 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
               </span>
             </div>
           )}
+          <button
+            type="button"
+            onClick={() => setVoiceOn((v) => !v)}
+            title={voiceOn ? 'Voice control on — tap to turn off' : 'Turn voice control on'}
+            className={`mt-1 rounded-full w-9 h-9 flex items-center justify-center text-base cursor-pointer transition-colors ${
+              voiceOn ? 'bg-rose-600 hover:bg-rose-500 text-white animate-pulse' : 'bg-[#2a2f37] hover:bg-[#363c45] text-slate-300'
+            }`}
+          >
+            🎤
+          </button>
+          <button
+            type="button"
+            onClick={() => setHelpOn((v) => !v)}
+            title={helpOn ? 'Help mode on — tap to turn off' : 'Turn help mode on (sizing translator, pot odds, M-value)'}
+            aria-pressed={helpOn}
+            className={`mt-1 rounded-full w-9 h-9 flex items-center justify-center text-base cursor-pointer transition-colors ${
+              helpOn ? 'bg-amber-500 hover:bg-amber-400 text-black' : 'bg-[#2a2f37] hover:bg-[#363c45] text-slate-300'
+            }`}
+          >
+            ❓
+          </button>
         </div>
       </div>
+
+      {helpOn && cp && (
+        <div className="rounded-lg px-3 py-2 mb-2 text-xs sm:text-sm bg-amber-950/40 border border-amber-600/50 text-amber-100" aria-label="Help mode">
+          <div className="font-semibold mb-1">❓ Help — {cp.name}&apos;s turn</div>
+          <div className="space-y-0.5">
+            <div>
+              <span className="text-amber-300 font-semibold">Sizing:</span>{' '}
+              {helpTyped != null && helpTyped > 0
+                ? <>typed {money(helpTyped, cur)} = {helpSizing?.potPct ? <>{helpSizing.potPct} of the pot ({money(potNow, cur)})</> : '—'}{helpSizing?.bb ? <> · {helpSizing.bb} BB</> : ''}</>
+                : <>type an amount in the box and it shows as % of pot / in BB (pot now {money(potNow, cur)})</>}
+            </div>
+            {toCall > 0 && helpPotOdds && (
+              <div>
+                <span className="text-amber-300 font-semibold">Pot odds:</span>{' '}
+                call {money(callAmt, cur)} needs ≥ {helpPotOdds.pct} equity ({helpPotOdds.odds} to win)
+              </div>
+            )}
+            {helpM && (
+              <div>
+                <span className="text-amber-300 font-semibold">M:</span>{' '}
+                {helpM.m} (effective M {helpM.effectiveM}) — stack ÷ {money(helpM.cost, cur)} per round (blinds + antes)
+              </div>
+            )}
+            {cp.stack > 0 && hand.bigBlind > 0 && (
+              <div>
+                <span className="text-amber-300 font-semibold">Stack:</span>{' '}
+                {money(cp.stack, cur)} ({Math.round((cp.stack / hand.bigBlind) * 10) / 10} BB)
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {(voiceOn || voiceMsg || pendingVoice) && (
+        <div className={`rounded-lg px-3 py-2 mb-2 text-xs sm:text-sm ${
+          pendingVoice ? 'bg-amber-900/40 border border-amber-600/60 text-amber-100' : 'bg-[#15181d] border border-[#2a2f37] text-slate-300'
+        }`}>
+          {pendingVoice ? (
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="font-semibold">{pendingVoice.label} — confirm?</span>
+              <span className="flex gap-1.5">
+                <button type="button" onClick={() => { clearPendingVoice(); executeVoiceParsed(pendingVoice.parsed); }} className="rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-2.5 py-1 cursor-pointer">Confirm</button>
+                <button type="button" onClick={() => clearPendingVoice('Voice command cancelled')} className="rounded-md bg-[#2a2f37] hover:bg-[#363c45] text-white px-2.5 py-1 cursor-pointer">Cancel</button>
+              </span>
+            </div>
+          ) : (
+            <span>
+              <span className="font-bold text-slate-200">🎤 Voice:</span>{' '}
+              {voiceInterim ? <span className="italic text-slate-400">“{voiceInterim}”</span> : voiceMsg || 'listening…'}
+            </span>
+          )}
+        </div>
+      )}
 
       {ootPassiveBound && (
         <div className="text-[11px] text-amber-300/90 mb-1.5">
@@ -451,8 +775,8 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
         </div>
       )}
 
-      {mustAllinToCall ? (
-        /* When calling puts player all-in (< toCall), show ONLY Fold and All-in on the same row */
+      {mustAllinToCall || isAoFPreflop ? (
+        /* When calling puts player all-in (< toCall), or in AoF preflop, show ONLY Fold and All-in on the same row */
         <div className="grid grid-cols-2 gap-1.5">
           <button
             onClick={handleFold}
@@ -522,24 +846,16 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
             {!isFL && showMinRaise && (
               <button
                 onClick={submitMinRaise}
-                className={`${showRow1StraddleCompactDesktop ? 'md:hidden ' : ''}rounded-lg bg-[#3a4a3a] hover:bg-[#4a5a4a] text-white text-xs sm:text-sm px-2 sm:px-3 py-2 min-h-[38px] flex items-center justify-center cursor-pointer whitespace-nowrap tabular-nums`}
+                className={`${largeRow2 ? bpHidden + ' ' : ''}rounded-lg bg-[#3a4a3a] hover:bg-[#4a5a4a] text-white text-xs sm:text-sm px-2 sm:px-3 py-2 min-h-[38px] flex items-center justify-center cursor-pointer whitespace-nowrap tabular-nums`}
               >
                 <span className="truncate">{minRaiseLabel}</span>
                 <KeyBadge label="M" />
               </button>
             )}
 
-            {(showRow1StraddleNonCompact || showRow1StraddleCompactDesktop) && (
-              <button
-                onClick={() => onAction(straddlePutsAllIn ? 'allin' : 'straddle', straddleAmt)}
-                className={`${showRow1StraddleCompactDesktop ? 'hidden md:flex ' : 'flex '}rounded-lg text-white text-xs sm:text-sm px-2 py-2 min-h-[38px] cursor-pointer transition-colors items-center justify-center whitespace-nowrap tabular-nums ${
-                  straddlePutsAllIn ? 'bg-[#c94c4c] hover:bg-[#d95959] font-bold' : 'bg-[#6b4a2a] hover:bg-[#7d5934]'
-                }`}
-              >
-                <span className="truncate">{straddleLabel}</span>
-                <KeyBadge label="S" />
-              </button>
-            )}
+            {showStraddleAction && renderStraddleButton({
+              className: compact ? 'flex md:hidden' : 'flex lg:hidden',
+            })}
           </div>
 
           {/* Row 2 (+ Desktop Fullscreen Row 3) */}
@@ -593,26 +909,16 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
                     </>
                   )}
 
-                  {compact && showStraddleAction && (
-                    <button
-                      onClick={() => onAction(straddlePutsAllIn ? 'allin' : 'straddle', straddleAmt)}
-                      className={`md:hidden rounded-lg text-white text-xs sm:text-sm px-2.5 py-2 min-h-[38px] cursor-pointer transition-colors flex items-center justify-center whitespace-nowrap shrink-0 tabular-nums ${
-                        straddlePutsAllIn ? 'bg-[#c94c4c] hover:bg-[#d95959] font-bold' : 'bg-[#6b4a2a] hover:bg-[#7d5934]'
-                      }`}
-                    >
-                      <span>{straddleLabel}</span>
-                      <KeyBadge label="S" />
-                    </button>
-                  )}
-
                   {renderAllInButton({ className: compact ? 'md:hidden' : 'lg:hidden' })}
                 </div>
               </div>
 
-              {/* Row 3: All-in full width whenever betting panel sits beside table (lg:+), and md:+ in fullscreen */}
-              {compact ? (
-                <div className={`hidden md:grid gap-1.5 ${showStraddleAction && showMinRaise ? 'md:grid-cols-2' : 'md:grid-cols-1'}`}>
-                  {showStraddleAction && showMinRaise && (
+              {/* Large screens only: row 2 = Straddle + Min (exists only when a
+                  straddle is available; otherwise Min sits in row 1). */}
+              {largeRow2 && (
+                <div className={`hidden ${bpGrid} gap-1.5 ${BP_COLS[showMinRaise ? 2 : 1]}`}>
+                  {renderStraddleButton({ className: 'flex w-full' })}
+                  {showMinRaise && (
                     <button
                       onClick={submitMinRaise}
                       className="rounded-lg bg-[#3a4a3a] hover:bg-[#4a5a4a] text-white text-xs sm:text-sm px-2 sm:px-3 py-2 min-h-[38px] flex items-center justify-center cursor-pointer whitespace-nowrap tabular-nums"
@@ -621,13 +927,13 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
                       <KeyBadge label="M" />
                     </button>
                   )}
-                  {renderAllInButton({ fullWidth: true })}
-                </div>
-              ) : (
-                <div className="hidden lg:grid lg:grid-cols-1 gap-1.5">
-                  {renderAllInButton({ fullWidth: true })}
                 </div>
               )}
+
+              {/* Large screens only: last row = All-in/Pot full width. */}
+              <div className={`hidden ${bpGrid} gap-1.5`}>
+                {renderAllInButton({ fullWidth: true })}
+              </div>
 
               {isPL && overLimit && (
                 <div className="text-[10px] text-rose-400">
@@ -635,10 +941,11 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
                 </div>
               )}
 
-              {/* Mobile keypad: row 1 [0-7], row 2 [8 9 . K ⌫] */}
+              {/* Keypad (below the large breakpoint): tournament rows are
+                  [0-7] / [8 9 . K ⌫]; cash rows are [0-6] / [7 8 9 . ⌫]. */}
               {showRaiseControls && (
-                <div className="pt-0.5 md:hidden">
-                  <BetKeypadGrid onKey={handleKeypadPress} />
+                <div className={`pt-0.5 ${bpHidden}`}>
+                  <BetKeypadGrid onKey={handleKeypadPress} cash={!isTourney} decimalDisabled={amount.includes('.')} />
                 </div>
               )}
             </div>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { BarChart3, Download, ExternalLink, FileSpreadsheet, History, Layers, ListTree, Loader2, LogOut, Settings, SkipForward, Trophy } from 'lucide-react';
 import { applyAction, awardPots, bbaPotOpts, calcEquity, computePots, dealNextStreet, fillBoard, getDisplayLastAction, getDisplayStreetBet, POS, positionForSeat, potTotal as getContestedPotTotal, raiseLabel, refundUncontestedPots, startHand, tryAutoWinners } from '@/lib/poker';
-import { exportHandsToCSV, exportHandsToGoogleSheet } from '@/lib/googleSheetsExport';
+import { exportHandsToCSV, exportHandsToGoogleSheet, exportHandsToXlsx } from '@/lib/googleSheetsExport';
 import { downloadPokerStarsTxt } from '@/lib/pokerStarsExport';
 import { generateGoDeck } from '@/lib/goMode';
 import {
@@ -938,6 +938,20 @@ export default function BotsMode() {
     return () => window.removeEventListener('keydown', onKey);
   }, [hand, hero?.status, isHeroTurn, checkFold, toCall, pot, minRaiseTo, maxRaiseTo, raiseTo, isLive, minChip, showSettings, showStats, showHistory, showStructure, showLevels, showEnd]);
 
+  const handleExportXlsx = async () => {
+    try {
+      await exportHandsToXlsx(handRecords, {
+        filenamePrefix: (game?.sessionName || setup?.sessionName || '').trim() ? (game?.sessionName || setup?.sessionName || '').trim().replace(/\s+/g, '_') : 'Play_Bots_Hand_History',
+        seats: game?.seats,
+        heroName: 'You',
+        gameType: isLive ? 'live' : 'online',
+        live: isLive,
+      });
+    } catch (e) {
+      setExportError(e?.message || 'Export to Excel failed.');
+    }
+  };
+
   const handleExportCSV = useCallback(() => {
     if (!handRecords.length) {
       setExportError('No hand history available to export.');
@@ -1305,6 +1319,15 @@ export default function BotsMode() {
                 <Download size={14} /> Export CSV
               </button>
               <button
+                onClick={handleExportXlsx}
+                disabled={handRecords.length === 0}
+                title="Download a formatted .xlsx (open in Google Sheets — no sign-in needed)"
+                className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shadow"
+              >
+                <FileSpreadsheet size={13} />
+                Export Excel (.xlsx)
+              </button>
+              <button
                 type="button"
                 onClick={handleExportSheets}
                 disabled={exporting || handRecords.length === 0}
@@ -1668,6 +1691,15 @@ export default function BotsMode() {
                   className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download size={13} /> Export CSV
+                </button>
+                <button
+                  onClick={handleExportXlsx}
+                  disabled={handRecords.length === 0}
+                  title="Download a formatted .xlsx (open in Google Sheets — no sign-in needed)"
+                  className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shadow"
+                >
+                  <FileSpreadsheet size={13} />
+                  Export Excel (.xlsx)
                 </button>
                 <button
                   type="button"

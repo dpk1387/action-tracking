@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-let state = { config: null, hand: null, gameOver: null, history: [], showStacksRow: false };
+let state = { config: null, hand: null, gameOver: null, history: [], showStacksRow: false, cashLedger: {} };
 const listeners = new Set();
 const emit = () => listeners.forEach((l) => l());
 
@@ -17,7 +17,7 @@ export const sessionStore = {
     emit();
   },
   reset: () => {
-    state = { config: null, hand: null, gameOver: null, history: [], showStacksRow: false };
+    state = { config: null, hand: null, gameOver: null, history: [], showStacksRow: false, cashLedger: {} };
     emit();
   },
   subscribe: (l) => {

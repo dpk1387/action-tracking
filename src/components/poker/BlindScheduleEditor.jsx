@@ -4,7 +4,10 @@ import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import { suggestAnte, formatKM, parseAmount } from '@/lib/poker';
 import { suggestNextBlinds, suggestNextAnte } from '@/lib/tournamentStructures';
 
-export default function BlindScheduleEditor({ schedule, onChange, anteType, chipDenominations, allowBreaks = true, isBombPot = false, shortDeck = false }) {
+export default function BlindScheduleEditor({ schedule, onChange, anteType, chipDenominations, allowBreaks = true, isBombPot = false, shortDeck = false, scale1000 = false }) {
+  // Suggested levels come back at base scale; with x1,000 on, store them scaled
+  // as K/M strings so new rows match the rest of the table.
+  const sc = (v) => (scale1000 ? formatKM(((parseAmount(v) ?? Number(v)) || 0) * 1000) : v);
   const isBBA = !isBombPot && !shortDeck && anteType === 'bba';
   const isBtnAnte = !isBombPot && !shortDeck && anteType === 'btn_ante';
   const isSBHalfAnte = !isBombPot && !shortDeck && anteType === 'sb_half_ante';
@@ -47,15 +50,15 @@ export default function BlindScheduleEditor({ schedule, onChange, anteType, chip
     const suggestion = suggestNextBlinds(schedule, chipDenominations);
     onChange([...schedule, {
       type: 'level',
-      smallBlind: suggestion.smallBlind,
-      bigBlind: suggestion.bigBlind,
+      smallBlind: sc(suggestion.smallBlind),
+      bigBlind: sc(suggestion.bigBlind),
       ante: shortDeck
-        ? suggestion.smallBlind
+        ? sc(suggestion.smallBlind)
         : (isBBA || isBtnAnte)
-        ? suggestion.bigBlind
+        ? sc(suggestion.bigBlind)
         : isSBHalfAnte
-        ? Math.max(1, Math.round(suggestion.bigBlind * 0.5))
-        : (isTraditional ? suggestAnte(suggestion.bigBlind) : 0),
+        ? sc(Math.max(1, Math.round(suggestion.bigBlind * 0.5)))
+        : (isTraditional ? sc(suggestAnte(suggestion.bigBlind)) : 0),
       minutes: '',
     }]);
   };

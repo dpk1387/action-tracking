@@ -3,6 +3,9 @@ import { defaultScheduleFor, defaultDenomsFor } from './tournamentStructures';
 import { calculateTournamentPayouts, getDefaultPayoutConfig, resolveSimultaneousEliminations } from './payoutEngine';
 import { publishLive } from './liveSync';
 import { parseAmount } from './poker';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from './firebaseClient';
+import { cloudUpsert, cloudFetchMine } from './cloudSync';
 
 function isBreak(lvl) {
   if (!lvl) return false;
@@ -141,11 +144,24 @@ export function loadCatalog() {
   return {};
 }
 
+let catalogCloudTimer = null;
 export function saveCatalog(cat) {
   try {
     localStorage.setItem(STORAGE_KEY_CATALOG, JSON.stringify(cat));
   } catch (e) {
     console.warn('Failed to persist MTT catalog', e);
+  }
+  // Debounced cloud mirror of the active tournaments (emit() calls this on
+  // every state change, so never write per call).
+  if (auth.currentUser) {
+    if (catalogCloudTimer) clearTimeout(catalogCloudTimer);
+    catalogCloudTimer = setTimeout(() => {
+      catalogCloudTimer = null;
+      if (!auth.currentUser) return;
+      Object.values(loadCatalog()).forEach((t) => {
+        if (t?.id) cloudUpsert('mtt_tournaments', t.id, t);
+      });
+    }, 2000);
   }
 }
 
@@ -1058,3 +1074,43 @@ export const mttStore = {
 export function useMTT() {
   return useSyncExternalStore(mttStore.subscribe, mttStore.get, mttStore.get);
 }
+
+// --- Cloud sync: pull this account's tournaments from Firestore on sign-in.
+async function syncRemoteMttCatalog() {
+  if (!auth.currentUser) return;
+  const remote = await cloudFetchMine('mtt_tournaments');
+  if (!remote.length) return;
+  const catalog = loadCatalog();
+  let changed = false;
+  const remoteIds = new Set();
+  remote.forEach((r) => {
+    if (!r?.id) return;
+    remoteIds.add(r.id);
+    const t = { ...r };
+    delete t.userId;
+    delete t.userEmail;
+    const local = catalog[r.id];
+    if (!local || (Number(t.updatedAt) || 0) > (Number(local.updatedAt) || 0)) {
+      catalog[r.id] = t;
+      changed = true;
+    }
+  });
+  // Claim local tournaments the account does not have yet.
+  Object.values(catalog).forEach((t) => {
+    if (t?.id && !remoteIds.has(t.id)) cloudUpsert('mtt_tournaments', t.id, t);
+  });
+  if (!changed) return;
+  try { localStorage.setItem(STORAGE_KEY_CATALOG, JSON.stringify(catalog)); } catch (e) {}
+  // If no tournament is active locally, adopt the account's most recent one.
+  if (!state?.active) {
+    const actives = Object.values(catalog).filter((t) => t && t.active)
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    if (actives[0]) {
+      state = actives[0];
+      try { localStorage.setItem(STORAGE_KEY_ACTIVE_ID, state.id); } catch (e) {}
+      listeners.forEach((l) => l());
+    }
+  }
+}
+
+onAuthStateChanged(auth, (user) => { if (user) syncRemoteMttCatalog(); });

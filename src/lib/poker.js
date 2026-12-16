@@ -20,6 +20,34 @@ export const POS = {
   12: ['BTN', 'SB', 'BB', 'UTG', '+1', '+2', '+3', '+4', '+5', 'LJ', 'HJ', 'CO'],
 };
 
+// Straddle mode: 'none' | 'utg' (UTG posts) | 'mississippi' (any player may post,
+// by BTN-first priority; action starts left of the straddler, who acts last).
+export function normalizeStraddleType(config = {}) {
+  if (config.straddleType === 'mississippi' || config.straddleType === 'utg' || config.straddleType === 'none') {
+    return config.straddleType;
+  }
+  return (config.allowStraddle || config.mandatoryStraddle) ? 'utg' : 'none';
+}
+
+// Players in Mississippi-straddle priority order: BTN first, then clockwise
+// (CO, HJ, ... by seat order) all the way around to SB last.
+export function straddlePriorityList(hand) {
+  if (!hand || !Array.isArray(hand.players) || hand.players.length === 0) return [];
+  const n = hand.players.length;
+  const labels = POS[n] || POS[10];
+  const btnIdx = getButtonIndex(hand);
+  const start = btnIdx >= 0 ? btnIdx : 0;
+  // Priority: BTN first, then counter-clockwise (CO, HJ, ...), ending at SB.
+  // POS offsets from the button run clockwise (BTN, SB, BB, UTG, ..., CO),
+  // so the priority order is offset 0 followed by n-1 down to 1.
+  const offsets = [0];
+  for (let off = n - 1; off >= 1; off--) offsets.push(off);
+  return offsets.map((off) => {
+    const idx = (start + off) % n;
+    return { index: idx, player: hand.players[idx], label: labels[off] || '' };
+  });
+}
+
 export const STREET_ORDER = ['preflop', 'flop', 'turn', 'river', 'ocean'];
 export const STREET_LABEL = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River', ocean: 'Ocean' };
 
@@ -43,6 +71,9 @@ export const VARIANTS = {
   pirate_poker: { label: 'Pirate Poker', group: 'extra_info', holeSize: 2, deck: 'full', exposeOne: true },
   mandatory_3bet: { label: 'Mandatory 3-Bet', group: 'mandatory', holeSize: 2, deck: 'full' },
   mandatory_raise: { label: 'Mandatory Raise', group: 'mandatory', holeSize: 2, deck: 'full' },
+  // All-In or Fold: tiny starting stacks, preflop shove-or-fold only, then dealt out.
+  nlh_aof: { label: 'NLH AoF', group: 'aof', holeSize: 2, deck: 'full', allInOrFold: true, defaultStackBB: 8 },
+  plo_aof: { label: 'PLO AoF', group: 'omaha', holeSize: 4, deck: 'full', allInOrFold: true, defaultStackBB: 4 },
   bomb_pot: { label: 'Bomb Pot', group: 'degen', holeSize: 2, deck: 'full' },
   double_board_bomb_pot: { label: 'Double Board Bomb Pot', group: 'degen', holeSize: 2, deck: 'full' },
   red_river: { label: 'Red River', group: 'degen', holeSize: 2, deck: 'full' },
@@ -68,10 +99,19 @@ export function isPotLimitVariant(v) {
 
 // Degen / extra-information / mandatory-action variants are Action Tracking
 // only for now: their special rules have no GO Mode handling.
-export const GO_UNSUPPORTED_GROUPS = ['degen', 'extra_info', 'mandatory'];
+export const GO_UNSUPPORTED_GROUPS = ['degen', 'extra_info', 'mandatory', 'aof'];
 
 export function goModeSupported(v) {
-  return !GO_UNSUPPORTED_GROUPS.includes(variantMeta(v).group);
+  return !isAllInOrFoldVariant(v) && !GO_UNSUPPORTED_GROUPS.includes(variantMeta(v).group);
+}
+
+// All-In or Fold variants: preflop the only options are all-in or fold.
+export function isAllInOrFoldVariant(v) {
+  return !!variantMeta(v).allInOrFold;
+}
+
+export function aofDefaultStackBB(v) {
+  return variantMeta(v).defaultStackBB || null;
 }
 
 // Pineapple games are dealt three cards and discard one at some point:
@@ -600,7 +640,15 @@ export function suitColorClass(suit, suitColors = 2) {
 export function parseCards(text, allowedRanks) {
   const ranks = allowedRanks || RANKS;
   const rankSet = new Set(ranks);
-  const tokens = text.trim().split(/\s+/).filter(Boolean);
+  // Accept space-separated tokens ("As Kd") and glued pairs ("AsKd2c") alike —
+  // fast typing during an all-in runout rarely hits the space bar.
+  const tokens = [];
+  for (const raw of text.trim().split(/\s+/).filter(Boolean)) {
+    if (/^[2-9TJQKA][shdc]$/i.test(raw)) tokens.push(raw);
+    else if (raw.length >= 4 && raw.length % 2 === 0 && /^[2-9TJQKA][shdc]([2-9TJQKA][shdc])+$/i.test(raw)) {
+      for (let i = 0; i < raw.length; i += 2) tokens.push(raw.slice(i, i + 2));
+    } else tokens.push(raw);
+  }
   const cards = [];
   for (const t of tokens) {
     if (!/^[2-9TJQKA][shdc]$/i.test(t)) return { error: `Invalid card: "${t}"` };
@@ -943,6 +991,8 @@ export function startHand(config, buttonSeat, handNumber) {
     runTimes: 1,
     boardB: [],
     boardC: [],
+    straddleType: normalizeStraddleType(config),
+    mississippiStraddle: normalizeStraddleType(config) === 'mississippi',
     straddleAmount: config.straddleAmount != null ? Number(config.straddleAmount) : null,
     mandatoryStraddleAmount: config.mandatoryStraddleAmount != null ? Number(config.mandatoryStraddleAmount) : null,
     mandatoryDoubleStraddle: !!config.mandatoryDoubleStraddle,
@@ -981,12 +1031,14 @@ export function startHand(config, buttonSeat, handNumber) {
         ? 'Break in progress – resume play to post antes and start the hand'
         : 'Break in progress – resume play to post blinds and start the hand',
       raiseLevel: 0,
-      allowStraddle: !bombPot && !!config.allowStraddle,
+      allowStraddle: !bombPot && normalizeStraddleType(config) !== 'none',
       allowMultiStraddle: !bombPot && !!config.allowMultiStraddle,
       mandatoryStraddle: !bombPot && !!config.mandatoryStraddle,
-      maxStraddles: (!bombPot && (config.allowStraddle || config.mandatoryStraddle)) ? (config.allowMultiStraddle ? 99 : 1) : 0,
+      straddleType: bombPot ? 'none' : normalizeStraddleType(config),
+      mississippiStraddle: !bombPot && normalizeStraddleType(config) === 'mississippi',
+      maxStraddles: (!bombPot && (normalizeStraddleType(config) !== 'none' || config.mandatoryStraddle)) ? (config.allowMultiStraddle ? 99 : 1) : 0,
       straddleLevel: 0,
-      straddleOpen: !bombPot && (!!config.allowStraddle || !!config.mandatoryStraddle),
+      straddleOpen: !bombPot && (normalizeStraddleType(config) !== 'none' || !!config.mandatoryStraddle),
       killIdx: -1,
       killDeferred: false,
       blindsPosted: false,
@@ -1023,6 +1075,8 @@ export function startHand(config, buttonSeat, handNumber) {
       allowStraddle: false,
       allowMultiStraddle: false,
       mandatoryStraddle: false,
+      straddleType: 'none',
+      mississippiStraddle: false,
       mandatoryDoubleStraddle: false,
       maxStraddles: 0,
       straddleLevel: 0,
@@ -1060,6 +1114,8 @@ export function startHand(config, buttonSeat, handNumber) {
       allowStraddle: false,
       allowMultiStraddle: false,
       mandatoryStraddle: false,
+      straddleType: 'none',
+      mississippiStraddle: false,
       mandatoryDoubleStraddle: false,
       maxStraddles: 0,
       straddleLevel: 0,
@@ -1138,7 +1194,8 @@ export function startHand(config, buttonSeat, handNumber) {
 
   players.forEach((p) => { if (p.stack === 0) p.status = 'allin'; });
 
-  const allowStraddle = !!config.allowStraddle;
+  const straddleType = normalizeStraddleType(config);
+  const allowStraddle = straddleType !== 'none';
   const allowMulti = !!config.allowMultiStraddle;
   const mandatoryStraddle = !!config.mandatoryStraddle;
   const straddleEnabled = allowStraddle || mandatoryStraddle;
@@ -1986,6 +2043,17 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
 
   if (type !== 'straddle') h.straddleOpen = false;
 
+  // All-In or Fold: preflop there is no check, call-partway, partial raise or
+  // straddle — the only legal moves are fold and committing your whole stack.
+  // (A "call" that consumes the player's whole stack is an all-in call, allowed.)
+  if (isAllInOrFoldVariant(h.variant) && h.street === 'preflop'
+    && type !== 'fold' && type !== 'allin') {
+    const commitsAll = rawDesiredTotal >= prevPlayerBet + prevPlayerStack - 1e-6;
+    if (type === 'check' || type === 'straddle' || !commitsAll) {
+      return { error: 'All-In or Fold: preflop you can only all-in or fold.' };
+    }
+  }
+
   if (type === 'fold') {
     p.status = 'folded';
     p.lastAction = { type: 'fold' };
@@ -2099,6 +2167,16 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
     p.hasActed = true;
     p.status = 'allin';
   } else if (type === 'straddle') {
+    if (normalizeStraddleType(h) === 'none' && !h.mandatoryStraddle) {
+      return { error: 'Straddles are not enabled in this game.' };
+    }
+    if (normalizeStraddleType(h) === 'mississippi') {
+      // Mississippi: the chosen player posts before action reaches them; they
+      // keep their option (hasActed stays false) and act last if unraised.
+      if (p.status !== 'active' || p.stack <= 0) return { error: 'That player cannot straddle.' };
+      if (p.hasActed) return { error: 'That player has already acted.' };
+      if (p.lastAction && p.lastAction.type === 'straddle') return { error: 'That player has already straddled.' };
+    }
     const newLevel = (h.straddleLevel || 0) + 1;
     const highestBlind = Math.max(
       h.bigBlind || 0,
@@ -2159,7 +2237,7 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
       rawActionStr = actionLabel({ type: rType, raiseLevel: rawLevelGuess }, isLive);
       rawLastType = rType;
     } else if (rawInputType === 'straddle') {
-      rawActionStr = 'Straddle';
+      rawActionStr = normalizeStraddleType(h) === 'mississippi' ? 'Mississippi Straddle' : 'Straddle';
       rawLastType = 'straddle';
     }
   }
@@ -2487,6 +2565,8 @@ export function postBlinds(hand) {
     h.bombAmount = bombAmt;
     h.currentPlayer = bettingFrozen({ players: h.players, currentBet: 0 }) ? -1 : firstActiveAfter(h.players, anchor);
     h.allowStraddle = false;
+    h.straddleType = 'none';
+    h.mississippiStraddle = false;
     h.allowMultiStraddle = false;
     h.mandatoryStraddle = false;
     h.mandatoryDoubleStraddle = false;
@@ -3503,6 +3583,7 @@ export function nextHand(hand) {
     mode: hand.mode,
     currency: hand.currency,
     allowStraddle: hand.allowStraddle,
+    straddleType: hand.straddleType || normalizeStraddleType(hand),
     allowMultiStraddle: hand.allowMultiStraddle,
     mandatoryStraddle: hand.mandatoryStraddle,
     mandatoryDoubleStraddle: hand.mandatoryDoubleStraddle,
@@ -3656,7 +3737,9 @@ export function formatSessionName(hand) {
   else if (v === 'crazy_pineapple') label = 'Crazy Pineapple';
   else if (v === 'super_holdem') label = "Super Hold'em";
   else if (v === 'dramaha') label = 'Dramaha';
-  else if (v === 'plo8') label = 'Omaha Hi/Lo';
+  else if (v === 'plo8') label = 'PLO8 (Hi/Lo)';
+  else if (v === 'nlh_aof') label = 'NLH AoF';
+  else if (v === 'plo_aof') label = 'PLO AoF';
   else if (v === 'ace_to_five') label = 'A-5 Lowball';
   else if (v === 'deuce_to_seven') label = '2-7 Lowball';
   else if (VARIANTS[v]?.label) label = VARIANTS[v].label;

@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { parseCards, variantRanks, bettingFrozen, SUIT_SYMBOL, SUIT_RED } from '@/lib/poker';
+import { parseSpokenCards, supportsSuitedRuns } from '@/lib/spokenCards';
 
 const SUIT_INFO = {
   s: { symbol: '♠', color: 'text-slate-200', bg: 'bg-slate-800 border-slate-600' },
@@ -17,9 +18,15 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
   const [textC, setTextC] = useState('');
   const [multiText, setMultiText] = useState('');
   const [activeTarget, setActiveTarget] = useState('A'); // 'A' | 'B' | 'C' | 'multi'
-  const [selectedRank, setSelectedRank] = useState('A');
   const RANKS = React.useMemo(() => ranksForVariant(hand?.variant), [hand?.variant]);
   const [error, setError] = useState('');
+  const [voiceCardsOn, setVoiceCardsOn] = useState(false);
+  const [voiceCardMsg, setVoiceCardMsg] = useState('');
+  const [voiceCardInterim, setVoiceCardInterim] = useState('');
+  const cardRecRef = useRef(null);
+  const cardVoiceOnRef = useRef(false);
+  const activeTargetRef = useRef(activeTarget);
+  const appendSpokenRef = useRef(null);
 
   const usedCardsSet = React.useMemo(() => {
     const set = new Set();
@@ -36,9 +43,18 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
     return set;
   }, [hand.communityCards, hand.boardB, hand.boardC, holeCards]);
 
+  // Cards typed/tapped so far but not dealt yet (all targets) — greyed out on the keypad.
+  const pendingCardKeys = () => {
+    const keys = new Set();
+    [textA, textB, textC, multiText].forEach((t) => {
+      ((t || '').match(/[2-9TJQKA][shdc]/gi) || []).forEach((m) => keys.add(m[0].toUpperCase() + m[1].toLowerCase()));
+    });
+    return keys;
+  };
+
   const handlePickBoardCard = (rank, suitKey) => {
     const cardStr = rank + suitKey;
-    if (usedCardsSet.has(cardStr)) return;
+    if (usedCardsSet.has(cardStr) || pendingCardKeys().has(cardStr)) return;
     if (activeTarget === 'A') {
       setTextA((prev) => (prev ? prev.trim() + ' ' + cardStr : cardStr));
     } else if (activeTarget === 'B') {
@@ -48,6 +64,25 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
     } else if (activeTarget === 'multi') {
       setMultiText((prev) => (prev ? prev.trim() + ' ' + cardStr : cardStr));
     }
+  };
+
+  // Append spoken cards to the active board's entry. Filters out cards already
+  // used/pending/duplicated in the same utterance and caps at the number the
+  // current entry still needs, so saying a whole runout mid-flop can never
+  // overfill a street. Returns [added, skipped] card strings.
+  const appendSpokenCards = (cardStrs) => {
+    const allowed = new Set(variantRanks(hand.variant));
+    const pending = pendingCardKeys();
+    const seen = new Set();
+    const fresh = [];
+    const skipped = [];
+    for (const cs of cardStrs) {
+      const k = cs[0].toUpperCase() + cs[1].toLowerCase();
+      if (!allowed.has(k[0]) || usedCardsSet.has(k) || pending.has(k) || seen.has(k)) skipped.push(cs);
+      else { seen.add(k); fresh.push(k); }
+    }
+    if (!fresh.length) return [[], skipped];
+    return [fresh, skipped];
   };
 
   useEffect(() => {
@@ -79,6 +114,9 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
   const cardsCLen = (hand.boardC || []).filter((c) => c && !c.hidden).length;
 
   const targetBoardLen = (hand.variant === 'three_two_one' || hand.variant === 'ocean') ? 6 : 5;
+  const remA = Math.max(0, targetBoardLen - cardsALen);
+  const remB = Math.max(0, targetBoardLen - cardsBLen);
+  const remC = Math.max(0, targetBoardLen - cardsCLen);
   // Always offer run it 2x / 3x in cash games when 2+ players are all in and betting is complete
   const canRunIt = isCash && isMultiAllIn && noFurtherBetting && (!hand.runTimes || Number(hand.runTimes) <= 1) && !hand.runItSelected && cardsALen < targetBoardLen && hand.phase !== 'awarded';
 
@@ -242,6 +280,43 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
     }
   };
 
+  // All-in runout: enter any number of streets at once (1..all remaining cards
+  // per board) instead of confirming flop, then turn, then river separately.
+  // Boards are appended independently via onDealBoard, so a lagging operator
+  // can enter board 1's river while board 2 is still on the turn, etc.
+  const dealAllInRunout = () => {
+    setError('');
+    if (!onDealBoard) return dealReal();
+    const allowed = variantRanks(hand.variant);
+    const specs = [
+      { idx: 1, text: textA, rem: remA, label: 'Board 1', clear: setTextA },
+      ...(dbl ? [{ idx: 2, text: textB, rem: remB, label: 'Board 2', clear: setTextB }] : []),
+      ...(isTriple ? [{ idx: 3, text: textC, rem: remC, label: 'Board 3', clear: setTextC }] : []),
+    ];
+    const seen = new Set();
+    const toDeal = [];
+    for (const spec of specs) {
+      const parsed = parseCards(spec.text, allowed);
+      if (parsed.error) return setError(`${spec.label}: ${parsed.error}`);
+      if (parsed.cards.length === 0) continue;
+      if (parsed.cards.length > spec.rem) return setError(`${spec.label}: enter up to ${spec.rem} card(s) (all remaining streets).`);
+      const err = checkDuplicates(parsed.cards, spec.label);
+      if (err) return setError(err);
+      for (const c of parsed.cards) {
+        const k = c.rank + c.suit;
+        if (seen.has(k)) return setError(`${spec.label}: ${c.rank}${c.suit} is also entered on another board`);
+        seen.add(k);
+      }
+      toDeal.push({ ...spec, cards: parsed.cards });
+    }
+    if (!toDeal.length) return setError(`Enter cards for the ${streetUpper}.`);
+    for (const spec of toDeal) {
+      const res = onDealBoard(spec.idx, spec.cards);
+      if (res && res.error) { setError(res.error); return; }
+      spec.clear('');
+    }
+  };
+
   const is321 = hand.variant === 'three_two_one';
   const isRedRiver = hand.variant === 'red_river';
 
@@ -303,12 +378,22 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
 
   const renderBoardKeyboard = () => {
     const targetName = activeTarget === 'A' ? 'Board 1' : activeTarget === 'B' ? 'Board 2' : activeTarget === 'C' ? 'Board 3' : 'Run It Board';
+    const pending = pendingCardKeys();
     return (
-      <div className="mt-3 rounded-lg bg-[#11151c] border border-slate-800 p-2.5 space-y-2">
+      <div className="mt-3 rounded-lg bg-[#11151c] border border-slate-800 p-2.5 space-y-1.5">
         <div className="flex items-center justify-between text-xs">
           <span className="text-slate-300 font-bold">
-            Tap to add card to <span className="text-amber-300 font-extrabold">{targetName}</span>
+            Tap a card to add to <span className="text-amber-300 font-extrabold">{targetName}</span> <span className="text-slate-500 font-normal">(one tap per card)</span>
           </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setVoiceCardsOn((v) => !v)}
+              className={`text-[10px] px-2 py-0.5 rounded font-bold cursor-pointer border ${voiceCardsOn ? 'text-white bg-rose-700 border-rose-500' : 'text-slate-300 bg-[#1c2129] border-slate-700 hover:border-slate-500'}`}
+              title="Say cards as they land, e.g. 'ace of spades, king diamonds'. Say 'board two' to switch boards."
+            >
+              🎤 Cards {voiceCardsOn ? 'ON' : 'OFF'}
+            </button>
           <button
             type="button"
             onClick={() => {
@@ -321,46 +406,39 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
           >
             Clear {targetName}
           </button>
+          </div>
         </div>
-
-        {/* Rank Row */}
-        <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${RANKS.length}, minmax(0, 1fr))` }}>
-          {RANKS.map((r) => (
-            <button
-              key={r}
-              type="button"
-              onClick={() => setSelectedRank(r)}
-              className={`py-1 rounded-md font-black text-xs transition-all cursor-pointer ${
-                selectedRank === r
-                  ? 'bg-amber-500 text-black shadow ring-1 ring-amber-300 scale-105'
-                  : 'bg-[#1d2430] hover:bg-[#283244] text-slate-200 border border-slate-700/60'
-              }`}
-            >
-              {r === 'T' ? '10' : r}
-            </button>
-          ))}
-        </div>
-
-        {/* Suit Row */}
-        <div className="grid grid-cols-4 gap-1.5 pt-0.5">
-          {Object.entries(SUIT_INFO).map(([suitKey, info]) => {
-            const cardKey = selectedRank + suitKey;
-            const isUsed = usedCardsSet.has(cardKey);
-            return (
-              <button
-                key={suitKey}
-                type="button"
-                disabled={isUsed}
-                onClick={() => handlePickBoardCard(selectedRank, suitKey)}
-                className={`py-1.5 px-2 rounded-md font-bold text-xs flex items-center justify-center gap-1.5 border transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${info.bg} hover:brightness-125`}
-              >
-                <span className={`text-sm font-extrabold leading-none ${info.color}`}>{info.symbol}</span>
-                <span className="text-white text-xs">{selectedRank === 'T' ? '10' : selectedRank}{info.symbol}</span>
-                {isUsed && <span className="text-[9px] text-slate-500 line-through">used</span>}
-              </button>
-            );
-          })}
-        </div>
+        {(voiceCardsOn || voiceCardMsg) && (
+          <div className="text-[11px] leading-tight">
+            {voiceCardMsg && <span className="text-sky-300">{voiceCardMsg}</span>}
+            {voiceCardsOn && voiceCardInterim && <span className="text-slate-500"> …{voiceCardInterim}</span>}
+          </div>
+        )}
+        {Object.entries(SUIT_INFO).map(([suitKey, info]) => (
+          <div
+            key={suitKey}
+            className="grid gap-1 items-center"
+            style={{ gridTemplateColumns: `1.25rem repeat(${RANKS.length}, minmax(0, 1fr))` }}
+          >
+            <span className={`text-sm font-extrabold text-center leading-none ${info.color}`}>{info.symbol}</span>
+            {RANKS.map((r) => {
+              const cardKey = r + suitKey;
+              const isUsed = usedCardsSet.has(cardKey) || pending.has(cardKey);
+              return (
+                <button
+                  key={r}
+                  type="button"
+                  disabled={isUsed}
+                  onClick={() => handlePickBoardCard(r, suitKey)}
+                  className={`py-1.5 rounded-md font-black text-xs transition-all cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed border ${info.bg} ${info.color} hover:brightness-150 active:scale-95`}
+                >
+                  {r === 'T' ? '10' : r}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+        <div className="text-[10px] text-slate-500">Greyed out = already on a board, in a player's hand, or already entered above.</div>
       </div>
     );
   };
@@ -374,7 +452,190 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
     const last = realCards[realCards.length - 1];
     return Boolean(last && (last.suit === 'd' || last.suit === 'h' || last.suit === '♦' || last.suit === '♥'));
   })();
+  // How many cards the active entry still wants in the current branch —
+  // used to cap voice dictation and to auto-advance between boards.
+  const goalForTarget = (t) => {
+    if (showMultiRunDeal) return activeCardsNeeded;
+    if (showHiddenFill) return t === 'A' ? hiddenA : t === 'B' ? hiddenB : hiddenC;
+    if (showAllInStreet) return t === 'A' ? remA : t === 'B' ? remB : remC;
+    return expectedCardsCount;
+  };
+  const pendingCount = (t) => (t.match(/[2-9TJQKA][shdc]/gi) || []).length;
+
+  // Process one spoken utterance: optional "board two" switch, then cards.
+  const processSpokenUtterance = (raw) => {
+    let txt = String(raw || '');
+    const bm = txt.toLowerCase().match(/board\s+(one|two|three|1|2|3)/);
+    if (bm && !showMultiRunDeal) {
+      const n = { one: 'A', 1: 'A', two: 'B', 2: 'B', three: 'C', 3: 'C' }[bm[1]];
+      if ((n === 'A') || (n === 'B' && (dbl || isTriple)) || (n === 'C' && isTriple)) {
+        setActiveTarget(n);
+        activeTargetRef.current = n;
+      }
+      txt = txt.replace(bm[0], ' ');
+    }
+    const { cards } = parseSpokenCards(txt, { allowSuitRun: supportsSuitedRuns(hand?.variant || hand?.baseVariant) });
+    if (!cards.length) {
+      setVoiceCardMsg("No card caught — say e.g. 'ace of spades, king diamonds'");
+      return;
+    }
+    const t = activeTargetRef.current;
+    const curText = t === 'A' ? textA : t === 'B' ? textB : t === 'C' ? textC : multiText;
+    const room = Math.max(0, goalForTarget(t) - pendingCount(curText));
+    const [fresh, skipped] = appendSpokenCards(cards);
+    const add = fresh.slice(0, room);
+    const excess = fresh.slice(room);
+    const setter = t === 'A' ? setTextA : t === 'B' ? setTextB : t === 'C' ? setTextC : setMultiText;
+    if (add.length) setter((prev) => (prev ? prev.trim() + ' ' + add.join(' ') : add.join(' ')));
+    const boardName = t === 'A' ? 'Board 1' : t === 'B' ? 'Board 2' : t === 'C' ? 'Board 3' : activeMultiBoardName;
+    const allSkipped = [...skipped, ...excess];
+    setVoiceCardMsg(
+      (add.length ? `Added ${add.join(' ')} to ${boardName}` : 'No new cards added')
+      + (allSkipped.length ? ` — skipped: ${allSkipped.join(' ')} (used, in hand, or not needed)` : '')
+    );
+  };
+
+  useEffect(() => {
+    activeTargetRef.current = activeTarget;
+    appendSpokenRef.current = processSpokenUtterance;
+  });
+
+  // Voice card dictation: stays on until toggled off, like action voice.
+  useEffect(() => {
+    cardVoiceOnRef.current = voiceCardsOn;
+    if (!voiceCardsOn) {
+      try { cardRecRef.current?.stop(); } catch { /* already stopped */ }
+      cardRecRef.current = null;
+      setVoiceCardInterim('');
+      return;
+    }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      setVoiceCardMsg('Voice cards not supported in this browser (try Chrome)');
+      setVoiceCardsOn(false);
+      return;
+    }
+    const rec = new SR();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = 'en-US';
+    rec.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i += 1) {
+        const res = e.results[i];
+        const txt = res[0]?.transcript || '';
+        if (res.isFinal) {
+          if (txt.trim()) appendSpokenRef.current?.(txt.trim());
+        } else interim += txt;
+      }
+      setVoiceCardInterim(interim.trim());
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        setVoiceCardMsg('Microphone permission denied');
+        setVoiceCardsOn(false);
+      }
+    };
+    rec.onend = () => {
+      if (cardVoiceOnRef.current) {
+        try { rec.start(); } catch { /* restart race: onend fires again */ }
+      }
+    };
+    cardRecRef.current = rec;
+    try { rec.start(); } catch { /* already started */ }
+    setVoiceCardMsg('Voice cards on — say cards as they land ("ace of spades, king diamonds"); tap 🎤 to turn off');
+    return () => {
+      try { rec.stop(); } catch { /* noop */ }
+      if (cardRecRef.current === rec) cardRecRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voiceCardsOn]);
+
+  useEffect(() => () => {
+    try { cardRecRef.current?.stop(); } catch { /* noop */ }
+  }, []);
+
   const showRedRiverStatus = !showHiddenFill && !showMultiRunDeal && !showAllInStreet && !showNormalStreet && isRedRiverRedCard;
+
+  // Instant entry: the moment an entry reaches the count the current street
+  // needs, deal it — no confirm tap while cards are coming off the deck.
+  //  - Normal street / hidden fill: auto-deal at the exact street count.
+  //  - Run-it board: auto-deal at the next street boundary (flop/turn/river)
+  //    or when the whole remaining board is entered.
+  //  - All-in showdown: auto-deal when a board reaches all remaining cards
+  //    (multi-street entry stays one submit per board otherwise).
+  // Also auto-advances the keypad target to the next incomplete board.
+  useEffect(() => {
+    const allowed = variantRanks(hand.variant);
+    const countOf = (t) => {
+      if (!t || !t.trim()) return 0;
+      const parsed = parseCards(t, allowed);
+      return parsed.error ? -1 : parsed.cards.length;
+    };
+    const cA = countOf(textA);
+    const cB = countOf(textB);
+    const cC = countOf(textC);
+
+    // Auto-advance keypad target between boards.
+    if (showMultiRunDeal) {
+      if (activeTarget !== 'multi') setActiveTarget('multi');
+    } else if (activeTarget === 'A' && cA >= goalForTarget('A') && cA > 0) {
+      if (dbl && cB < goalForTarget('B')) setActiveTarget('B');
+      else if (!dbl && isTriple && cC < goalForTarget('C')) setActiveTarget('C');
+    } else if (activeTarget === 'B' && cB >= goalForTarget('B') && cB > 0) {
+      if (isTriple && cC < goalForTarget('C')) setActiveTarget('C');
+    }
+
+    if (showMultiRunDeal && activeMultiBoard && multiText.trim()) {
+      const parsed = parseCards(multiText, allowed);
+      if (!parsed.error) {
+        const dealt = targetBoardLen - activeCardsNeeded;
+        let boundary = dealt < 3 ? 3 : is321 ? (dealt === 3 ? 5 : 6) : dealt + 1;
+        boundary = Math.min(boundary, targetBoardLen);
+        if (parsed.cards.length === activeCardsNeeded || parsed.cards.length === boundary - dealt) {
+          const err = checkDuplicates(parsed.cards, activeMultiBoardName);
+          if (!err) {
+            dealActiveMultiBoard(); // clears multiText on success, keeps it on error
+          }
+        }
+      }
+      return;
+    }
+
+    if (showHiddenFill) {
+      if (isCommonHidden) {
+        if (cA === hiddenA) fillHidden();
+      } else if (cA === hiddenA && (!dbl || cB === hiddenB) && (!isTriple || cC === hiddenC)) {
+        fillHidden();
+      }
+      return;
+    }
+
+    if (showNormalStreet) {
+      if (cA === expectedCardsCount && (!dbl || cB === expectedCardsCount) && (!isTriple || cC === expectedCardsCount)) {
+        handleDealNormalStreet();
+      }
+      return;
+    }
+
+    if (!showAllInStreet || !onDealBoard) return;
+    const specs = [
+      { idx: 1, text: textA, rem: remA, label: 'Board 1', clear: setTextA },
+      ...(dbl ? [{ idx: 2, text: textB, rem: remB, label: 'Board 2', clear: setTextB }] : []),
+      ...(isTriple ? [{ idx: 3, text: textC, rem: remC, label: 'Board 3', clear: setTextC }] : []),
+    ];
+    for (const spec of specs) {
+      if (!spec.text.trim() || spec.rem <= 0) continue;
+      const parsed = parseCards(spec.text, allowed);
+      if (parsed.error || parsed.cards.length !== spec.rem) continue;
+      const err = checkDuplicates(parsed.cards, spec.label);
+      if (err) { setError(err); continue; }
+      const res = onDealBoard(spec.idx, parsed.cards);
+      if (res && res.error) setError(res.error);
+      else { spec.clear(''); setError(''); }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [textA, textB, textC, multiText, showAllInStreet, showMultiRunDeal, showNormalStreet, showHiddenFill, activeMultiBoard, activeTarget, cardsALen, cardsBLen, cardsCLen, dbl, isTriple, isCommonHidden]);
 
   if (!showHiddenFill && !showMultiRunDeal && !showAllInStreet && !showNormalStreet && !showRedRiverStatus) {
     return null;
@@ -472,7 +733,7 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
                 Run It {hand.runTimes}x
               </span>
               <span className="text-slate-400 ml-1.5">
-                – Deal <span className="text-white font-bold">{activeMultiBoardName}</span> first to completion ({activeCardsNeeded} card{activeCardsNeeded > 1 ? 's' : ''} remaining)
+                – Deal <span className="text-white font-bold">{activeMultiBoardName}</span> first to completion ({activeCardsNeeded} card{activeCardsNeeded > 1 ? 's' : ''} remaining) — a full board deals itself
               </span>
             </div>
             <span className="text-[11px] text-slate-400">
@@ -511,10 +772,10 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
           </div>
         </>
       ) : isAllInShowdown && complete && next ? (
-        /* 3. Regular All-In Showdown (Street by Street) */
+        /* 3. Regular All-In Showdown (multiple streets at once) */
         <>
           <div className="text-xs text-slate-400 mb-2">
-            All-in – enter the {streetUpper} for board 1{dbl ? ', board 2' : ''}{isTriple ? ', and board 3' : ''} (rank-suit, e.g. As Kd). Use T for ten.
+            All-in – enter up to {remA} card(s) for board 1{dbl ? ', board 2' : ''}{isTriple ? ', and board 3' : ''} (flop, turn &amp; river in one go — a full board deals itself; or deal a street at a time with the button). Rank-suit, e.g. As Kd 2c 7h 3d. Use T for ten.
           </div>
           <div className="space-y-2">
             <div className="flex items-center gap-2">
@@ -529,8 +790,8 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
                 value={textA}
                 onFocus={() => setActiveTarget('A')}
                 onChange={(e) => setTextA(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && dealReal()}
-                placeholder={countHint}
+                onKeyDown={(e) => e.key === 'Enter' && dealAllInRunout()}
+                placeholder={`${remA} card(s) max`}
                 className="flex-1 rounded-lg bg-[#15181d] border border-[#2a2f37] focus:border-amber-500 px-3 py-2 text-white text-sm"
               />
             </div>
@@ -547,8 +808,8 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
                   value={textB}
                   onFocus={() => setActiveTarget('B')}
                   onChange={(e) => setTextB(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && dealReal()}
-                  placeholder={countHint}
+                  onKeyDown={(e) => e.key === 'Enter' && dealAllInRunout()}
+                  placeholder={`${remB} card(s) max`}
                   className="flex-1 rounded-lg bg-[#15181d] border border-[#2a2f37] focus:border-amber-500 px-3 py-2 text-white text-sm"
                 />
               </div>
@@ -566,8 +827,8 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
                   value={textC}
                   onFocus={() => setActiveTarget('C')}
                   onChange={(e) => setTextC(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && dealReal()}
-                  placeholder={countHint}
+                  onKeyDown={(e) => e.key === 'Enter' && dealAllInRunout()}
+                  placeholder={`${remC} card(s) max`}
                   className="flex-1 rounded-lg bg-[#15181d] border border-[#2a2f37] focus:border-amber-500 px-3 py-2 text-white text-sm"
                 />
               </div>
@@ -575,8 +836,8 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
           </div>
           {renderBoardKeyboard()}
           <div className="flex flex-wrap items-center gap-2 mt-2">
-            <button onClick={dealReal} className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-4 py-2 cursor-pointer font-semibold">
-              Deal {streetUpper}
+            <button onClick={dealAllInRunout} className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-4 py-2 cursor-pointer font-semibold">
+              {remA > expectedCardsCount ? 'Deal Runout' : `Deal ${streetUpper}`}
             </button>
             {renderRunItButtons()}
           </div>

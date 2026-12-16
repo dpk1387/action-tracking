@@ -1,6 +1,6 @@
 # Supported Variants
 
-All Degen Variants are No-Limit Hold'em with two hole cards and their house rule enforced by the tracker.
+Most Degen Variants are No-Limit Hold'em with two hole cards and their house rule enforced by the tracker. The All-In or Fold games are the exception: NLH AoF is two hole cards, PLO AoF is pot-limit Omaha with four hole cards.
 
 ## Standalone
 
@@ -47,3 +47,13 @@ Preflop calling and limping are blocked until a 3-bet has happened. Facing no 3-
 
 ### Mandatory Raise
 On every street, calling and limping are blocked until a raise happens on that street. Calling an all-in where raising is not possible is allowed.
+
+## All-In or Fold
+
+Everyone starts with a tiny stack. Blinds default to 1/2 and the starting stack defaults to 8 BB (NLH AoF) or 4 BB (PLO AoF), but the stack is whatever the user sets in setup — one starting/rebuy stack size for the table, with no 25/50/100/150/200 BB presets. Preflop, the only legal actions are fold and all-in: the tracker shows only the Fold and All-In buttons (raise controls, chips box, Min and Straddle are hidden and disabled), and shortcuts are limited to `F` (fold), `Shift+A` (all-in), and `Ctrl+Z` (undo). No limping, calling partway, partial raises, checks or straddles. A call that puts you all-in counts as an all-in. Once players are all-in there is no postflop betting — deal the board out to showdown as usual. All-In or Fold is a cash game only (tournament mode is disabled in its setup): there are no antes or straddles to customize, **Variant & Side Games** is disabled, and AoF is not available in GO Mode. After every hand a modal asks who is rebuying — a rebuy adds one starting stack, the amount set at setup (**All busts rebuy** rebuys everyone who busted) — and who is ratholing, which removes chips back down to exactly the starting stack, no more and no less.
+
+### NLH AoF
+No-Limit Hold'em, two hole cards, tiny starting stacks.
+
+### PLO AoF
+Pot-Limit Omaha, four hole cards (exactly two must be used), tiny starting stacks.

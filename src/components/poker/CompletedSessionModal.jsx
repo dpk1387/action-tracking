@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, Trash2, FileSpreadsheet, Calendar, Spade, Trophy } from 'lucide-react';
 import HandHistoryCard from '@/components/poker/HandHistoryCard';
-import { exportHandsToGoogleSheet, exportHandsToCSV } from '@/lib/googleSheetsExport';
+import { exportHandsToGoogleSheet, exportHandsToCSV, exportHandsToXlsx } from '@/lib/googleSheetsExport';
 import { downloadPokerStarsTxt } from '@/lib/pokerStarsExport';
 import { Download } from 'lucide-react';
 
@@ -31,6 +31,14 @@ export default function CompletedSessionModal({ session, onClose, onDelete }) {
       setExportError(e?.message || 'Failed to export to Google Sheets.');
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleExportXlsx = async () => {
+    try {
+      await exportHandsToXlsx(hands, { hideAmounts: Boolean(session.hideAmounts) });
+    } catch (e) {
+      setExportError(e?.message || 'Export to Excel failed.');
     }
   };
 
@@ -117,6 +125,15 @@ export default function CompletedSessionModal({ session, onClose, onDelete }) {
             >
               <Download size={14} />
               Export CSV
+            </button>
+            <button
+              onClick={handleExportXlsx}
+              disabled={hands.length === 0}
+              title="Download a formatted .xlsx (open in Google Sheets — no sign-in needed)"
+              className="px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shadow"
+            >
+              <FileSpreadsheet size={14} />
+              Export Excel (.xlsx)
             </button>
             <button
               onClick={handleExport}

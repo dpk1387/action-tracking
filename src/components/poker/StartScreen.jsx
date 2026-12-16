@@ -92,6 +92,15 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
         { key: 'mandatory_raise', title: 'Mandatory Raise', desc: 'On every street you must raise rather than call or limp until a raise has occurred.' },
       ],
     },
+    {
+      key: 'all_in_or_fold',
+      title: 'All-In or Fold',
+      desc: 'Tiny stacks. Preflop you can only all-in or fold — no postflop play once you are in.',
+      variants: [
+        { key: 'nlh_aof', title: 'NLH AoF', desc: 'Everyone starts with a tiny stack. Preflop: all-in or fold only, then the board is dealt out.' },
+        { key: 'plo_aof', title: 'PLO AoF', desc: 'Everyone starts with a tiny stack. Preflop: all-in or fold only, then the board is dealt out.' },
+      ],
+    },
   ];
   const degenVariantCount = degenVariants.length + degenCategories.reduce((n, c) => n + c.variants.length, 0);
 
@@ -226,10 +235,10 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
   // Every variant the GO engine can deal (see goModeSupported in poker.js).
   const goVariants = [
     { key: 'nlh', title: 'No-Limit Hold\u2019em', gameType: 'nl', desc: 'The standard game. 2 hole cards.' },
-    { key: 'plo', title: 'Pot-Limit Omaha (4)', gameType: 'pl', desc: '4 hole cards, must use exactly 2.' },
-    { key: 'plo5', title: 'Pot-Limit Omaha (5)', gameType: 'pl', desc: '5 hole cards. More draws, more action.' },
-    { key: 'plo6', title: 'Pot-Limit Omaha (6)', gameType: 'pl', desc: '6 hole cards. Maximum wrap chaos.' },
-    { key: 'plo8', title: 'Omaha Hi/Lo (8-or-better)', gameType: 'pl', desc: 'Pot split between the best high and the best qualifying low.' },
+    { key: 'plo', title: 'PLO4', gameType: 'pl', desc: '4 hole cards, must use exactly 2.' },
+    { key: 'plo5', title: 'PLO5', gameType: 'pl', desc: '5 hole cards. More draws, more action.' },
+    { key: 'plo6', title: 'PLO6', gameType: 'pl', desc: '6 hole cards. Maximum wrap chaos.' },
+    { key: 'plo8', title: 'PLO8 (Hi/Lo)', gameType: 'pl', desc: 'Pot split between the best high and the best qualifying low.' },
     { key: 'short_deck', title: 'Short Deck (6+)', gameType: 'nl', desc: '36-card deck, 2s\u20135s removed. Low straight beats trips.' },
     { key: 'pineapple', title: 'Pineapple', gameType: 'nl', desc: '3 hole cards, discard 1 before the flop.' },
     { key: 'crazy_pineapple', title: 'Crazy Pineapple', gameType: 'nl', desc: '3 hole cards, discard 1 after the flop betting round.' },
@@ -984,7 +993,7 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                         </span>
                       </div>
                       <p className="text-xs text-amber-200/70 mt-1 leading-relaxed">
-                        Play wild NLH variants: 2nd Best, Win the Button, Deuces Wild, plus More Cards, Bomb Pots, Extra Information, and Mandatory Action games!
+                        Play wild NLH variants: 2nd Best, Win the Button, Deuces Wild, plus More Cards, Bomb Pots, Extra Information, Mandatory Action, and All-In or Fold games!
                       </p>
                     </div>
                   </div>

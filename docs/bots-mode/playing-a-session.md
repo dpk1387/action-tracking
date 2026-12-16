@@ -28,7 +28,7 @@ Uncalled excess is refunded automatically, and live win equity shows under remai
 ## In-game controls
 - **Settings** — rename session, chips or BB stacks, 2- or 4-color deck, show or hide playstyle badges.
 - **Bot stats** (Online only) — VPIP, PFR, 3-bet and ATS per opponent.
-- **Hand history** — every hand, in chips or BB, with **Export .txt** (PokerStars), **Export CSV** and **Export to Google Sheets**.
+- **Hand history** — every hand, in chips or BB, with **Export .txt** (PokerStars), **Export CSV**, **Export Excel (.xlsx)** and **Export to Google Sheets**. The spreadsheet exports include **Hands** and **Stats** tabs (player names as columns, stats as rows), plus a **Notes** tab when a player has a profile note. On accounts where Google Sheets export needs OAuth approval (for example school accounts), use the `.xlsx` — it opens in Google Sheets with formatting kept.
 - **Structure setup** — view the schedule or change speed mid-session.
 - **Set level / Next level** — jump or advance.
 - **End session** — finish early and save.
@@ -36,4 +36,4 @@ Uncalled excess is refunded automatically, and live win equity shows under remai
 ## Saved sessions
 Both in-progress and finished games live under **Bot Sessions**:
 - **In Progress** — **Resume**.
-- **Complete** — **View Stats** for Hero and opponent HUD stats (VPIP, PFR, RFI, limp, 3-bet, fold to 3-bet, ATS, fold to steal, c-bet, fold to c-bet, AF, AFq, WWSF, WTSD, W$SD), every hand, and CSV/Google Sheets export.
+- **Complete** — **View Stats** for Hero and opponent HUD stats (VPIP, PFR, RFI, limp, 3-bet, fold to 3-bet, ATS, fold to steal, c-bet, fold to c-bet, AF, AFq, WWSF, WTSD, W$SD), every hand, and txt/CSV/Excel/Google Sheets export.

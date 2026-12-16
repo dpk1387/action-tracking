@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Save, Check, Shield } from 'lucide-react';
 import { useSession, sessionStore } from '@/lib/sessionStore';
-import { VARIANTS, GAME_TYPES } from '@/lib/poker';
+import { VARIANTS, GAME_TYPES, isAllInOrFoldVariant } from '@/lib/poker';
+import { defaultMixedRewardBB } from '@/lib/sevenTwoPatterns';
 
 function Toggle({ checked, onChange, label, description }) {
   return (
@@ -39,9 +40,14 @@ export default function VariantSetup() {
 
   const sg = hand?.sideGames || config?.sideGames || {};
   const [killType, setKillType] = useState(sg.halfKill ? 'half' : sg.killPot ? 'full' : 'none');
-  const [sevenTwo, setSevenTwo] = useState(!!sg.sevenTwo);
+  const [sevenTwoMode, setSevenTwoMode] = useState(sg.sevenTwoMode || (sg.sevenTwo ? 'standard' : 'off'));
   const [sevenTwoAmount, setSevenTwoAmount] = useState(sg.sevenTwoRewards?.amount ?? (hand?.bigBlind ? hand.bigBlind * 10 : 20));
-  const [sevenTwoSuited, setSevenTwoSuited] = useState(sg.sevenTwoRewards?.suited ?? '');
+  const [mixedRows, setMixedRows] = useState(() => {
+    const r = sg.sevenTwoMixed;
+    return Array.isArray(r) && r.length
+      ? r.map((x) => ({ hand: x.hand || '', rewardBB: x.rewardBB ?? 10 }))
+      : [{ hand: '72', rewardBB: 10 }, { hand: '', rewardBB: 10 }];
+  });
   const [standUp, setStandUp] = useState(!!sg.standUp);
   const [standUpPenalty, setStandUpPenalty] = useState(sg.standUpPenalty ?? (hand?.bigBlind ? hand.bigBlind * 5 : 50));
 
@@ -52,13 +58,14 @@ export default function VariantSetup() {
       ...sg,
       killPot: killType === 'full',
       halfKill: killType === 'half',
-      sevenTwo,
-      sevenTwoRewards: sevenTwo
-        ? {
-            amount: Number(sevenTwoAmount) || 0,
-            suited: sevenTwoSuited !== '' ? Number(sevenTwoSuited) : undefined,
-          }
+      sevenTwo: sevenTwoMode !== 'off',
+      sevenTwoMode,
+      sevenTwoRewards: sevenTwoMode === 'standard'
+        ? { amount: Number(sevenTwoAmount) || 0 }
         : sg.sevenTwoRewards,
+      sevenTwoMixed: sevenTwoMode === 'mixed'
+        ? mixedRows.filter((r) => r.hand.trim()).map((r) => ({ hand: r.hand.trim(), rewardBB: Number(r.rewardBB) || 0 }))
+        : sg.sevenTwoMixed,
       bounty: sg.bounty,
       bountyAmount: sg.bountyAmount,
       mysteryBounty: sg.mysteryBounty,
@@ -94,6 +101,24 @@ export default function VariantSetup() {
         <div className="max-w-md w-full bg-[#1e2227] border border-[#2a2f37] rounded-xl p-6 text-center space-y-4">
           <h2 className="text-lg font-bold text-slate-200">Tournaments Are Texas Hold'em Only</h2>
           <p className="text-sm text-slate-400">Variant poker games and side games are not available in tournament mode.</p>
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white font-medium cursor-pointer"
+          >
+            <ArrowLeft size={16} /> Return to Table
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+
+  if (isAllInOrFoldVariant(hand?.variant || config?.variant)) {
+    return (
+      <div className="min-h-screen bg-[#121417] text-white p-4 sm:p-6 flex items-center justify-center">
+        <div className="max-w-md w-full bg-[#1e2227] border border-[#2a2f37] rounded-xl p-6 text-center space-y-4">
+          <h2 className="text-lg font-bold text-slate-200">Variant &amp; Side Games Disabled</h2>
+          <p className="text-sm text-slate-400">Variant and side games (kill pot, 7-2, stand-up) are not available in All-In or Fold.</p>
           <Link
             to="/"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white font-medium cursor-pointer"
@@ -204,40 +229,103 @@ export default function VariantSetup() {
 
         {/* 7-2 Game */}
         <div className="rounded-xl border border-[#2a2f37] bg-[#1e2227] p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-emerald-400">The 7-2 Game</h2>
-            <input
-              type="checkbox"
-              checked={sevenTwo}
-              onChange={(e) => setSevenTwo(e.target.checked)}
-              className="w-4 h-4 accent-[#4a5a4a]"
-            />
-          </div>
+          <h2 className="text-base font-semibold text-emerald-400">The 7-2 Game</h2>
           <p className="text-xs text-slate-400">
-            If a player wins any hand holding 7-2 (at showdown or bluffing), every active table participant pays them a bonus penalty!
+            If a player wins a hand holding a listed hand, every active table participant pays them the bonus!
           </p>
-          {sevenTwo && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">Standard 7-2 Bounty per Player</label>
+          <div className="flex flex-wrap gap-4">
+            {[
+              ['off', 'Off'],
+              ['standard', 'Standard (7-2)'],
+              ['mixed', 'Mixed (custom hands)'],
+            ].map(([value, label]) => (
+              <label key={value} className="flex items-center gap-2 text-sm cursor-pointer">
                 <input
-                  type="number"
-                  value={sevenTwoAmount}
-                  onChange={(e) => setSevenTwoAmount(e.target.value)}
-                  placeholder="10 BB"
-                  className="w-full rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm"
+                  type="radio"
+                  name="sevenTwoMode"
+                  checked={sevenTwoMode === value}
+                  onChange={() => setSevenTwoMode(value)}
+                  className="accent-[#4a5a4a]"
                 />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">Suited 7-2 Bonus (Optional)</label>
-                <input
-                  type="number"
-                  value={sevenTwoSuited}
-                  onChange={(e) => setSevenTwoSuited(e.target.value)}
-                  placeholder="e.g. 15 BB"
-                  className="w-full rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm"
-                />
-              </div>
+                {label}
+              </label>
+            ))}
+          </div>
+          {sevenTwoMode === 'standard' && (
+            <div className="pt-2">
+              <label className="text-xs text-slate-400 block mb-1">7-2 Bounty per Player</label>
+              <input
+                type="number"
+                value={sevenTwoAmount}
+                onChange={(e) => setSevenTwoAmount(e.target.value)}
+                placeholder="10 BB"
+                className="w-36 rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm"
+              />
+            </div>
+          )}
+          {sevenTwoMode === 'mixed' && (
+            <div className="pt-2 space-y-2">
+              <p className="text-xs text-slate-400">
+                Hand notation: <span className="text-slate-200">T3s</span> suited, <span className="text-slate-200">83o</span> offsuit,{' '}
+                <span className="text-slate-200">74</span> any suits, or specific suits like{' '}
+                <span className="text-slate-200">5c 4d</span>. Rewards are in big blinds, collected from every other player.
+                Defaults by hand type: any <span className="text-slate-200">10 BB</span>, offsuit only <span className="text-slate-200">15 BB</span>, suited only <span className="text-slate-200">25 BB</span>, specific suits <span className="text-slate-200">50 BB</span> (the reward updates when you leave the Hand field unless you changed it yourself).
+              </p>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-slate-400">
+                    <th className="pb-1 pr-2 font-medium">Hand</th>
+                    <th className="pb-1 pr-2 font-medium">Reward (BB)</th>
+                    <th className="pb-1 font-medium w-10" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {mixedRows.map((row, i) => (
+                    <tr key={i}>
+                      <td className="py-1 pr-2">
+                        <input
+                          type="text"
+                          value={row.hand}
+                          onChange={(e) => setMixedRows((prev) => prev.map((r, j) => (j === i ? { ...r, hand: e.target.value } : r)))}
+                          onBlur={(e) => setMixedRows((prev) => prev.map((r, j) => {
+                            if (j !== i) return r;
+                            const untouched = Number(r.rewardBB) === defaultMixedRewardBB(r.hand) || Number(r.rewardBB) === 10;
+                            return untouched ? { ...r, rewardBB: defaultMixedRewardBB(e.target.value) } : r;
+                          }))}
+                          placeholder="e.g. 72, T3s, 5c 4d"
+                          className="w-full rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm"
+                        />
+                      </td>
+                      <td className="py-1 pr-2">
+                        <input
+                          type="number"
+                          value={row.rewardBB}
+                          onChange={(e) => setMixedRows((prev) => prev.map((r, j) => (j === i ? { ...r, rewardBB: e.target.value } : r)))}
+                          placeholder="10"
+                          className="w-28 rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm"
+                        />
+                      </td>
+                      <td className="py-1">
+                        <button
+                          type="button"
+                          onClick={() => setMixedRows((prev) => prev.filter((_, j) => j !== i))}
+                          disabled={mixedRows.length <= 1}
+                          className="px-2 py-1.5 rounded-lg bg-[#2a2f37] hover:bg-[#363c45] text-slate-300 text-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <button
+                type="button"
+                onClick={() => setMixedRows((prev) => [...prev, { hand: '', rewardBB: 10 }])}
+                className="px-3 py-1.5 rounded-lg bg-[#2a2f37] hover:bg-[#363c45] text-slate-200 text-sm cursor-pointer"
+              >
+                + Add hand
+              </button>
             </div>
           )}
         </div>

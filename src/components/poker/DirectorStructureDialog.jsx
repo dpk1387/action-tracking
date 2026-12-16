@@ -25,6 +25,7 @@ import {
   parseRankSpec,
 } from '@/lib/payoutEngine';
 import { defaultScheduleFor, defaultDenomsFor, ALL_DENOMINATIONS, generateBlindSchedule } from '@/lib/tournamentStructures';
+import { parseAmount } from '@/lib/poker';
 import ChipDenominationPicker from '@/components/poker/ChipDenominationPicker';
 import BlindScheduleEditor from '@/components/poker/BlindScheduleEditor';
 import SavedStructuresDialog from '@/components/poker/SavedStructuresDialog';
@@ -275,7 +276,7 @@ export default function DirectorStructureDialog({
     if (newSched && newSched.length > 0) {
       const firstLevel = newSched.find((l) => l && l.type !== 'break') || newSched[0];
       const rawBB = firstLevel?.bigBlind;
-      const lvl1BB = rawBB ? (parseFloat(String(rawBB).replace(/[^0-9.]/g, '')) || 0) : 0;
+      const lvl1BB = rawBB ? ((parseAmount(rawBB) ?? parseFloat(String(rawBB).replace(/[^0-9.]/g, ''))) || 0) : 0;
       if (lvl1BB > 0) {
         setStartingStack(lvl1BB * 100);
       }

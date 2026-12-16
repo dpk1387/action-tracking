@@ -1,6 +1,7 @@
 import { auth, googleProvider } from '@/lib/firebaseClient';
 import { signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut as firebaseSignOut } from 'firebase/auth';
 import { mergeHandHistories } from '@/lib/handHistoryMerge';
+import { cloudUpsert, cloudDelete, cloudFetchMine, cloudFetchOne } from '@/lib/cloudSync';
 
 function getStoredSessions() {
   try {
@@ -19,10 +20,68 @@ function saveStoredSessions(store) {
   }
 }
 
+let lastSavedSyncAt = 0;
+let savedSyncInFlight = null;
+
+// Pull this account's saved sessions from Firestore into the local store
+// (and claim any local-only records into the account). Called on sign-in and
+// before listing/reading sessions, throttled so frequent calls stay cheap.
+export function syncRemoteSavedSessions(force = false) {
+  if (!auth.currentUser) return Promise.resolve();
+  const now = Date.now();
+  if (!force && now - lastSavedSyncAt < 15000) return Promise.resolve();
+  if (savedSyncInFlight) return savedSyncInFlight;
+  savedSyncInFlight = (async () => {
+    try {
+      const remote = await cloudFetchMine('saved_sessions');
+      const store = getStoredSessions();
+      let modified = false;
+      const seen = new Set();
+      remote.forEach((r) => {
+        const code = r.shareCode || r.id;
+        if (!code) return;
+        seen.add(code);
+        const local = store[code];
+        if (!local || new Date(r.updatedAt || 0) > new Date(local.updatedAt || 0)) {
+          store[code] = r;
+          modified = true;
+        }
+      });
+      // Claim local records the account does not have yet (made while
+      // signed out, or before cloud sync existed).
+      Object.entries(store).forEach(([code, rec]) => {
+        if (rec && !seen.has(code) && (!rec.hostId || rec.hostId === auth.currentUser.uid)) {
+          cloudUpsert('saved_sessions', code, rec);
+        }
+      });
+      if (modified) saveStoredSessions(store);
+      lastSavedSyncAt = Date.now();
+    } catch (e) {
+      console.warn('Saved sessions cloud sync failed:', e?.message || e);
+    } finally {
+      savedSyncInFlight = null;
+    }
+  })();
+  return savedSyncInFlight;
+}
+
+async function readRemoteSession(shareCode) {
+  if (!shareCode) return null;
+  const remote = await cloudFetchOne('saved_sessions', shareCode);
+  if (!remote) return null;
+  const store = getStoredSessions();
+  const local = store[shareCode];
+  if (!local || new Date(remote.updatedAt || 0) >= new Date(local.updatedAt || 0)) {
+    store[shareCode] = remote;
+    saveStoredSessions(store);
+  }
+  return store[shareCode] || remote;
+}
+
 export const db = {
   auth: {
     isAuthenticated: async () => {
-      return !!auth.currentUser || !!localStorage.getItem('poker_auth_user');
+      return !!auth.currentUser;
     },
     me: async () => {
       const fbUser = auth.currentUser;
@@ -36,13 +95,10 @@ export const db = {
           emailVerified: fbUser.emailVerified,
         };
       }
-      const u = localStorage.getItem('poker_auth_user');
-      if (!u) return null;
-      try {
-        return JSON.parse(u);
-      } catch {
-        return null;
-      }
+      // No local fallback: a cached poker_auth_user alone is not a sign-in.
+      // (auth.currentUser is only null before Firebase restores the session;
+      // onAuthStateChanged in AuthContext picks the user up once it does.)
+      return null;
     },
     redirectToLogin: (url) => {
       const target = url || window.location.href;
@@ -50,40 +106,45 @@ export const db = {
     },
     loginViaEmailPassword: async (email, password) => {
       if (!email || !password) throw new Error('Email and password are required');
+      let u;
       try {
-        let u;
         try {
           const res = await signInWithEmailAndPassword(auth, email, password);
           u = res.user;
         } catch (e) {
-          if (e.code === 'auth/user-not-found' || e.code === 'auth/invalid-credential' || e.code === 'auth/invalid-email') {
+          // Unknown email on the combined sign-in/register form: create the
+          // account. A wrong password for an existing account must NOT fall
+          // through to anything local — surface the real error.
+          if (e.code === 'auth/user-not-found') {
             const res = await createUserWithEmailAndPassword(auth, email, password);
             u = res.user;
           } else {
             throw e;
           }
         }
-        const userObj = {
-          id: u.uid,
-          email: u.email,
-          full_name: u.displayName || u.email?.split('@')[0],
-          role: 'user',
-          emailVerified: u.emailVerified,
-        };
-        localStorage.setItem('poker_auth_user', JSON.stringify(userObj));
-        localStorage.setItem('base44_access_token', await u.getIdToken());
-        return userObj;
       } catch (err) {
-        const user = {
-          id: 'usr_' + Math.abs(email.split('').reduce((a, b) => ((a << 5) - a + b.charCodeAt(0)) | 0, 0)),
-          email,
-          full_name: email.split('@')[0],
-          role: 'user',
+        const friendly = {
+          'auth/invalid-credential': 'Incorrect email or password. If you do not have an account yet, use Register instead.',
+          'auth/wrong-password': 'Incorrect password for that email.',
+          'auth/user-not-found': 'No account found for that email — use Register to create one.',
+          'auth/email-already-in-use': 'That email already has an account — try signing in instead.',
+          'auth/weak-password': 'Password is too weak — use at least 6 characters.',
+          'auth/invalid-email': 'That email address does not look valid.',
+          'auth/too-many-requests': 'Too many attempts — wait a few minutes and try again.',
+          'auth/network-request-failed': 'Network error — check your connection and try again.',
         };
-        localStorage.setItem('poker_auth_user', JSON.stringify(user));
-        localStorage.setItem('base44_access_token', 'token_' + Date.now());
-        return user;
+        throw new Error(friendly[err.code] || err.message || 'Sign-in failed. Please try again.');
       }
+      const userObj = {
+        id: u.uid,
+        email: u.email,
+        full_name: u.displayName || u.email?.split('@')[0],
+        role: 'user',
+        emailVerified: u.emailVerified,
+      };
+      localStorage.setItem('poker_auth_user', JSON.stringify(userObj));
+      localStorage.setItem('base44_access_token', await u.getIdToken());
+      return userObj;
     },
     loginWithProvider: async (provider, returnTo) => {
       try {
@@ -152,6 +213,7 @@ export const db = {
       } catch {}
 
       if (name === 'listSavedSessions') {
+        await syncRemoteSavedSessions();
         let modified = false;
         Object.keys(store).forEach((k) => {
           const item = store[k];
@@ -165,7 +227,7 @@ export const db = {
         if (modified) saveStoredSessions(store);
 
         const list = Object.entries(store)
-          .filter(([key, item]) => item && (!item.hostId || (user && item.hostId === user.id)))
+          .filter(([key, item]) => item && (!item.hostId || (user && (item.hostId === user.id || item.userId === user.id || (auth.currentUser && item.userEmail === auth.currentUser.email)))))
           .map(([key, r]) => {
             const sc = r.shareCode || key;
             const rs = r.resumeState || {};
@@ -207,7 +269,10 @@ export const db = {
 
       if (name === 'readSavedSession') {
         const { shareCode } = args;
-        const record = store[shareCode] || Object.values(store).find((s) => s.shareCode === shareCode);
+        let record = store[shareCode] || Object.values(store).find((s) => s.shareCode === shareCode);
+        if (!record || !record.resumeState) {
+          record = (await readRemoteSession(shareCode)) || record;
+        }
         if (!record || !record.resumeState || (!record.resumeState.hand && !record.resumeState.director)) {
           return { data: { error: 'No saved session' } };
         }
@@ -216,7 +281,10 @@ export const db = {
 
       if (name === 'readLiveSession') {
         const code = args.shareCode || args.code;
-        const record = store[code] || Object.values(store).find((s) => s.shareCode === code);
+        let record = store[code] || Object.values(store).find((s) => s.shareCode === code);
+        if (!record) {
+          record = await readRemoteSession(code);
+        }
         if (!record) return { data: { error: 'No session yet' } };
         return { data: { state: record.state || null, updatedAt: record.updatedAt } };
       }
@@ -261,12 +329,15 @@ export const db = {
         };
         store[shareCode] = {
           shareCode,
-          hostId: user ? user.id : null,
+          hostId: auth.currentUser ? auth.currentUser.uid : (user ? user.id : null),
           state,
           resumeState,
           updatedAt,
         };
         saveStoredSessions(store);
+        if (auth.currentUser) {
+          cloudUpsert('saved_sessions', shareCode, store[shareCode]);
+        }
         return { data: { ok: true, shareCode, updatedAt } };
       }
 
@@ -305,6 +376,15 @@ export const db = {
 
         if (modified) {
           saveStoredSessions(store);
+        }
+        if (auth.currentUser) {
+          if (target === 'all') {
+            cloudFetchMine('saved_sessions').then((mine) => {
+              mine.forEach((r) => cloudDelete('saved_sessions', r.shareCode || r.id));
+            });
+          } else if (target) {
+            cloudDelete('saved_sessions', target);
+          }
         }
         return { data: { ok: true, deleted: true } };
       }

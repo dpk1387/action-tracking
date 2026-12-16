@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Grid3x3 } from 'lucide-react';
 import { parseCards, variantRanks, effectiveHoleSize, SUIT_SYMBOL, rankDisplay } from '@/lib/poker';
 import StartingGridModal from './StartingGridModal';
+import { parseSpokenCards, supportsSuitedRuns } from '@/lib/spokenCards';
 
 const SUIT_INFO = {
   s: { symbol: '♠', color: 'text-slate-200', bg: 'bg-slate-800 border-slate-600', name: 'Spades' },
@@ -26,11 +27,20 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
   const holeSize = effectiveHoleSize(hand);
   const [text, setText] = useState({});
   const [activeSlot, setActiveSlot] = useState(null); // { pid, idx }
-  const [selectedRank, setSelectedRank] = useState('A');
   const [error, setError] = useState('');
   const isShowtime = hand?.variant === 'showtime';
   const [showFolded, setShowFolded] = useState(() => isShowtime);
   const [gridOpen, setGridOpen] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(false);
+  const [voiceMsg, setVoiceMsg] = useState('');
+  const voiceRecRef = useRef(null);
+  const voiceOnRef = useRef(false);
+  // When set, spoken cards go ONLY to this player (their own mic button) —
+  // they never spill onto the next player, so the wrong player can't get
+  // the wrong cards. Null = sequential fill from the highlighted slot.
+  const [voiceTargetPid, setVoiceTargetPid] = useState(null);
+  const voiceTargetPidRef = useRef(null);
+  const spokenHoleRef = useRef(null);
 
   useEffect(() => {
     if (isShowtime) setShowFolded(true);
@@ -156,6 +166,167 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
     onHoleChange(pid, valid.length > 0 ? valid : null);
   };
 
+  const processSpokenHoleCards = (txt) => {
+    const { cards } = parseSpokenCards(txt, {
+      allowSuitRun: supportsSuitedRuns(hand?.variant || hand?.baseVariant),
+    });
+    if (!cards.length) {
+      setVoiceMsg("No card caught — say e.g. 'ace of spades, king of diamonds' or 'queen ten of diamonds'");
+      return;
+    }
+    const allowed = variantRanks(variant);
+    const used = new Set(usedCardsSet);
+    const targetPid = voiceTargetPidRef.current;
+    // Targeted mode: a player's own mic button — cards land on THAT player
+    // only, extras are reported instead of spilling to anyone else.
+    if (targetPid) {
+      const arr = [...(holeCards[targetPid] || [])];
+      const tName = displayPlayers.find((pl) => pl.id === targetPid)?.name || 'player';
+      let added = 0;
+      const skipped = [];
+      for (const cardStr of cards) {
+        const rank = cardStr[0];
+        const suit = cardStr[1];
+        const idx = arr.findIndex((x, xi) => xi < holeSize && !x);
+        if (!allowed.includes(rank) || used.has(cardStr) || idx < 0) { skipped.push(cardStr); continue; }
+        arr[idx] = { rank, suit };
+        used.add(cardStr);
+        added += 1;
+      }
+      if (!added) {
+        setVoiceMsg(`No new cards for ${tName}` + (skipped.length ? ` — skipped: ${skipped.join(' ')} (used or ${tName} is full)` : ''));
+        return;
+      }
+      const valid = arr.filter(Boolean);
+      setText((prev) => ({ ...prev, [targetPid]: valid.map((c) => c.rank + c.suit).join(' ') }));
+      onHoleChange(targetPid, valid.length > 0 ? valid : null);
+      const nextIdx = arr.findIndex((x, xi) => xi < holeSize && !x);
+      setActiveSlot({ pid: targetPid, idx: nextIdx >= 0 ? nextIdx : Math.max(0, holeSize - 1) });
+      setError('');
+      setVoiceMsg(`Added ${added} card(s) for ${tName}` + (skipped.length ? ` — skipped: ${skipped.join(' ')} (used, not needed, or extra — ${tName} keeps only ${holeSize})` : ''));
+      return;
+    }
+    // Sequential mode (header mic): fill from the highlighted slot onward.
+    const nextHole = {};
+    displayPlayers.forEach((pl) => { nextHole[pl.id] = [...(holeCards[pl.id] || [])]; });
+    const findSlot = (fromPid) => {
+      const order = displayPlayers.map((pl) => pl.id);
+      const startIdx = fromPid ? Math.max(0, order.indexOf(fromPid)) : 0;
+      for (let k = 0; k < order.length; k += 1) {
+        const pid = order[(startIdx + k) % order.length];
+        const arr = nextHole[pid];
+        for (let i = 0; i < holeSize; i += 1) {
+          if (!arr[i]) return { pid, idx: i };
+        }
+      }
+      return null;
+    };
+    let cursor = activeSlot && nextHole[activeSlot.pid] && !nextHole[activeSlot.pid][activeSlot.idx]
+      ? { ...activeSlot }
+      : findSlot(activeSlot?.pid);
+    if (!cursor) cursor = findSlot(null);
+    let added = 0;
+    const skipped = [];
+    const changed = new Set();
+    for (const cardStr of cards) {
+      const rank = cardStr[0];
+      const suit = cardStr[1];
+      if (!allowed.includes(rank) || used.has(cardStr) || !cursor) { skipped.push(cardStr); continue; }
+      nextHole[cursor.pid][cursor.idx] = { rank, suit };
+      used.add(cardStr);
+      changed.add(cursor.pid);
+      added += 1;
+      cursor = findSlot(cursor.pid);
+    }
+    if (!added) {
+      setVoiceMsg('No new hole cards added' + (skipped.length ? ` — skipped: ${skipped.join(' ')} (used or not needed)` : ''));
+      return;
+    }
+    changed.forEach((pid) => {
+      const valid = nextHole[pid].filter(Boolean);
+      setText((prev) => ({ ...prev, [pid]: valid.map((c) => c.rank + c.suit).join(' ') }));
+      onHoleChange(pid, valid.length > 0 ? valid : null);
+    });
+    if (cursor) setActiveSlot(cursor);
+    setError('');
+    setVoiceMsg(`Added ${added} hole card(s)` + (skipped.length ? ` — skipped: ${skipped.join(' ')} (used or not needed)` : ''));
+  };
+
+  // Per-player mic: tap a player's button, dictate ONLY their cards.
+  const toggleVoiceForPlayer = (pid) => {
+    if (voiceTargetPid === pid && voiceOn) {
+      voiceTargetPidRef.current = null;
+      setVoiceTargetPid(null);
+      setVoiceOn(false);
+      return;
+    }
+    voiceTargetPidRef.current = pid;
+    setVoiceTargetPid(pid);
+    setVoiceOn(true);
+    const arr = holeCards[pid] || [];
+    const emptyIdx = arr.findIndex((x, xi) => xi < holeSize && !x);
+    setActiveSlot({ pid, idx: emptyIdx >= 0 ? emptyIdx : 0 });
+  };
+
+  useEffect(() => {
+    spokenHoleRef.current = processSpokenHoleCards;
+  });
+
+  // Voice hole-card dictation: stays on until toggled off, like board voice.
+  useEffect(() => {
+    voiceOnRef.current = voiceOn;
+    if (!voiceOn) {
+      try { voiceRecRef.current?.stop(); } catch { /* already stopped */ }
+      voiceRecRef.current = null;
+      return;
+    }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      setVoiceMsg('Voice not supported in this browser (try Chrome)');
+      setVoiceOn(false);
+      voiceTargetPidRef.current = null;
+      setVoiceTargetPid(null);
+      return;
+    }
+    const rec = new SR();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = 'en-US';
+    rec.onresult = (e) => {
+      for (let i = e.resultIndex; i < e.results.length; i += 1) {
+        const res = e.results[i];
+        const txt = res[0]?.transcript || '';
+        if (res.isFinal && txt.trim()) spokenHoleRef.current?.(txt.trim());
+      }
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        setVoiceMsg('Microphone permission denied');
+        setVoiceOn(false);
+        voiceTargetPidRef.current = null;
+        setVoiceTargetPid(null);
+      }
+    };
+    rec.onend = () => {
+      if (voiceOnRef.current) {
+        try { rec.start(); } catch { /* restart race: onend fires again */ }
+      }
+    };
+    voiceRecRef.current = rec;
+    try { rec.start(); } catch { /* already started */ }
+    setVoiceMsg(voiceTargetPidRef.current
+      ? `Voice on for ${displayPlayers.find((pl) => pl.id === voiceTargetPidRef.current)?.name || 'that player'} only — tap their 🎤 again to turn off`
+      : 'Voice hole cards on — say cards for the highlighted player ("ace of spades, king diamonds"); tap 🎤 to turn off');
+    return () => {
+      try { rec.stop(); } catch { /* noop */ }
+      if (voiceRecRef.current === rec) voiceRecRef.current = null;
+    };
+  }, [voiceOn]);
+
+  useEffect(() => () => {
+    try { voiceRecRef.current?.stop(); } catch { /* noop */ }
+  }, []);
+
   const activePlayer = displayPlayers.find((p) => p.id === activeSlot?.pid);
   const placeholder = 'e.g. ' + ['As', 'Kd', 'Qh', '2c', '3s', '4d'].slice(0, Math.max(2, holeSize)).join(' ');
 
@@ -170,6 +341,13 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
           <div className="text-[11px] text-slate-400">Click slots or type text cards (e.g. {placeholder})</div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => { if (voiceOn) { voiceTargetPidRef.current = null; setVoiceTargetPid(null); } setVoiceOn((v) => !v); }}
+            className={`px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer border whitespace-nowrap ${voiceOn ? 'bg-rose-950/80 text-rose-300 border-rose-500/50' : 'bg-[#151921] hover:bg-[#1f2633] text-slate-200 border-slate-600'}`}
+          >
+            🎤 Hole voice {voiceOn ? 'ON' : 'OFF'}
+          </button>
           {canUseStartingGrid && (
             <button
               type="button"
@@ -223,6 +401,20 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
                     {cards.filter(Boolean).length}/{holeSize} cards
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => toggleVoiceForPlayer(p.id)}
+                  aria-label={`Voice cards for ${p.name}`}
+                  title={voiceTargetPid === p.id && voiceOn ? `Listening for ${p.name} only — tap to stop` : `Say ${p.name}'s cards by voice`}
+                  className={`px-2 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer border whitespace-nowrap shrink-0 ${
+                    voiceTargetPid === p.id && voiceOn
+                      ? 'bg-rose-950/80 text-rose-300 border-rose-500/70 shadow-[0_0_8px_rgba(244,63,94,0.4)]'
+                      : 'bg-[#151921] hover:bg-[#1f2633] text-slate-300 border-slate-600'
+                  }`}
+                >
+                  🎤{voiceTargetPid === p.id && voiceOn ? ' ON' : ''}
+                </button>
 
                 {/* Card Slots */}
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -316,52 +508,35 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
                   {activePlayer ? `${activePlayer.name} (Card ${(activeSlot?.idx ?? 0) + 1})` : 'Select a card slot above'}
                 </span>
               </span>
-              <span className="text-[10px] text-slate-500">Pick rank then suit</span>
+              <span className="text-[10px] text-slate-500">Tap a card</span>
             </div>
 
-            {/* Rank Row */}
-            <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${RANKS.length}, minmax(0, 1fr))` }}>
-              {RANKS.map((r) => {
-                const isSelected = selectedRank === r;
-                return (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setSelectedRank(r)}
-                    className={`py-1.5 rounded-md font-black text-xs transition-all cursor-pointer ${
-                      isSelected
-                        ? 'bg-amber-500 text-black shadow ring-1 ring-amber-300 scale-105'
-                        : 'bg-[#1d2430] hover:bg-[#283244] text-slate-200 border border-slate-700/60'
-                    }`}
-                  >
-                    {r === 'T' ? '10' : r}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Suit Row */}
-            <div className="grid grid-cols-4 gap-2 pt-1">
+            {/* Full 52-card grid: one tap picks rank+suit together */}
+            <div className="space-y-1.5">
               {Object.entries(SUIT_INFO).map(([suitKey, info]) => {
-                const cardKey = selectedRank ? (selectedRank + suitKey) : null;
                 const activeCard = activeSlot ? (holeCards[activeSlot.pid] || [])[activeSlot.idx] : null;
-                const isCurrentActiveCard = activeCard && activeCard.rank === selectedRank && activeCard.suit === suitKey;
-                const isUsed = cardKey ? (usedCardsSet.has(cardKey) && !isCurrentActiveCard) : false;
-
                 return (
-                  <button
-                    key={suitKey}
-                    type="button"
-                    disabled={!activeSlot || isUsed}
-                    onClick={() => handlePickCard(selectedRank, suitKey)}
-                    className={`py-2 px-2 rounded-lg font-bold text-xs flex items-center justify-center gap-2 border transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
-                      info.bg
-                    } hover:brightness-125`}
-                  >
-                    <span className={`text-base font-extrabold leading-none ${info.color}`}>{info.symbol}</span>
-                    <span className="text-white text-xs font-bold"><strong className="font-bold">{selectedRank === 'T' ? '10' : selectedRank}</strong>{info.symbol}</span>
-                    {isUsed && <span className="text-[9px] text-slate-500 line-through">used</span>}
-                  </button>
+                  <div key={suitKey} className="flex items-center gap-1.5">
+                    <span className={`w-4 shrink-0 text-center text-sm font-black ${info.color}`}>{info.symbol}</span>
+                    <div className="grid gap-1 flex-1" style={{ gridTemplateColumns: `repeat(${RANKS.length}, minmax(0, 1fr))` }}>
+                      {RANKS.map((r) => {
+                        const cardKey = r + suitKey;
+                        const isCurrentActiveCard = activeCard && activeCard.rank === r && activeCard.suit === suitKey;
+                        const isUsed = usedCardsSet.has(cardKey) && !isCurrentActiveCard;
+                        return (
+                          <button
+                            key={r}
+                            type="button"
+                            disabled={!activeSlot || isUsed}
+                            onClick={() => handlePickCard(r, suitKey)}
+                            className={`py-1.5 rounded-md font-black text-xs transition-all cursor-pointer border disabled:opacity-25 disabled:cursor-not-allowed hover:brightness-125 ${info.bg} ${info.color}`}
+                          >
+                            {r === 'T' ? '10' : r}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 );
               })}
             </div>
@@ -369,6 +544,7 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
         </div>
 
         {error && <div className="text-sm text-rose-400 mt-1 font-semibold">{error}</div>}
+        {voiceMsg && <div className="text-[11px] text-amber-300 mt-1">{voiceMsg}</div>}
         {canUseStartingGrid && (
           <StartingGridModal
             open={gridOpen}

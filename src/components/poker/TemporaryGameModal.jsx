@@ -29,7 +29,7 @@ const POPULAR_VARIANTS = [
   { id: 'pineapple', label: 'Pineapple' },
   { id: 'super_holdem', label: 'Super Hold\'em' },
   { id: 'dramaha', label: 'Dramaha' },
-  { id: 'plo8', label: 'Omaha Hi/Lo (8 or Better)' },
+  { id: 'plo8', label: 'PLO8 (Hi/Lo)' },
 ];
 
 export default function TemporaryGameModal({

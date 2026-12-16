@@ -4,8 +4,9 @@ import BlindScheduleEditor from '@/components/poker/BlindScheduleEditor';
 import ChipDenominationPicker from '@/components/poker/ChipDenominationPicker';
 import HelpHover from '@/components/HelpHover';
 import SavedStructuresDialog from '@/components/poker/SavedStructuresDialog';
+import { listProfiles, findProfile, upsertProfile } from '@/lib/playerProfilesStore';
 import { defaultScheduleFor, defaultDenomsFor, generateBlindSchedule, bombPotScheduleFor } from '@/lib/tournamentStructures';
-import { suggestAnte, parseAmount, isBombPotVariant } from '@/lib/poker';
+import { suggestAnte, parseAmount, formatKM, isBombPotVariant, isAllInOrFoldVariant, aofDefaultStackBB } from '@/lib/poker';
 import { ROUNDING_OPTIONS, isRoundingOptionDisabled, getDefaultStackRounding } from '@/lib/goMode';
 
 const CASH_DEFAULT = { smallBlind: 1, bigBlind: 2, anteType: 'none', anteAmount: 0 };
@@ -72,13 +73,15 @@ function CollapsibleSection({ title, subtitle, isOpen, onToggle, children, right
 
 export default function SetupDialog({ initial, onSave, onClose }) {
   const [sessionName, setSessionName] = useState(initial?.sessionName || '');
-  const [mode, setMode] = useState(initial?.mode || 'tournament');
+  // All-In or Fold is a cash game only.
+  const [mode, setMode] = useState(() => (isAllInOrFoldVariant(initial?.variant) ? 'cash' : (initial?.mode || 'tournament')));
   const [variant, setVariant] = useState(!initial?.variant || initial.variant === 'holdem' ? 'nlh' : initial.variant);
   const [currency, setCurrency] = useState(initial?.currency || '$');
   const [seatCount, setSeatCount] = useState(Math.min(10, Math.max(2, initial?.tableSize || initial?.players?.length || 6)));
   const [players, setPlayers] = useState(() => {
     const size = Math.min(10, Math.max(2, initial?.tableSize || initial?.players?.length || 6));
-    const arr = Array.from({ length: size }, (_, i) => ({ name: '', seat: i + 1, stack: '', occupied: false }));
+    const aofInitStack = isAllInOrFoldVariant(initial?.variant) ? String(aofDefaultStackBB(initial?.variant)) : '';
+    const arr = Array.from({ length: size }, (_, i) => ({ name: '', seat: i + 1, stack: aofInitStack, occupied: false }));
     if (initial?.players?.length) {
       initial.players.slice(0, 10).forEach((p) => {
         const idx = arr.findIndex((a) => a.seat === p.seat);
@@ -112,15 +115,16 @@ export default function SetupDialog({ initial, onSave, onClose }) {
   const [rebuyMaxRebuys, setRebuyMaxRebuys] = useState(initial?.rebuyRules?.maxRebuys ?? 1);
   const [bbaEarlyHalfAnte, setBbaEarlyHalfAnte] = useState(initial?.bbaEarlyHalfAnte || false);
   const [bbaEarlyHalfAnteLevel, setBbaEarlyHalfAnteLevel] = useState(initial?.bbaEarlyHalfAnteLevel ?? 2);
-  const [bulkStack, setBulkStack] = useState('');
+  const [bulkStack, setBulkStack] = useState(() => (isAllInOrFoldVariant(initial?.variant) ? String(aofDefaultStackBB(initial?.variant)) : ''));
   const [chipDenoms, setChipDenoms] = useState(() => {
     if (initial?.chipDenominations?.length) return initial.chipDenominations;
     return defaultDenomsFor(25);
   });
-  const [stackInBB, setStackInBB] = useState(initial?.stackInBB || false);
-  const [smallBlind, setSmallBlind] = useState(initial?.smallBlind ?? 25);
-  const [bigBlind, setBigBlind] = useState(initial?.bigBlind ?? 50);
-  const initBB = Number(initial?.bigBlind) || (initial?.mode === 'cash' ? 2 : 50);
+  const [stackInBB, setStackInBB] = useState(() => Boolean(initial?.stackInBB) || isAllInOrFoldVariant(initial?.variant));
+  const [x1000, setX1000] = useState(() => Boolean(initial?.scale1000));
+  const [smallBlind, setSmallBlind] = useState(initial?.smallBlind ?? (isAllInOrFoldVariant(initial?.variant) ? 1 : 25));
+  const [bigBlind, setBigBlind] = useState(initial?.bigBlind ?? (isAllInOrFoldVariant(initial?.variant) ? 2 : 50));
+  const initBB = Number(initial?.bigBlind) || (isAllInOrFoldVariant(initial?.variant) || initial?.mode === 'cash' ? 2 : 50);
   const [thirdBlind, setThirdBlind] = useState(initial?.thirdBlind ?? (initBB * 2));
   const [fourthBlind, setFourthBlind] = useState(initial?.fourthBlind ?? (initBB * 4));
   const [thirdBlindCustomized, setThirdBlindCustomized] = useState(initial?.thirdBlind != null);
@@ -133,6 +137,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
   const [shortHandedThreshold, setShortHandedThreshold] = useState(initial?.shortHandedThreshold ?? 5);
   const [cashBlindsTouched, setCashBlindsTouched] = useState(false);
   const [allowStraddle, setAllowStraddle] = useState(initial ? !!initial.allowStraddle : false);
+  const [straddleType, setStraddleType] = useState(initial?.straddleType || (initial?.allowStraddle ? 'utg' : 'none'));
   const [straddleAmount, setStraddleAmount] = useState(initial?.straddleAmount ?? '');
   const [allowMultiStraddle, setAllowMultiStraddle] = useState(initial?.allowMultiStraddle || false);
   const [mandatoryStraddle, setMandatoryStraddle] = useState(initial?.mandatoryStraddle || false);
@@ -151,7 +156,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
     const lowest = [...denoms].sort((a, b) => a - b)[0];
     return initIsBomb ? bombPotScheduleFor(lowest) : defaultScheduleFor(lowest, initial?.defaultStructureType || 'balanced');
   });
-  const omahaVariants = ['plo', 'plo5', 'plo6', 'plo8'];
+  const omahaVariants = ['plo', 'plo5', 'plo6', 'plo8', 'plo_aof'];
   const degenVariantLabels = {
     second_best: '2nd Best',
     three_two_one: '3-2-1',
@@ -160,6 +165,8 @@ export default function SetupDialog({ initial, onSave, onClose }) {
     pirate_poker: 'Pirate Poker',
     mandatory_3bet: 'Mandatory 3-Bet',
     mandatory_raise: 'Mandatory Raise',
+    nlh_aof: 'NLH AoF',
+    plo_aof: 'PLO AoF',
     red_river: 'Red River',
     win_button: 'Win the Button',
     deuces_wild: 'Deuces Wild',
@@ -170,12 +177,41 @@ export default function SetupDialog({ initial, onSave, onClose }) {
     const initV = !initial?.variant || initial.variant === 'holdem' ? 'nlh' : initial.variant;
     return omahaVariants.includes(initV) ? 'pl' : (initial?.gameType || 'nl');
   });
+  // Preset schedules are generated at base scale; when x1,000 is on, scale them
+  // up (as K/M strings) so the table matches the toggle and untoggling divides
+  // back to the original instead of 1/1000 of it.
+  const scaleSchedule = (sched) => {
+    if (!x1000) return sched;
+    const sc = (v) => {
+      if (v === '' || v == null) return v;
+      const n = parseAmount(v) ?? Number(v);
+      return n ? formatKM(n * 1000) : v;
+    };
+    return (sched || []).map((l) => (!l || l.type === 'break' || l.type === 'color_up') ? l : { ...l, smallBlind: sc(l.smallBlind), bigBlind: sc(l.bigBlind), ante: sc(l.ante) });
+  };
   const handleVariantChange = (v) => {
     const prevWasBomb = isBombPotVariant(variant);
     const nextIsBomb = isBombPotVariant(v);
     const validDenoms = chipDenoms.map(Number).filter((d) => d > 0);
     const lowest = validDenoms.length ? Math.min(...validDenoms) : 25;
     setVariant(v);
+    if (isAllInOrFoldVariant(v)) {
+      // AoF seats everyone at the tiny default stack (8 BB NLH / 4 BB PLO).
+      const defBB = String(aofDefaultStackBB(v));
+      setStackInBB(true);
+      setBulkStack(defBB);
+      setPlayers((prev) => prev.map((p) => ({ ...p, stack: defBB })));
+      setAllowStraddle(false);
+      setStraddleType('none');
+      setAllowMultiStraddle(false);
+      setMode('cash');
+      setSmallBlind(1);
+      setBigBlind(2);
+      setThirdBlind(4);
+      setFourthBlind(8);
+      setAnteType('none');
+      setAnteAmount(0);
+    }
     if (v === 'short_deck') {
       if (!anteAmount || Number(anteAmount) <= 0 || Number(anteAmount) === 50) {
         setAnteAmount(isCash ? 1 : 25);
@@ -193,7 +229,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
         const defAnte = isCash ? 5 : lowest;
         setAnteAmount(defAnte);
         setBombAmount(defAnte);
-        setSchedule(bombPotScheduleFor(lowest));
+        setSchedule(scaleSchedule(bombPotScheduleFor(lowest)));
       }
       return;
     }
@@ -205,9 +241,9 @@ export default function SetupDialog({ initial, onSave, onClose }) {
         setAnteAmount(CASH_DEFAULT.anteAmount);
       } else {
         setAnteType('bba');
-        const defSched = defaultScheduleFor(lowest, defaultStructureType);
+        const defSched = scaleSchedule(defaultScheduleFor(lowest, defaultStructureType));
         setSchedule(defSched);
-        setAnteAmount(Number(defSched[0]?.bigBlind) || 50);
+        setAnteAmount((parseAmount(defSched[0]?.bigBlind) ?? Number(defSched[0]?.bigBlind)) || 50);
       }
     }
     setGameType(omahaVariants.includes(v) ? 'pl' : 'nl');
@@ -287,13 +323,14 @@ export default function SetupDialog({ initial, onSave, onClose }) {
 
     return {
       mode, variant, gameType, currency, stackInBB: isBombVar ? false : stackInBB, seatCount,
+      playersRoster: players.filter((pl) => pl.occupied !== false).map((pl, idx) => ({ name: (pl.name || '').trim(), stack: pl.stack, seat: pl.seat || idx + 1 })),
       smallBlind: isBombVar ? 0 : smallBlind, bigBlind: isBombVar ? 0 : bigBlind, thirdBlind, fourthBlind,
       anteType: isBombVar ? 'traditional' : anteType, anteAmount,
       sbHalfAnteShortHanded, shortHandedThreshold,
       bbaEarlyHalfAnte, bbaEarlyHalfAnteLevel,
       smallBet, bigBet, flMaxRaises,
-      doubleBoard: variant === 'double_board_bomb_pot', allowStraddle: isBombVar ? false : allowStraddle,
-      allowMultiStraddle: isBombVar ? false : allowMultiStraddle, mandatoryStraddle,
+      doubleBoard: variant === 'double_board_bomb_pot', allowStraddle: isBombVar ? false : (straddleType !== 'none' && allowStraddle), straddleType: (isBombVar || !allowStraddle) ? 'none' : straddleType,
+      allowMultiStraddle: isBombVar ? false : (straddleType !== 'none' && allowStraddle && allowMultiStraddle), mandatoryStraddle,
       bombPot: isBombVar || bombPot, bombAmount: isBombVar ? (parseAmount(anteAmount) ?? Number(anteAmount) ?? bombAmount) : bombAmount,
       firstButton: firstButton === 'random' ? 'random' : Number(firstButton),
       levelMethod, levelValue,
@@ -374,6 +411,17 @@ export default function SetupDialog({ initial, onSave, onClose }) {
       setBulkStack(String(d.startingStack));
       setPlayers((prev) => prev.map((p) => ({ ...p, stack: String(d.startingStack) })));
     }
+    if (Array.isArray(d.playersRoster) && d.playersRoster.length) {
+      const roster = d.playersRoster;
+      const count = Math.min(10, Math.max(2, roster.length));
+      setSeatCount(count);
+      setPlayers((prev) => {
+        const arr = [...prev];
+        while (arr.length < count) arr.push({ name: '', seat: arr.length + 1, stack: '', occupied: true });
+        arr.length = count;
+        return arr.map((pl, i) => ({ ...pl, seat: i + 1, occupied: true, name: roster[i]?.name ?? pl.name, stack: roster[i]?.stack !== '' && roster[i]?.stack != null ? String(roster[i].stack) : pl.stack }));
+      });
+    }
     if (d.smallBlind != null) setSmallBlind(d.smallBlind);
     if (d.bigBlind != null) { setBigBlind(d.bigBlind); setCashBlindsTouched(true); }
     if (d.thirdBlind != null) setThirdBlind(d.thirdBlind);
@@ -389,6 +437,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
     if (d.flMaxRaises != null) setFlMaxRaises(d.flMaxRaises);
     if (d.doubleBoard != null) setDoubleBoard(d.doubleBoard);
     if (d.allowStraddle != null) setAllowStraddle(d.allowStraddle);
+    if (d.straddleType != null) { setStraddleType(d.straddleType); setAllowStraddle(d.straddleType !== 'none'); }
     if (d.straddleAmount != null) setStraddleAmount(d.straddleAmount);
     if (d.allowMultiStraddle != null) setAllowMultiStraddle(d.allowMultiStraddle);
     if (d.mandatoryStraddle != null) setMandatoryStraddle(d.mandatoryStraddle);
@@ -460,6 +509,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
   };
 
   const isCash = mode === 'cash';
+  const isAoFVariant = isAllInOrFoldVariant(variant);
   const isBombVariant = isBombPotVariant(variant);
   const isDoubleBombVariant = variant === 'double_board_bomb_pot';
   const isBBA = !isBombVariant && anteType === 'bba';
@@ -472,18 +522,21 @@ export default function SetupDialog({ initial, onSave, onClose }) {
   const isShortDeck = variant === 'short_deck';
   const schedFirstAnte = parseAmount(schedule[0]?.ante) ?? Number(schedule[0]?.ante) ?? 0;
   const effAnteBomb = isCash ? (parseAmount(anteAmount) ?? (Number(anteAmount) || 5)) : (schedFirstAnte || (parseAmount(anteAmount) ?? (Number(anteAmount) || 25)));
-  const effBB = isBombVariant ? effAnteBomb : (isCash ? Number(bigBlind || 0) : Number(schedule[0]?.bigBlind || bigBlind || 0));
+  const effBB = isBombVariant ? effAnteBomb : (isCash ? (parseAmount(bigBlind) ?? Number(bigBlind || 0)) : ((parseAmount(schedule[0]?.bigBlind) ?? Number(schedule[0]?.bigBlind)) || (parseAmount(bigBlind) ?? Number(bigBlind || 0))));
   const bb = effBB || (isCash ? 2 : 50);
   const smallestChip = !isCash && chipDenoms.length ? Math.min(...chipDenoms.map(Number).filter((d) => d > 0)) : effBB;
+  const dispChips = (v) => (x1000 ? formatKM(v) : String(Math.round(v)));
 
   useEffect(() => {
     if (isBombVariant) return;
-    if (isBBA || isBtnAnte) setAnteAmount(Number(bigBlind));
-    else if (isSBHalfAnte) setAnteAmount(Math.max(1, Math.round(Number(bigBlind) * 0.5)));
+    if (isBBA || isBtnAnte) setAnteAmount(parseAmount(bigBlind) ?? Number(bigBlind));
+    else if (isSBHalfAnte) setAnteAmount(Math.max(1, Math.round((parseAmount(bigBlind) ?? Number(bigBlind) ?? 0) * 0.5)));
   }, [isBombVariant, isBBA, isBtnAnte, isSBHalfAnte, bigBlind]);
 
   const handleModeChange = (newMode) => {
     if (newMode === mode) return;
+    // All-In or Fold is cash-only.
+    if (isAllInOrFoldVariant(variant)) return;
     setMode(newMode);
     if (isBombVariant) {
       setStackInBB(false);
@@ -517,7 +570,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
         return prev;
       });
       setAnteType('bba');
-      setAnteAmount(Number(schedule[0]?.bigBlind) || 50);
+      setAnteAmount((parseAmount(schedule[0]?.bigBlind) ?? Number(schedule[0]?.bigBlind)) || 50);
     }
   };
 
@@ -527,11 +580,67 @@ export default function SetupDialog({ initial, onSave, onClose }) {
     setPlayers((prev) => prev.map((p) => ({ ...p, stack: bulkStack })));
   };
 
+  // x1000: rewrite every chip-denominated field (blinds, antes, straddles,
+  // fixed-limit bets, chip stacks and the blind-structure table) x1000 or back,
+  // displayed in K/M so nobody has to type the zeros. All downstream parsing
+  // already understands "1K" / "1.5M" via parseAmount, so save logic is unchanged.
+  // BB-denominated stacks are left alone -- they scale with the blinds.
+  const handleScale1000 = (on) => {
+    setX1000(on);
+    const f = (v) => {
+      if (v === '' || v == null) return v;
+      const n = parseAmount(v);
+      if (n == null || isNaN(n)) return v;
+      return on ? formatKM(n * 1000) : String(Math.round((n / 1000) * 100) / 100);
+    };
+    setSmallBlind((v) => f(v));
+    setBigBlind((v) => f(v));
+    setThirdBlind((v) => f(v));
+    setFourthBlind((v) => f(v));
+    setAnteAmount((v) => f(v));
+    setSmallBet((v) => f(v));
+    setBigBet((v) => f(v));
+    setStraddleAmount((v) => f(v));
+    setMandatoryStraddleAmount((v) => f(v));
+    setMandatoryDoubleStraddleAmount((v) => f(v));
+    setBombAmount((v) => f(v));
+    setRebuyChips((v) => f(v));
+    setAddOnChips((v) => f(v));
+    setRebuyStackCapAmount((v) => f(v));
+    if (!stackInBB) {
+      setBulkStack((v) => f(v));
+      setPlayers((prev) => prev.map((pl) => ({ ...pl, stack: f(pl.stack) })));
+    }
+    setSchedule((prev) => (prev || []).map((l) => {
+      if (!l || l.type === 'break' || l.type === 'color_up') return l;
+      return { ...l, smallBlind: f(l.smallBlind), bigBlind: f(l.bigBlind), ante: f(l.ante) };
+    }));
+  };
+
   const applyQuickBB = (presetBB) => {
     const unitBB = effBB || (isCash ? 2 : 50);
-    const nextVal = (!isBombVariant && stackInBB) ? String(presetBB) : String(Math.round(presetBB * unitBB));
+    const nextVal = (!isBombVariant && stackInBB) ? String(presetBB) : (x1000 ? formatKM(presetBB * unitBB) : String(Math.round(presetBB * unitBB)));
     setBulkStack(nextVal);
     setPlayers((prev) => prev.map((p) => ({ ...p, stack: nextVal })));
+  };
+
+  // Chips <-> BB toggle converts the amounts already entered (bulk + per-player
+  // stacks) using the current big blind, instead of leaving the same digits
+  // meaning something completely different. Blanks stay blank (placeholders rule).
+  const handleStackUnitChange = (toBB) => {
+    if (toBB === stackInBB || isBombVariant) { setStackInBB(toBB); return; }
+    const unit = bb;
+    const conv = (v) => {
+      if (v === '' || v == null) return v;
+      const n = parseAmount(v);
+      if (n == null || isNaN(n) || !unit) return v;
+      if (toBB) return String(Math.round((n / unit) * 100) / 100);
+      const c = Math.round(n * unit * 100) / 100;
+      return x1000 ? formatKM(c) : String(c);
+    };
+    setBulkStack((v) => conv(v));
+    setPlayers((prev) => prev.map((p) => ({ ...p, stack: conv(p.stack) })));
+    setStackInBB(toBB);
   };
 
   const adjustSeats = (delta) => {
@@ -631,7 +740,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
       let s = parseAmount(val);
       if (s == null) s = Number(val);
       const blank = s == null || isNaN(s) || s <= 0;
-      if (!isBombVariant && stackInBB) return (blank ? 100 : s) * bb;
+      if (!isBombVariant && stackInBB) return (blank ? (isAllInOrFoldVariant(variant) ? aofDefaultStackBB(variant) : 100) : s) * bb;
       if (isBombVariant) return blank ? (isCash ? 100 * bombLvl1Ante : 200 * smallestChip) : s;
       return blank ? (isShortDeck ? 100 * effAnte : 100 * bb) : s;
     };
@@ -639,6 +748,12 @@ export default function SetupDialog({ initial, onSave, onClose }) {
       const fbVal = (!isBombVariant && !isShortDeck && anteType === 'four_blinds') ? (parseAmount(fourthBlind) ?? Number(fourthBlind) ?? (bb * 4)) : 0;
       const highestBlind = Math.max(bb, tbVal || 0, fbVal || 0);
       const finalPlayers = occupiedPlayers.map((p) => ({ ...p, name: (p.name || '').trim() || `Player ${p.seat}`, stack: toChips(p.stack) }));
+      if (isCash) {
+        occupiedPlayers.forEach((p, idx) => {
+          const nm = (p.name || '').trim() || `Player ${p.seat || idx + 1}`;
+          upsertProfile(nm, { usualBuyIn: p.stack, stackInBB: !isBombVariant && stackInBB, notes: p.notes });
+        });
+      }
       const determinedStartingStack = initial?.startingStack || (finalPlayers.length ? finalPlayers[0].stack : (bulkStack ? toChips(bulkStack) : (isBombVariant ? 200 * smallestChip : 100 * bb)));
 
       const finalVariant = variant;
@@ -650,7 +765,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
 
       onSave({
       sessionName: sessionName.trim() || undefined,
-      mode,
+      mode: isAoFVariant ? 'cash' : mode,
       variant: finalVariant,
       isGoMode,
       stackRounding,
@@ -658,6 +773,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
       gameType: finalGameType,
       currency: sym,
       stackInBB: !isBombVariant && stackInBB,
+      scale1000: x1000,
       tableSize: isCash ? occupiedPlayers.length : seatCount,
       players: finalPlayers,
       smallBlind: sb,
@@ -667,10 +783,12 @@ export default function SetupDialog({ initial, onSave, onClose }) {
       smallBet: isFL ? (parseAmount(smallBet) ?? Number(smallBet)) : undefined,
       bigBet: isFL ? (parseAmount(bigBet) ?? Number(bigBet)) : undefined,
       flMaxRaises: isFL ? Number(flMaxRaises) : undefined,
-      anteType: isBombVariant ? 'traditional' : isShortDeck ? 'btn_ante' : anteType,
+      anteType: isAoFVariant ? 'none' : isBombVariant ? 'traditional' : isShortDeck ? 'btn_ante' : anteType,
       sbHalfAnteShortHanded: (isBombVariant || isShortDeck) ? false : (anteType === 'bba' ? sbHalfAnteShortHanded : false),
       shortHandedThreshold: Number(shortHandedThreshold) || 5,
-      anteAmount: isBombVariant
+      anteAmount: isAoFVariant
+        ? 0
+        : isBombVariant
         ? bombLvl1Ante
         : isShortDeck
         ? effAnte
@@ -685,9 +803,10 @@ export default function SetupDialog({ initial, onSave, onClose }) {
         : 0,
       doubleBoard: isDoubleBombVariant,
       baseDoubleBoard: isDoubleBombVariant,
-      allowStraddle: (isBombVariant || isShortDeck) ? false : (isCash && !isFL && allowStraddle),
-      straddleAmount: isCash && !isFL && !isBombVariant && allowStraddle ? (highestBlind * 2) : (bb * 2),
-      allowMultiStraddle: (isBombVariant || isShortDeck) ? false : (isCash && !isFL && allowMultiStraddle),
+      allowStraddle: (isAoFVariant || isBombVariant || isShortDeck) ? false : (isCash && !isFL && straddleType !== 'none'),
+      straddleType: (isAoFVariant || isBombVariant || isShortDeck || !isCash || isFL) ? 'none' : straddleType,
+      straddleAmount: isCash && !isFL && !isBombVariant && !isAoFVariant && straddleType !== 'none' ? (highestBlind * 2) : (bb * 2),
+      allowMultiStraddle: (isAoFVariant || isBombVariant || isShortDeck) ? false : (isCash && !isFL && straddleType !== 'none' && allowMultiStraddle),
       mandatoryStraddle: false,
       mandatoryStraddleAmount: undefined,
       mandatoryDoubleStraddle: false,
@@ -830,7 +949,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
 
         <div className="flex flex-wrap items-center gap-4 mb-5">
           <div className="flex rounded-lg border border-[#2a2f37] overflow-hidden">
-            <button onClick={() => handleModeChange('tournament')} className={`px-4 py-2 text-sm cursor-pointer ${mode === 'tournament' ? 'bg-[#4a5a4a] text-white' : 'bg-[#15181d] text-slate-300'}`}>Tournament</button>
+            <button onClick={() => handleModeChange('tournament')} disabled={isAoFVariant} title={isAoFVariant ? 'All-In or Fold is a cash game only' : undefined} className={`px-4 py-2 text-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${mode === 'tournament' ? 'bg-[#4a5a4a] text-white' : 'bg-[#15181d] text-slate-300'}`}>Tournament</button>
             <button onClick={() => handleModeChange('cash')} className={`px-4 py-2 text-sm cursor-pointer ${mode === 'cash' ? 'bg-[#4a5a4a] text-white' : 'bg-[#15181d] text-slate-300'}`}>Cash</button>
           </div>
           <select
@@ -932,17 +1051,21 @@ export default function SetupDialog({ initial, onSave, onClose }) {
               </div>
               <div className="flex flex-wrap items-center gap-2 ml-auto">
                 <span className="text-xs text-slate-400">Set all stacks</span>
+                <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer" title="Multiply blinds, antes and stacks by 1,000 (shown as K/M)">
+                  <input type="checkbox" checked={x1000} onChange={(e) => handleScale1000(e.target.checked)} className="accent-amber-400" />
+                  ×1,000
+                </label>
                 {stackUnit && <span className="text-xs text-slate-400">{stackUnit}</span>}
                 <input
                   type="text"
                   inputMode="decimal"
                   value={bulkStack}
                   onChange={(e) => setBulkStack(e.target.value)}
-                  placeholder={!isBombVariant && stackInBB ? '100' : String(isBombVariant ? 100 * effAnteBomb : 100 * effBB)}
+                  placeholder={!isBombVariant && stackInBB ? '100' : dispChips(isBombVariant ? 100 * effAnteBomb : 100 * effBB)}
                   className="w-24 rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-1.5 text-white text-sm text-left font-mono"
                 />
                 <button onClick={applyBulk} className="rounded-md bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-3 py-1.5 cursor-pointer">Apply to all</button>
-                {!isBombVariant && (
+                {!isBombVariant && !isAoFVariant && (
                   <>
                     <div className="flex items-center gap-1">
                       {[25, 50, 100, 150, 200].map((bbPreset) => (
@@ -960,7 +1083,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                     <div className="inline-flex rounded-lg bg-[#15181d] p-0.5 border border-[#2a2f37]">
                       <button
                         type="button"
-                        onClick={() => setStackInBB(false)}
+                        onClick={() => handleStackUnitChange(false)}
                         className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
                           !stackInBB ? 'bg-[#4a5a4a] text-white' : 'text-slate-400 hover:text-white'
                         }`}
@@ -969,7 +1092,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setStackInBB(true)}
+                        onClick={() => handleStackUnitChange(true)}
                         className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
                           stackInBB ? 'bg-[#4a5a4a] text-white' : 'text-slate-400 hover:text-white'
                         }`}
@@ -981,6 +1104,11 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                 )}
               </div>
             </div>
+            {isCash && (
+              <datalist id="player-profile-names">
+                {listProfiles().map((prof) => (<option key={prof.id} value={prof.name} />))}
+              </datalist>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-5">
               {players.map((p, i) => (
                 <div key={i} className="rounded-lg border p-3 border-[#2a2f37] bg-[#15181d]">
@@ -999,7 +1127,23 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                   </div>
                   <input
                     value={p.name}
-                    onChange={(e) => updatePlayer(i, 'name', e.target.value)}
+                    list={isCash ? 'player-profile-names' : undefined}
+                    onChange={(e) => {
+                      const nm = e.target.value;
+                      updatePlayer(i, 'name', nm);
+                      if (isCash) {
+                        const prof = findProfile(nm);
+                        if (prof && (!p.stack || !p.notes)) {
+                          setPlayers((prev) => prev.map((x, xi) => {
+                            if (xi !== i) return x;
+                            const nx = { ...x };
+                            if (!x.stack && prof.usualBuyIn !== '' && prof.usualBuyIn != null) nx.stack = String(prof.usualBuyIn);
+                            if (!x.notes && prof.notes) nx.notes = prof.notes;
+                            return nx;
+                          }));
+                        }
+                      }
+                    }}
                     placeholder={`Player ${p.seat || (i + 1)}`}
                     className="w-full rounded-md bg-[#1e2227] border border-[#2a2f37] px-3 py-2 text-white text-sm mb-2 focus:outline-none focus:border-[#4a5a4a] placeholder:text-slate-500"
                   />
@@ -1011,10 +1155,19 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                       inputMode="decimal"
                       value={p.stack}
                       onChange={(e) => updatePlayer(i, 'stack', e.target.value)}
-                      placeholder={String(!isBombVariant && stackInBB ? 100 : (100 * effBB))}
+                      placeholder={!isBombVariant && stackInBB ? '100' : dispChips(100 * effBB)}
                       className="flex-1 rounded-md bg-[#1e2227] border border-[#2a2f37] px-3 py-2 text-white text-sm focus:outline-none focus:border-[#4a5a4a] placeholder:text-slate-500 font-mono"
                     />
                   </div>
+                  {isCash && (
+                    <textarea
+                      value={p.notes || ''}
+                      onChange={(e) => updatePlayer(i, 'notes', e.target.value)}
+                      placeholder="Notes (e.g. calls down light, hates straddles)…"
+                      rows={2}
+                      className="w-full rounded-md bg-[#1e2227] border border-[#2a2f37] px-3 py-2 text-white text-sm mt-2 focus:outline-none focus:border-[#4a5a4a] placeholder:text-slate-500 resize-y"
+                    />
+                  )}
                 </div>
               ))}
             </div>
@@ -1135,6 +1288,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                       />
                     </div>
                   )}
+                  {!isAoFVariant && (
                   <div className="min-w-[160px] flex-1">
                     <label className="text-xs text-slate-400 block mb-1">Ante / Blind Structure</label>
                     <select
@@ -1171,7 +1325,8 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                       <option value="four_blinds">4 blinds</option>
                     </select>
                   </div>
-                  {anteType !== 'three_blinds' && anteType !== 'four_blinds' && (
+                  )}
+                  {!isAoFVariant && anteType !== 'three_blinds' && anteType !== 'four_blinds' && (
                     <div className="flex-1 min-w-[120px]">
                       <label className="text-xs text-slate-400 block mb-1">Ante amount</label>
                       <input
@@ -1251,11 +1406,29 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                 <span className="text-[11px] text-slate-500">e.g. 3 – 4-bet is the cap</span>
               </div>
             )}
-            {!isBombVariant && !isShortDeck && (
+            {!isBombVariant && !isShortDeck && !isAoFVariant && (
               <div className="rounded-lg border border-[#2a2f37] bg-[#15181d] p-3 mb-4 space-y-2.5">
                 <div className="text-xs font-semibold text-slate-300">Straddle Settings</div>
-                <ToggleRow label="Allow straddle (UTG)" checked={allowStraddle} onChange={setAllowStraddle} />
-                <ToggleRow label="Allow re-straddle" checked={allowMultiStraddle} onChange={setAllowMultiStraddle} disabled={!allowStraddle} />
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-slate-400 whitespace-nowrap">Straddle</span>
+                  <div className="flex gap-1 flex-wrap">
+                    {[['none', 'No straddle'], ['utg', 'Straddle (UTG)'], ['mississippi', 'Mississippi']].map(([val, lbl]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => { setStraddleType(val); setAllowStraddle(val !== 'none'); }}
+                        className={`px-2.5 py-1.5 rounded-md text-xs font-semibold border cursor-pointer transition-colors ${
+                          straddleType === val
+                            ? 'bg-amber-600/30 border-amber-500 text-amber-200'
+                            : 'bg-[#1c2026] border-[#2a2f37] text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <ToggleRow label="Allow re-straddle" checked={allowMultiStraddle} onChange={setAllowMultiStraddle} disabled={straddleType === 'none'} />
               </div>
             )}
           </>
@@ -1356,8 +1529,8 @@ export default function SetupDialog({ initial, onSave, onClose }) {
           };
 
           const buildPresetSchedule = (lowest, presetType) => {
-            if (isBombVariant) return bombPotScheduleFor(lowest);
-            return defaultScheduleFor(lowest, presetType);
+            if (isBombVariant) return scaleSchedule(bombPotScheduleFor(lowest));
+            return scaleSchedule(defaultScheduleFor(lowest, presetType));
           };
 
           const handleDenomsChange = (newDenoms) => {
@@ -1375,7 +1548,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
 
           const handleGenerateBlindStructure = () => {
             setLevelValue(genLevelDurationUnits);
-            setSchedule(schedulePlan.schedule);
+            setSchedule(scaleSchedule(schedulePlan.schedule));
           };
 
           const curDurMins = Number(desiredDurationMinutes) || 0;
@@ -1459,10 +1632,14 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                   </div>
                   <div className="flex flex-wrap items-center gap-2 ml-auto">
                     <span className="text-xs text-slate-400">Set all stacks</span>
+                <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer" title="Multiply blinds, antes and stacks by 1,000 (shown as K/M)">
+                  <input type="checkbox" checked={x1000} onChange={(e) => handleScale1000(e.target.checked)} className="accent-amber-400" />
+                  ×1,000
+                </label>
                     {stackUnit && <span className="text-xs text-slate-400">{stackUnit}</span>}
-                    <input type="text" inputMode="decimal" value={bulkStack} onChange={(e) => setBulkStack(e.target.value)} placeholder={!isBombVariant && stackInBB ? '100' : String(200 * smallestChip)} className="w-24 rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-1.5 text-white text-sm text-left font-mono" />
+                    <input type="text" inputMode="decimal" value={bulkStack} onChange={(e) => setBulkStack(e.target.value)} placeholder={!isBombVariant && stackInBB ? '100' : dispChips(200 * smallestChip * (x1000 ? 1000 : 1))} className="w-24 rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-1.5 text-white text-sm text-left font-mono" />
                     <button type="button" onClick={applyBulk} className="rounded-md bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-3 py-1.5 cursor-pointer">Apply to all</button>
-                    {!isBombVariant && (
+                    {!isBombVariant && !isAoFVariant && (
                       <>
                         <div className="flex items-center gap-1">
                           {[25, 50, 100, 150, 200].map((bbPreset) => (
@@ -1480,7 +1657,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                         <div className="inline-flex rounded-lg bg-[#15181d] p-0.5 border border-[#2a2f37]">
                           <button
                             type="button"
-                            onClick={() => setStackInBB(false)}
+                            onClick={() => handleStackUnitChange(false)}
                             className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
                               !stackInBB ? 'bg-[#4a5a4a] text-white' : 'text-slate-400 hover:text-white'
                             }`}
@@ -1489,7 +1666,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                           </button>
                           <button
                             type="button"
-                            onClick={() => setStackInBB(true)}
+                            onClick={() => handleStackUnitChange(true)}
                             className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
                               stackInBB ? 'bg-[#4a5a4a] text-white' : 'text-slate-400 hover:text-white'
                             }`}
@@ -1526,7 +1703,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                               inputMode="decimal"
                               value={p.stack}
                               onChange={(e) => updatePlayer(i, 'stack', e.target.value)}
-                              placeholder={String(stackInBB ? 100 : (200 * smallestChip))}
+                              placeholder={stackInBB ? '100' : dispChips(200 * smallestChip * (x1000 ? 1000 : 1))}
                               className="flex-1 rounded-md bg-[#1e2227] border border-[#2a2f37] px-3 py-2 text-white text-sm focus:outline-none focus:border-[#4a5a4a] placeholder:text-slate-500 font-mono"
                             />
                           </div>
@@ -2170,7 +2347,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                   </div>
                 </div>
 
-                <BlindScheduleEditor schedule={strippedSchedule} onChange={setSchedule} anteType={anteType} chipDenominations={chipDenoms} allowBreaks={!isGoMode} isBombPot={isBombVariant} shortDeck={isShortDeck} />
+                <BlindScheduleEditor schedule={strippedSchedule} onChange={setSchedule} anteType={anteType} chipDenominations={chipDenoms} allowBreaks={!isGoMode} isBombPot={isBombVariant} shortDeck={isShortDeck} scale1000={x1000} />
 
                 <div className="rounded-xl border border-emerald-500/30 bg-[#141c18] p-3.5 shadow-sm">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400 mb-2 flex items-center gap-1.5">

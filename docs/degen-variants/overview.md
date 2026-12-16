@@ -1,6 +1,6 @@
 # Degen Variants Overview
 
-Degen Variants are 12 No-Limit Hold'em house games with extra rules — wild deuces, extra streets, exposed cards, mandatory aggression, always-on bomb pots.
+Degen Variants are 14 house games with extra rules — wild deuces, extra streets, exposed cards, mandatory aggression, always-on bomb pots, and All-In or Fold.
 
 ## Launching
 1. **Start Poker → Degen Variants (NLH)**.
@@ -9,13 +9,14 @@ Degen Variants are 12 No-Limit Hold'em house games with extra rules — wild deu
    - **Bomb Pots**: Bomb Pot, Double Board Bomb Pot
    - **Extra Information**: Naked Hold'em, Pirate Poker
    - **Mandatory Action**: Mandatory 3-Bet, Mandatory Raise
+   - **All-In or Fold**: NLH AoF, PLO AoF
 3. Finish **Structure setup** (cash or tournament, 2–10 seats, blinds, stacks) and start.
 
 During a cash game you can also switch variants from **Advanced → Variant & side games**.
 
 ## Where they work
-- **Action Tracker**: all 12, with their own board prompts, discard/expose steps, showdown rules and equity.
+- **Action Tracker**: all 14, with their own board prompts, discard/expose steps, showdown rules and equity.
 - **GO Mode**: not supported; these variants need live table tracking.
-- Cash side games (Kill Pot, 7-2, Stand Up / Nit Game) and Temp Game rotations are separate — see [Variant Settings & Side Games](variant-settings.md).
+- Cash side games (Kill Pot, 7-2, Stand Up / Nit Game) are separate — see [Variant Settings & Side Games](variant-settings.md). There is no Temp Game rotation anymore; Bomb Pot is the only degen “temp game” you can run one-off from **Advanced → Bomb pot**.
 
 See [Supported Variants](supported-variants.md) for the rules of each game.

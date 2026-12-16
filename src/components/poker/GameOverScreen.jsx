@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { FileSpreadsheet, Loader2, ExternalLink, Trophy, Spade } from 'lucide-react';
 import { useSession } from '@/lib/sessionStore';
-import { exportHandsToGoogleSheet, exportHandsToCSV } from '@/lib/googleSheetsExport';
+import { exportHandsToGoogleSheet, exportHandsToCSV, exportHandsToXlsx } from '@/lib/googleSheetsExport';
+import SettleUpScreen from '@/components/poker/SettleUpScreen';
 import { Download } from 'lucide-react';
 
 export default function GameOverScreen({ gameOver, isCash, onNewSession }) {
@@ -24,6 +25,14 @@ export default function GameOverScreen({ gameOver, isCash, onNewSession }) {
       setError(e?.message || 'Export failed.');
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleExportXlsx = async () => {
+    try {
+      await exportHandsToXlsx(hands, { hideAmounts: Boolean(session.hideAmounts) });
+    } catch (e) {
+      setError(e?.message || 'Export to Excel failed.');
     }
   };
 
@@ -90,6 +99,16 @@ export default function GameOverScreen({ gameOver, isCash, onNewSession }) {
           );
         })()}
 
+        {isCash && (
+          <div className="mb-6 rounded-xl border border-[#2a2f37] bg-[#15181d] p-4">
+            <SettleUpScreen
+              plain
+              activePlayers={gameOver?.remaining || []}
+              currency={session.currency || session.config?.currency || ''}
+            />
+          </div>
+        )}
+
         {hands.length > 0 && (
           <div className="mb-6 space-y-2.5">
             <div className="flex items-center justify-center gap-2 flex-wrap">
@@ -98,6 +117,14 @@ export default function GameOverScreen({ gameOver, isCash, onNewSession }) {
                 className="rounded-xl bg-blue-700 hover:bg-blue-600 text-white px-4 py-2 flex items-center gap-1.5 font-semibold text-xs cursor-pointer transition-colors shadow-md"
               >
                 <Download size={14} /> Export CSV
+              </button>
+              <button
+                onClick={handleExportXlsx}
+                title="Download a formatted .xlsx (open in Google Sheets — no sign-in needed)"
+                className="rounded-xl bg-teal-700 hover:bg-teal-600 text-white px-4 py-2 flex items-center gap-1.5 font-semibold text-xs cursor-pointer transition-colors shadow-md"
+              >
+                <FileSpreadsheet size={14} />
+                Export Excel (.xlsx)
               </button>
               <button
                 onClick={handleExport}

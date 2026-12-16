@@ -3,7 +3,7 @@
 Hole cards, boards, side pots, showdowns and manual awards.
 
 ## Cards
-- **Hole cards**: click a seat's card slots at any time to open the card picker. Cards already on the table cannot be picked twice.
+- **Hole cards**: click a seat's card slots at any time to open the card picker. All 52 cards are shown at once — tap one directly (no rank-then-suit steps). Glued typing (`AsKd2c`), entering several streets at once, and voice card entry (including suited runs such as “queen ten of diamonds”) also work; see [Recording Actions](recording-actions.md#card-entry). Cards already on the table cannot be picked twice.
 - **Board**: when a betting round ends with two or more players active, enter the next street: 3 cards on the flop, then 1 for the turn and river (more for Ocean, Red River and 3-2-1).
 - **Showdown**: enter cards for any remaining player who has not shown yet; the tracker evaluates the result.
 - **All-in hands**: **All-In View** opens once all betting is complete, not while players are still deciding.
@@ -20,16 +20,17 @@ Cash-game all-ins before the river can run it once, twice or three times. Each b
 - **Crazy Pineapple**: after the flop betting round, the discard prompt asks which card each remaining player throws away.
 - **Pineapple** (before the flop) and **Lazy Pineapple** (river) discards are handled automatically in GO Mode; in Action Tracker you select the discarded card when the hand reaches that point.
 
-## Bomb pots and temp games
-- **Advanced → Bomb pot** — run a bomb pot this hand or next, with 1–3 boards and a custom ante.
-- **Advanced → Temp Game** — schedule another variant or limit for this hand, next hand, every N hands or specific hands, then revert to the base game.
+## Bomb pots
+- **Advanced → Bomb pot** — run a bomb pot this hand or next, with 1–3 boards and a custom ante. Bomb Pot is the only remaining degen “temp game”; the old Temp Game scheduling option was removed.
+- In All-In or Fold games, after every hand a modal asks who is rebuying (a rebuy adds one starting stack) and who is ratholing back down to exactly the starting stack; **All busts rebuy** covers everyone who busted. See [Supported Variants](../degen-variants/supported-variants.md#all-in-or-fold).
 
 ## Ending a hand or moving levels
 - **Advanced → End hand** settles the current pot manually or starts the next hand.
 - In tournaments: pause/resume, nudge the clock, **Next level**, **Pre-plan next** at the end of the schedule, **Set level**, or open **Structure setup**.
 
 ## Ending a session
-**Advanced → End session**:
+**Advanced → End session** (in cash games, **End session** opens the settle-up screen first):
+- **Settle up** — bought-in (initial buy-ins + rebuys) vs cashed-out per player from the cash ledger, plus the list of payments that square everyone up. The ledger persists with the session, so totals should balance to zero; see [Session Management](session-management.md).
 - **Save for later** — archive the session (cloud too when signed in); the tournament clock freezes while away.
 - **Discard session** — end without keeping it active.
 - **Continue playing** — back to the table.

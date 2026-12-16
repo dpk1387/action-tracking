@@ -5,7 +5,7 @@ Seats, chips, late registration, re-entries, rebuys and bustouts during a sessio
 ## Cash games
 **Rebuy / Cash out** in the toolbar:
 - **Rebuy / Top up** — add chips to an active player or give a busted player a fresh stack; 100 BB and match-big-stack shortcuts are offered. Applied immediately between hands.
-- **Cash out** — removes the player and records their final stack. Cashouts always take the full stack (no ratholing).
+- **Cash out** — removes the player and records their final stack. Cashouts always take the full stack (no ratholing) — except in All-In or Fold, where after each hand you rathole back down to exactly the starting stack (not more, not less); see [Supported Variants](../degen-variants/supported-variants.md#all-in-or-fold).
 
 **Advanced → Add player**: name, starting stack (default 100 × BB) and **Seat left of**; joins on the next hand. Up to 10 players.
 

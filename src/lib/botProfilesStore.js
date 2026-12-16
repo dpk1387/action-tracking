@@ -2,6 +2,9 @@
 // 250 hands are simulated once as a baseline, then real hands you play with it
 // are appended and push out the baseline after 600 played hands (850 window).
 import { handTally, countsToRow, sumRows, summarizeStats, simulateStyleStats } from '@/lib/botStats';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from './firebaseClient';
+import { cloudUpsert, cloudFetchMine } from './cloudSync';
 
 const STORAGE_KEY = 'poker_bot_profiles_v5';
 const MAX_WINDOW = 850;
@@ -11,6 +14,7 @@ const WRITE_DELAY_MS = 500;
 
 let cache = null;
 let writeTimer = null;
+const cloudPushedAt = {};
 const listeners = new Set();
 
 function readAll() {
@@ -46,6 +50,16 @@ function flush() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cache)); } catch (__) { /* give up quietly */ }
   }
   listeners.forEach((fn) => fn());
+  // Mirror profiles changed since the last cloud push (by updatedAt).
+  if (auth.currentUser) {
+    Object.entries(cache.profiles).forEach(([id, rec]) => {
+      const upd = Number(rec?.updatedAt) || 0;
+      if (upd > (cloudPushedAt[id] || 0)) {
+        cloudPushedAt[id] = upd;
+        cloudUpsert('bot_profiles', id, { ...rec, profileId: id });
+      }
+    });
+  }
 }
 
 function scheduleWrite() {
@@ -132,3 +146,43 @@ export function profileHandCount(profileId) {
 }
 
 export { MAX_WINDOW, BASELINE_HANDS };
+
+export async function syncRemoteBotProfiles() {
+  if (!auth.currentUser) return;
+  const remote = await cloudFetchMine('bot_profiles');
+  // Claim local profiles even when the account has none yet.
+  const data = readAll();
+  const remoteIds = new Set();
+  let changed = false;
+  remote.forEach((r) => {
+    const id = r.profileId || r.id;
+    if (!id) return;
+    remoteIds.add(id);
+    const local = data.profiles[id];
+    if (!local || (Number(r.updatedAt) || 0) > (Number(local.updatedAt) || 0)) {
+      const { userId, userEmail, ...rest } = r;
+      data.profiles[id] = rest;
+      cloudPushedAt[id] = Number(r.updatedAt) || 0;
+      changed = true;
+    }
+  });
+  Object.keys(data.profiles).forEach((id) => {
+    if (!remoteIds.has(id)) cloudPushedAt[id] = 0;
+  });
+  if (changed) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (_) {}
+    listeners.forEach((fn) => fn());
+  }
+  // Push anything not yet in the cloud (claims local profiles).
+  if (auth.currentUser) {
+    Object.entries(data.profiles).forEach(([id, rec]) => {
+      const upd = Number(rec?.updatedAt) || 0;
+      if (upd > (cloudPushedAt[id] || 0)) {
+        cloudPushedAt[id] = upd;
+        cloudUpsert('bot_profiles', id, { ...rec, profileId: id });
+      }
+    });
+  }
+}
+
+onAuthStateChanged(auth, (user) => { if (user) syncRemoteBotProfiles(); });

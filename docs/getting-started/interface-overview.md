@@ -4,7 +4,7 @@
 - **Start Poker** — choose Action Tracker, GO Mode, Degen Variants, or Play Bots.
 - **Tournament Director** — open the clock, or the tournament manager if events already exist.
 - Tabs: **In Progress**, **Complete Sessions**, **Bot Sessions**, **Hand Histories**.
-- Signed-in users see cloud sessions; guests see local ones.
+- Signed-in users see cloud sessions synced to their account; guests see local ones. Signing in saves data to your account (an owner-scoped cloud mirror of the local stores) instead of keeping it only in this browser.
 
 ## Action Tracker table
 Top toolbar:
@@ -13,7 +13,7 @@ Top toolbar:
 - **Rebuy / Cash out** (cash) or **Pause / Resume** (tournaments).
 - **Hand history**, **Settings**, **Full screen**, and the **Advanced** menu.
 
-The **Advanced** menu holds Compact Mode, Share & TV, Variant & side games, Temp Game, Add player, Bomb pot, tournament controls (late reg, re-entry, rebuy/add-on, structure setup, clock controls, level jumps), End hand and End session.
+The **Advanced** menu holds Compact Mode, Share & TV, Variant & side games, Add player, Bomb pot, tournament controls (late reg, re-entry, rebuy/add-on, structure setup, clock controls, level jumps), End hand and End session. (There is no Temp Game menu item; Bomb Pot is the remaining one-off degen game — see [Managing Hands](../action-tracking/managing-hands.md).)
 
 Table:
 - Seats show name, position badge, stack, last action, and hole cards.
@@ -22,8 +22,8 @@ Table:
 
 Action recorder (when a player is on the clock):
 - **Fold**, **Check/Call**, **Min**, chips box, **Raise/Bet**, **All in/Pot**, plus a **Straddle** button when available.
-- Preflop multiplier shortcuts sit left of the chips box; postflop fraction-of-pot buttons fill the box.
-- On phones the recorder stacks under the table and uses an on-screen keypad instead of the OS keyboard.
+- Preflop multiplier shortcuts sit left of the chips box. Voice control (toggle mic) and Help mode (❓) also live in the recorder; see [Recording Actions](../action-tracking/recording-actions.md).
+- On phones the recorder stacks under the table and uses an on-screen keypad; digits, `.`, `K`, and backspace also work from a physical keyboard without clicking the chips box first.
 
 ## Compact Mode
 **Advanced → Compact Mode** shows a condensed stack strip, pot/street header, inline card slots and the keypad with the same action buttons. **Full view** returns to the table.
