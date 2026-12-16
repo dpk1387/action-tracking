@@ -1,6 +1,6 @@
 # Version History
 
-## 2026-12-15 — AoF, Mississippi Straddle, Voice & Card Entry, Exports, Saved Cash Structures
+## 1.12.0 — 2026-12-15 — AoF, Mississippi Straddle, Voice & Card Entry, Exports, Saved Cash Structures
 - **All-In or Fold**: NLH AoF and PLO AoF degen variants (cash only; Fold/All-In only, `F` / `Shift+A` / `Ctrl+Z`, post-hand rebuy/rathole modal, **All busts rebuy**); Bomb Pot is now the only degen temp game.
 - **Straddles**: Mississippi straddle (button priority, straddler acts last preflop) alongside UTG; straddle settings order and Straddle button placement updated.
 - **Voice control**: toggle mic with whole-utterance grammar (fold/check/call/all-in/bet/raise amounts, spoken numbers, K/M/B); fraction-of-pot voice sizing removed. **Card entry**: all 52 cards at once, glued typing, suited-run voice entry in the 12 main variants, per-player 🎤 in the all-in panel.
@@ -9,8 +9,13 @@
 - **Accounts**: sign-in saves data to your account via an owner-scoped cloud mirror; the local-only fallback user was removed. Note: `firestore.rules` must be deployed by the project owner for sync to work.
 - **Exports**: hand history now offers .txt, CSV, Excel (.xlsx), and Google Sheets; spreadsheet exports include Hands + Stats tabs and a Notes tab when profiles have notes (21px rows, 11pt).
 - **End of cash games**: settle-up screen from the cash ledger; hand-history **Stack graph** per player.
-- **Help mode** (❓, remembered): sizing translator (% of pot / BB), pot odds, and M/effective M — arithmetic only, no hand advice.
+- **Help mode** (❓, remembered): effective M, effective stack, and SPR — arithmetic only, no hand advice.
 - **GO Mode**: menu labels PLO4/PLO5/PLO6/PLO8 (Hi/Lo); K/M bet display when the smallest chip is ≥100 (M-only from 100K).
+- **Keypad**: `M` means million when the amount box has something in it and min-raise when empty; `B` is billion.
+- **Recorder**: Voice and Help toggles now sit inline in the betting layout; the Hand Histories home tab was removed (histories still export from a session).
+- **Help mode (continued)**: every player's tag shows their effective M; pot odds under the board as a ratio plus percent (e.g. 3:1 (25%)) next to SPR; the lowest live stack is highlighted. Effective M = M × (players/10), or stack ÷ 2.5 BB under a big-blind ante.
+- **Play Bots**: choose No-Limit Hold'em or Pot-Limit Omaha in setup.
+- **Equity**: packed fast evaluators and a cost-aware iteration cap — PLO6 and Deuces Wild all-ins no longer stall the runout.
 
 ## 1.11.0 — PokerStars Export, Sheet Structures and Short Deck
 - **PokerStars `.txt` export** for every mode (Action Tracker, GO, Degen, Bots), alongside CSV and Google Sheets.

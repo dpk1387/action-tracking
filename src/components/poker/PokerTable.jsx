@@ -316,14 +316,6 @@ export default function PokerTable({
         const isLastActionOnly = actionDisplayMode === 'last_action' || actionDisplayMode === 'last_only';
         const lastActionPlayerName = getLastActionPlayerName(hand);
         const displayLaText = isLastActionOnly ? (p.name === lastActionPlayerName ? laText : '') : laText;
-        const betPct = (() => {
-          if (!helpMode || !la) return null;
-          const bc = Number(la.betChips) || 0;
-          const pb = Number(la.potBefore) || 0;
-          if (!(bc > 0 && pb > 0)) return null;
-          return Math.round((bc / pb) * 100);
-        })();
-        const displayLaTextPct = displayLaText; // bet % renders on its own line below the pill (tag is too narrow for "Bet 1,000 (40%)")
         const isLongStatus = displayLaText === 'Waiting for the rest of the players';
         const showBetChip = isLastActionOnly ? (p.name === lastActionPlayerName) : true;
 
@@ -435,17 +427,10 @@ export default function PokerTable({
                         ? 'bg-zinc-900 text-slate-500'
                         : 'bg-emerald-950 border border-emerald-500/70 text-emerald-300'
                     }`}>
-                      {displayLaTextPct}
+                      {displayLaText}
                     </span>
                   </div>
                 ) : null}
-
-                {/* Bet size vs pot on its own line — the pill is too narrow for "Bet 1,000 (40%)" */}
-                {betPct != null && displayLaText && (
-                  <div className="text-[10px] tabular-nums font-medium text-cyan-300 mt-0.5 whitespace-nowrap">
-                    {betPct}% of pot
-                  </div>
-                )}
 
                 {/* Pirate Poker: the one hole card this player exposed is public */}
                 {exposedCards && exposedCards[p.id] && (
