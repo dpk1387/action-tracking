@@ -17,6 +17,26 @@ let writeTimer = null;
 const cloudPushedAt = {};
 const listeners = new Set();
 
+function serializeRowsForCloud(rows) {
+  return (rows || []).map((r) => (Array.isArray(r) ? r.join(',') : String(r || '')));
+}
+
+function deserializeRowsFromCloud(rows) {
+  return (rows || []).map((r) => (
+    Array.isArray(r)
+      ? r.map((n) => Number(n) || 0)
+      : String(r || '').split(',').map((n) => Number(n) || 0)
+  ));
+}
+
+function buildCloudProfilePayload(id, rec) {
+  return {
+    ...rec,
+    profileId: id,
+    rows: serializeRowsForCloud(rec?.rows),
+  };
+}
+
 function readAll() {
   if (cache) return cache;
   try {
@@ -50,13 +70,14 @@ function flush() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cache)); } catch (__) { /* give up quietly */ }
   }
   listeners.forEach((fn) => fn());
-  // Mirror profiles changed since the last cloud push (by updatedAt).
+  // Mirror profiles that actually have played hands since the last cloud push.
   if (auth.currentUser) {
     Object.entries(cache.profiles).forEach(([id, rec]) => {
+      if (!rec?.hasPlayed) return;
       const upd = Number(rec?.updatedAt) || 0;
       if (upd > (cloudPushedAt[id] || 0)) {
         cloudPushedAt[id] = upd;
-        cloudUpsert('bot_profiles', id, { ...rec, profileId: id });
+        cloudUpsert('bot_profiles', id, buildCloudProfilePayload(id, rec));
       }
     });
   }
@@ -129,6 +150,7 @@ export function recordHandForBots(seats, handRecord) {
     store.profiles[seat.profileId] = rec;
     rec.rows.push(countsToRow(tally));
     if (rec.rows.length > MAX_WINDOW) rec.rows = rec.rows.slice(-MAX_WINDOW);
+    rec.hasPlayed = true;
     rec.updatedAt = Date.now();
     changed = true;
   });
@@ -161,7 +183,10 @@ export async function syncRemoteBotProfiles() {
     const local = data.profiles[id];
     if (!local || (Number(r.updatedAt) || 0) > (Number(local.updatedAt) || 0)) {
       const { userId, userEmail, ...rest } = r;
-      data.profiles[id] = rest;
+      data.profiles[id] = {
+        ...rest,
+        rows: deserializeRowsFromCloud(rest.rows),
+      };
       cloudPushedAt[id] = Number(r.updatedAt) || 0;
       changed = true;
     }
@@ -173,13 +198,14 @@ export async function syncRemoteBotProfiles() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (_) {}
     listeners.forEach((fn) => fn());
   }
-  // Push anything not yet in the cloud (claims local profiles).
+  // Push played profiles not yet in the cloud.
   if (auth.currentUser) {
     Object.entries(data.profiles).forEach(([id, rec]) => {
+      if (!rec?.hasPlayed) return;
       const upd = Number(rec?.updatedAt) || 0;
       if (upd > (cloudPushedAt[id] || 0)) {
         cloudPushedAt[id] = upd;
-        cloudUpsert('bot_profiles', id, { ...rec, profileId: id });
+        cloudUpsert('bot_profiles', id, buildCloudProfilePayload(id, rec));
       }
     });
   }

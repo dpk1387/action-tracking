@@ -3,6 +3,7 @@ import { Download, ExternalLink, FileSpreadsheet, Loader2, X } from 'lucide-reac
 import HandHistoryCard from '@/components/poker/HandHistoryCard';
 import { computePlayerStats } from '@/lib/botStats';
 import { STYLE_SHORT } from '@/lib/bots';
+import { formatBotsSessionTitle } from '@/lib/botsSessionsStore';
 import { exportHandsToGoogleSheet, exportHandsToCSV, exportHandsToXlsx } from '@/lib/googleSheetsExport';
 
 const STAT_ROWS = [
@@ -67,7 +68,7 @@ export default function BotsSessionModal({ session, onClose }) {
   }, [records, session?.seats, heroName]);
 
   if (!session) return null;
-  const outcomeLabel = session.outcome === 'win' ? 'You won' : session.outcome === 'bust' ? 'You busted' : 'Ended early';
+  const sessionTitle = formatBotsSessionTitle(session);
   const seatsLabel = session.setup?.seats === 2 ? 'Heads-up' : `${session.setup?.seats || '—'}-max`;
   const isLive = session.setup?.gameType === 'live';
 
@@ -148,10 +149,10 @@ export default function BotsSessionModal({ session, onClose }) {
         <div className="sticky top-0 z-10 flex items-start justify-between gap-3 bg-[#12161f] border-b border-slate-800 px-5 py-4">
           <div>
             <h2 className="text-base font-bold text-white">
-              {session.sessionName || 'Play Bots session'}
+              {sessionTitle}
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              {session.sessionName ? 'Play Bots session · ' : ''}{outcomeLabel} · {records.length} hands · {seatsLabel} · {session.setup?.difficulty || '—'} · {isLive ? 'Live' : 'Online'}
+              {records.length} hands · {seatsLabel} · {session.setup?.difficulty || '—'} · {isLive ? 'Live' : 'Online'}
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer" title="Close">

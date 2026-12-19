@@ -19,6 +19,13 @@ export function currentUserInfo() {
   return { userId: u.uid, userEmail: u.email || null };
 }
 
+const warnedErrors = new Set();
+function warnOnce(key, message, err) {
+  if (warnedErrors.has(key)) return;
+  warnedErrors.add(key);
+  console.warn(message, err?.message || err);
+}
+
 // Write one record to a collection, stamped with the signed-in user's
 // uid/email. Returns false (keeping the local copy only) when signed out or
 // when Firestore refuses — callers never need to handle the failure.
@@ -32,7 +39,7 @@ export async function cloudUpsert(collectionName, id, record) {
     await setDoc(doc(firestore, collectionName, sanitizeDocId(id)), stamped, { merge: true });
     return true;
   } catch (e) {
-    console.warn(`Cloud save to ${collectionName}/${id} failed:`, e?.message || e);
+    warnOnce(`upsert:${collectionName}:${e?.code || e?.message || 'err'}`, `Cloud save to ${collectionName}/${id} failed:`, e);
     return false;
   }
 }
@@ -40,7 +47,7 @@ export async function cloudUpsert(collectionName, id, record) {
 export function cloudDelete(collectionName, id) {
   if (!currentUserInfo() || !id) return;
   deleteDoc(doc(firestore, collectionName, sanitizeDocId(id))).catch((e) => {
-    console.warn(`Cloud delete ${collectionName}/${id} failed:`, e?.message || e);
+    warnOnce(`del:${collectionName}:${e?.code || e?.message || 'err'}`, `Cloud delete ${collectionName}/${id} failed:`, e);
   });
 }
 
@@ -59,7 +66,7 @@ export async function cloudFetchMine(collectionName) {
     snap.forEach((d) => out.push(d.data()));
     return out;
   } catch (e) {
-    console.warn(`Cloud fetch ${collectionName} failed:`, e?.message || e);
+    warnOnce(`fetch:${collectionName}:${e?.code || e?.message || 'err'}`, `Cloud fetch ${collectionName} failed:`, e);
     return [];
   }
 }
@@ -71,7 +78,7 @@ export async function cloudFetchOne(collectionName, id) {
     const snap = await getDoc(doc(firestore, collectionName, sanitizeDocId(id)));
     return snap.exists() ? snap.data() : null;
   } catch (e) {
-    console.warn(`Cloud fetch ${collectionName}/${id} failed:`, e?.message || e);
+    warnOnce(`fetchOne:${collectionName}:${e?.code || e?.message || 'err'}`, `Cloud fetch ${collectionName}/${id} failed:`, e);
     return null;
   }
 }

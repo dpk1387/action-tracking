@@ -11,13 +11,13 @@ User documentation for tracking live poker hands, running pass-and-play home gam
 - [Cash Game Setup](action-tracking/cash-game-setup.md) — Seats, variants, blinds, antes, Mississippi straddles, profiles, saved structures, stacks.
 - [Tournament Setup](action-tracking/tournament-setup.md) — Formats, chip denominations, blind schedules, pacing, action clock.
 - [Recording Actions](action-tracking/recording-actions.md) — Betting controls, keypad, voice control, help mode, shortcuts, all-in runouts, Undo.
-- [Managing Players](action-tracking/managing-players.md) — Adding players, rebuys, cashouts, late reg, re-entries, bust recovery.
-- [Managing Hands](action-tracking/managing-hands.md) — Hole cards, boards, side pots, showdowns, Run It 2x/3x.
+- [Managing Players](action-tracking/managing-players.md) — Adding players, rebuys, cashouts, late reg, re-entries, bust recovery & receipts.
+- [Managing Hands](action-tracking/managing-hands.md) — Hole cards, boards, side pots, showdowns, Verify total, Run It 2x/3x.
 - [Session Management](action-tracking/session-management.md) — Accounts and sync, settle-up, stack graph, TV sharing, hand history and exports.
 
 ## GO Mode (Deckless Pass & Play)
 - [GO Mode Overview](go-mode/overview.md) — Supported variants and how pass-and-play works.
-- [Playing a Hand](go-mode/playing-a-hand.md) — Handoffs, peeking at cards, betting, discards, runouts.
+- [Playing a Hand](go-mode/playing-a-hand.md) — Handoffs, peeking at cards, betting, private discards, Run It 2x/3x.
 - [Settings](go-mode/settings.md) — Per-player display, stack approximation, PIN and privacy.
 
 ## Degen Variants
@@ -26,8 +26,8 @@ User documentation for tracking live poker hands, running pass-and-play home gam
 - [Variant Settings & Side Games](degen-variants/variant-settings.md) — Kill Pot, 7-2 (Standard/Mixed), Stand Up, and bomb pots.
 
 ## Play Bots
-- [Play Bots Overview](bots-mode/overview.md) — Difficulty, Online vs Live, speeds, playstyles.
-- [Playing a Session](bots-mode/playing-a-session.md) — Controls, shortcuts, stats, exports.
+- [Play Bots Overview](bots-mode/overview.md) — Variants (NLH, PLO4, PLO5, Short Deck), difficulty, Online vs Live, speeds, playstyles.
+- [Playing a Session](bots-mode/playing-a-session.md) — Controls, shortcuts, showdown highlights, stats, exports.
 
 ## Tournament Director
 - [Overview](tournament-director/overview.md) — Clock, field, payouts, TV display.

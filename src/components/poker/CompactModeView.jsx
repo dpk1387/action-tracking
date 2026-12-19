@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import BetKeypadGrid from '@/components/poker/BetKeypadGrid';
 import { Maximize2, Undo2, Clock, ArrowRight, Zap, CheckCircle2, RotateCcw } from 'lucide-react';
 import MississippiStraddlePicker from '@/components/poker/MississippiStraddlePicker';
-import { bettingFrozen, calculateAllInOuts, effectiveHoleSize, evaluateWinners, formatBetAmount, formatBlinds, formatPlayerTagAmount, formatPotAmount, formatPotOutcome, formatSessionName, hasSoleDeepestStack, holeCardsComplete, mandatoryCallBlocker, money, normalizeStraddleType, parseAmount, positionForSeat, potTotal, RANKS, STREET_LABEL, SUITS, variantRanks } from '@/lib/poker';
+import { bettingFrozen, calculateAllInOuts, effectiveHoleSize, evaluateWinners, formatBetAmount, formatBlinds, formatPlayerTagAmount, formatPotAmount, formatPotOutcome, formatSessionName, hasSoleDeepestStack, holeCardsComplete, isPotLimitVariant, mandatoryCallBlocker, money, normalizeStraddleType, parseAmount, positionForSeat, potLimitMaxRaiseTo, potTotal, RANKS, STREET_LABEL, SUITS, variantRanks } from '@/lib/poker';
 import {
   levelTimerState,
   formatTimer,
@@ -89,7 +89,7 @@ export default function CompactModeView({
   const cp = hand.currentPlayer >= 0 ? hand.players[hand.currentPlayer] : null;
   const cur = hand.currency;
   const gt = hand.gameType || 'nl';
-  const isPL = gt === 'pl' || gt === 'pot_limit';
+  const isPL = gt === 'pl' || gt === 'pot_limit' || isPotLimitVariant(hand.variant);
   const isFL = gt === 'fl' || gt === 'fixed_limit';
   const isCash = hand.mode === 'cash';
   const is321 = hand?.variant === 'three_two_one';
@@ -147,7 +147,7 @@ export default function CompactModeView({
 
   const potNow = potTotal(hand);
   const facingBet = hand.currentBet;
-  const potRaiseTo = isBet ? potNow : (potNow - facingBet) + 3 * facingBet;
+  const potRaiseTo = cp ? potLimitMaxRaiseTo(hand, hand.currentPlayer) : (isBet ? potNow : (potNow - facingBet) + 3 * facingBet);
   const potChips = cp ? potRaiseTo - cp.currentBet : 0;
   const canCoverPot = cp ? (potChips > 0 && potChips <= cp.stack && othersHaveChips) : false;
 

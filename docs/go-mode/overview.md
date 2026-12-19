@@ -22,7 +22,9 @@
 
 ## Differences from Action Tracker
 - Cards are dealt and shown by the app; there is no manual card entry.
-- Privacy: hold-to-open handoffs, hold-to-show cards, hide on window blur or screen lock, optional PIN, optional stack approximation in cash games.
+- Privacy: hold-to-open handoffs, hold-to-show cards, hide on window blur or screen lock, optional PIN, optional stack approximation in cash games, and private turn-by-turn discards in Pineapple / Crazy Pineapple.
+- **Run It 2× / 3×** is available on cash-game all-ins (disabled in tournaments).
+- **Freezeout** tournaments end automatically when one player has all the chips, with no re-entries or continuation offered.
 - Degen Variants are not available, including All-In or Fold (NLH AoF / PLO AoF).
 - Bet amounts in the bet box and the Min label use compact K/M display when the smallest chip is at least 100: amounts of 1,000+ show as K and 1M+ as M. If the smallest chip is 100K or more, everything is shown in M only (for example 0.1M, 1.5M). Below a 100 chip, amounts show as plain digits with commas.
 - Fixed Limit runs as No Limit (Pot Limit for Omaha).

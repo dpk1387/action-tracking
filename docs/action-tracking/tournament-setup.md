@@ -30,8 +30,8 @@
 
 ## 3. Blinds, antes and schedule
 - **Ante structure**: none, traditional, big blind ante (with optional short-handed and early-level rules), big blind half ante, or button ante.
-- **Short deck** is the exception: the ante is fixed by the schedule — the **small blind column is the per-player ante** and the **big blind column is the button's total**. There is no ante type or ante amount to choose.
-- **Blind schedule editor**: edit small blind, big blind, ante or duration per level; drag to reorder; add levels or breaks; add color-up / chip-race rows (retired chip and replacement). **Saved structures** also cover cash games: a cash structure saves the name, blinds/antes/straddle settings, variant, and player roster (names, stacks, usual buy-ins).
+- **Short deck** is the exception: it uses only the Short Deck ante structure. The schedule replaces Small Blind / Big Blind with **Ante** (per-player ante) and **Button Ante** (button's total commitment), with no ante-structure selector or top ante box.
+- **Blind schedule editor**: edit small blind, big blind, ante (or Ante / Button Ante in Short Deck), or duration per level; drag to reorder; add levels or breaks; add color-up / chip-race rows (retired chip and replacement). **Saved structures** also cover cash games: a cash structure saves the name, blinds/antes/straddle settings, variant, and player roster (names, stacks, usual buy-ins).
 - In **GO Mode**, scheduled breaks and color-ups are skipped so play keeps moving.
 
 ## 4. Advanced (clock and eliminations)

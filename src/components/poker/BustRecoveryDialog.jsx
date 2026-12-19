@@ -2,6 +2,7 @@ import React from 'react';
 import { RotateCcw, Ban, UserPlus } from 'lucide-react';
 import { money } from '@/lib/poker';
 import { buildBustRecovery } from '@/lib/bustRecovery';
+import BustReceiptCard from '@/components/poker/BustReceiptCard';
 
 // Shown when a hand leaves a single player with chips but the game can continue:
 // cash games always allow a buy-back, tournaments follow their re-entry / rebuy setup.
@@ -71,6 +72,10 @@ export default function BustRecoveryDialog({ recovery, onReenter, onRebuy, onEnd
                   <p className="text-[10px] text-slate-500">
                     {plan.maxReEntries === 0 ? 'Unlimited re-entries' : `${used} of ${plan.maxReEntries} re-entries used`}
                   </p>
+                )}
+
+                {!isCash && (
+                  <BustReceiptCard hand={baseHand} player={elim} compact />
                 )}
               </div>
             );

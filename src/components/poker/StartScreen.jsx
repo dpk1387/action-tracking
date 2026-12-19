@@ -20,7 +20,7 @@ import {
 import TournamentManagerModal from '@/components/poker/TournamentManagerModal';
 import CompletedSessionModal from '@/components/poker/CompletedSessionModal';
 import BotsSessionModal from '@/components/poker/BotsSessionModal';
-import { getBotsSessions, deleteBotsSession, subscribeBotsSessions } from '@/lib/botsSessionsStore';
+import { getBotsSessions, deleteBotsSession, subscribeBotsSessions, formatBotsSessionTitle } from '@/lib/botsSessionsStore';
 
 export default function StartScreen({ onNewSession, onResumeSession, savedGuestSession, savedGuestUpdatedAt, onDismissGuest }) {
   const { user, isAuthenticated, isLoadingAuth, logout } = useAuth();
@@ -717,7 +717,7 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                           <div className="text-sm font-bold text-white truncate flex items-center gap-2 mb-1">
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-950 border border-emerald-500/40 text-emerald-300 uppercase">Complete</span>
                             <span className="truncate">
-                              {b.sessionName ? `${b.sessionName} — ` : ''}{b.setup?.seats === 2 ? 'Heads-up' : `${b.setup?.seats || '—'}-max`} {b.setup?.difficulty ? b.setup.difficulty[0].toUpperCase() + b.setup.difficulty.slice(1) : ''} — {b.outcome === 'win' ? 'You won' : b.outcome === 'bust' ? 'You busted' : 'Ended early'}
+                              {formatBotsSessionTitle(b)}
                             </span>
                           </div>
                           <div className="text-xs text-slate-400 flex items-center gap-3 flex-wrap">

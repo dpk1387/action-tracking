@@ -6,17 +6,20 @@ Resuming a saved session restores its hand history; hands from before the save s
 ## Levels do not change
 The clock only runs while the table is active and unpaused. In tournaments check whether **Pause** is on, and use **Next level** or **Set level** to move manually; a saved session's clock resets to the stored time on load.
 
-## Short deck shows no big blind
-Short deck has no blinds: only the dealer badge (**D**) is shown, and everyone posts the per-player ante from the blind schedule. If nothing is posted, the active level's small blind (ante) or big blind (button total) is zero — fix the level in the blind schedule.
+## Short deck shows no blinds
+Short deck has no blinds: player tags show **Ante** and **BTN**, and the small-blind seat acts first preflop. Setup uses **Ante** (per-player ante) and **Button Ante** (button's total commitment) directly instead of small/big blinds. If nothing is posted, check those two columns in the schedule.
 
 ## Ante looks doubled for the button
-The button's commitment is the ante plus the extra button post. That total is the schedule's big blind column by design; the other players post only the small blind column.
+The button's commitment is the per-player ante plus the extra button post. That combined total is the schedule's **Button Ante** column by design; the other players post only **Ante**.
 
 ## Bets are rejected by chip denominations
 Tournament bets must be payable with the configured chips. Lower the bet or add the missing denomination under **Structure setup → Chip denominations**.
 
 ## Calling is not offered
-If the call would put the player all-in, only **Fold** and **All In** appear.
+If calling equals or exceeds moving all-in, only **Fold** and **All In** appear so there is no redundant Call button.
+
+## Table chip total does not match
+Tap **Verify total** in the Action Tracker toolbar to compare active stacks, pending entries, and any active pot against expected buy-ins/entries, or enter corrected stacks directly if someone's physical chip count is off.
 
 ## The raise button will not accept the amount
 Raise amounts are totals for the street and must reach the legal minimum (the current bet plus the last raise). Use **Min** for the exact minimum.

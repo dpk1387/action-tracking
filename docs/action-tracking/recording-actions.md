@@ -4,11 +4,11 @@ The action recorder validates minimum raises, chip denominations, pot-limit and 
 
 ## Betting controls
 - **Fold** — folds; if checking is free it first asks **Confirm muck?**.
-- **Check / Call** — checks, or calls the current bet; shows **All-in** when the player has less than the amount to call.
+- **Check / Call** — checks, or calls the current bet; hidden whenever calling equals moving all-in (only **All-in** is shown).
 - **Bet / Raise** — enter a total amount for the street (`1.5K` and `2M` shorthand accepted) and submit.
 - **Min** — bets or raises the legal minimum.
-- **Pot** — pot-limit maximum (or all-in if the stack is smaller).
-- **All-in** — commits the remaining stack; hidden when no other active player has chips behind.
+- **Pot** — pot-limit maximum in PLO4/5/6/8 and Dramaha (shows **All-in** instead when stack is smaller than the pot).
+- **All-in** — commits the remaining stack; hidden in pot-limit games when the stack exceeds the pot, and hidden when no other active player has chips behind.
 - **Straddle** — preflop in no-limit cash games when straddles are enabled and the seat is eligible. With a Mississippi straddle selected, pressing `S` (or the **Straddle** button) opens a picker listing every player by priority (button first … small blind last), one button per name. On large screens Straddle shares a row with Min and sits next to All-In's row; on small screens it is in the first row, [Fold | Call | Min | Straddle].
 
 Rules the tracker enforces:
@@ -26,9 +26,9 @@ Rules the tracker enforces:
 - Invalid amounts (for example 37 at 25/50 blinds, below the minimum raise, over the stack, or over the pot in pot-limit games) are rejected with no action.
 
 ## Layout
-- **Phone / narrow screens**: table on top, betting controls below, with the level clock and blinds in the betting header so nothing needs scrolling. Rows are [Fold | Call | Min | Straddle], [presets | chips box | Bet/Raise | All-In/Pot], then the keypad: [0–7], [8, 9, `.`, `K`, delete] in tournaments; in cash games the `K` key is removed, so the rows are [0–6] and [7, 8, 9, `.`, delete]. **Full screen** hides the rest of the browser UI.
-- **Large screens**: row 1 is Fold/Call; row 2 is Straddle/Min when a straddle is available (Min moves up to row 1 when there is no straddle or it is a tournament); row 3 is presets/chips/Bet-Raise; row 4 is All-In/Pot. When calling puts a player all-in, only **Fold** and **All In** are shown.
-- **All-In or Fold (preflop)**: only **Fold** and **All-In** are shown; the raise controls, chips box, Min, and Straddle are hidden and disabled, and shortcuts are limited to `F`, `Shift+A`, and `Ctrl+Z`.
+- **Phone / narrow screens**: table on top and betting controls below, with the level clock and blinds in the betting header and an on-screen numeric keypad (including `.` and `K` scaling). **Full screen** hides the rest of the browser UI.
+- **Large screens**: betting actions, presets, chips input, and **Straddle** / **Min** / **Pot** / **All-in** sit together in a compact action deck. When calling puts a player all-in, **Call** is hidden and only **Fold** and **All-in** are shown.
+- **All-In or Fold (preflop)**: only **Fold** and **All-in** are shown; raise controls, chips box, Min, and Straddle are hidden and disabled, and shortcuts are limited to `F`, `Shift+A`, and `Ctrl+Z`.
 
 ## Voice control
 Tap the mic once to turn voice control on; it stays on until you tap it off (no push-to-talk, no auto-timeout). Commands apply to the current player only and must be the whole utterance — casual speech such as “I need to call someone” does not register. There is no confirmation prompt; undo a mistaken voice action with `Ctrl+Z`.

@@ -16,7 +16,8 @@ All under **Advanced**, and disabled once the eligibility window closes.
 - **Re-entry** — restore an eliminated player with a fresh stack while late registration is open and they still have re-entries left (0 = unlimited).
 - **Rebuy / Add-on** — rebuys are shown per player and blocked by the configured rules: cutoff level passed, stack above the rebuy cap, or rebuy limit reached. Add-ons are one-time when enabled.
 
-## Bust recovery
+## Bust recovery & receipts
 When a hand leaves one player with chips and everyone else busted:
-- **Freezeout / Bounty / Mystery Bounty**: the game ends with the summary screen.
-- **Cash, Re-Entry or Rebuy tournaments still open**: the **Bust Recovery** dialog lets busted players **Rebuy / Re-enter**, or you can **Keep playing anyway**, or end the session.
+- **Freezeout / Bounty / Mystery Bounty**: the tournament ends immediately with the summary screen (no re-entry or continuation is offered).
+- **Cash, Re-Entry or Rebuy tournaments still open**: the **Bust Recovery** dialog lets busted players **Rebuy / Re-enter**, keep playing, or end the session.
+- **Bust & Re-entry Receipts**: both the **Bust Recovery** and **Re-entry** dialogs show an itemized receipt per busted player (finish place, buy-in, re-entries/rebuys/add-ons, bounties earned, prize, total invested/returned, and net profit/loss) with a **Copy** button.

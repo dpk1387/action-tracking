@@ -1,5 +1,27 @@
 # Version History
 
+## 1.13.0 — 2026-12-19 — Bots Realism & Variants, Run It 2x/3x in GO Mode, Verify Total & Receipts
+- **Play Bots**:
+  - Added **Pot-Limit Omaha 5 (PLO5)** (5 hole cards, pot-limit) and **Short Deck (6+)** (36-card deck, Ante + BTN ante, flush over full house) alongside NLH and PLO4.
+  - Real **Pot Limit** enforcement in PLO/PLO5 (**Pot** button raises exact pot and only shows **All in** when stack is smaller than pot).
+  - Wider Easy → Medium → Hard → Pro skill separation, preflop charts and postflop range narrowing (NLH & PLO), exploitative Pro adjustments, and stack-commitment shove snapping (eliminating awkward 45–80% stack bets that leave a tiny sliver behind).
+  - **Live Mode** realism: timing tells and tanking, archetype-appropriate tilt and table cues, occasional uncontested card flashes, and bounded per-seat difficulty mixes.
+  - Highlights the exact **5 cards** forming the winning hand at showdown; keeps the full pot displayed on uncontested fold wins instead of switching to profit.
+  - **End session** offers **Save as in-progress & exit** to resume later alongside completing the session; default session titles format as `{Variant} {Table Size} {Difficulty} - {Rank}` (e.g. `NLH 6-max Medium - 1st/6`).
+  - Flattened bot profile stat rows for Firestore and restricted cloud pushes to profiles with real played hands, eliminating console error floods.
+- **GO Mode**:
+  - Added **Run it 1× / 2× / 3×** on cash-game all-ins (disabled in tournaments).
+  - Private turn-by-turn handoffs before each player's **Pineapple / Crazy Pineapple** discard modal so hole cards are never exposed together on the flop.
+  - **Freezeout** tournaments end automatically after the final bust without offering re-entries or continuation.
+- **Action Tracking**:
+  - **Verify total** modal reconciles active stacks + pending + active pot against buy-ins/rebuys/add-ons/cash-outs, accepts a manual chip count, and lets you enter corrected stacks directly if a count is wrong.
+  - **Re-entry / Bust Receipt** card with finish place, entries/rebuys/add-ons, bounties, prize, and net profit/loss (with copy-to-clipboard) in Bust Recovery and Re-entry dialogs.
+  - **Run It 2× / 3×** board summaries (`Board 1/2/3`, per-board winners, hand descriptions, and net chop) in PokerStars `.txt`, CSV/Excel/Sheets exports, and hand history cards.
+  - Enforced real **Pot Limit** across PLO4, PLO5, PLO6, PLO8, and Dramaha (`PLO AoF` remains Fold/All-In); hid redundant **Call** when Call equals **All in**.
+  - Fixed Pineapple all-in card entry (`2` hole cards requested before preflop discard, starting grid shown for NLH, Short Deck, Pineapple, and Crazy Pineapple post-preflop).
+- **Short Deck & Blind Structures**:
+  - Structure setup replaces Small Blind / Big Blind with **Ante** and **Button Ante** (removing the ante-structure selector and top ante box); table tags show **Ante** / **BTN** while SB acts first preflop; fixed `A-6-7-8-9` low straight evaluation and exact 12/16/20-level default schedules.
+
 ## 1.12.0 — 2026-12-15 — AoF, Mississippi Straddle, Voice & Card Entry, Exports, Saved Cash Structures
 - **All-In or Fold**: NLH AoF and PLO AoF degen variants (cash only; Fold/All-In only, `F` / `Shift+A` / `Ctrl+Z`, post-hand rebuy/rathole modal, **All busts rebuy**); Bomb Pot is now the only degen temp game.
 - **Straddles**: Mississippi straddle (button priority, straddler acts last preflop) alongside UTG; straddle settings order and Straddle button placement updated.

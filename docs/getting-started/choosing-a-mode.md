@@ -26,10 +26,10 @@ The app shuffles and deals for a group sharing one phone or tablet.
 Action Tracker pre-configured with one of 14 rule sets: 2nd Best, Win the Button, Deuces Wild, 3-2-1, Ocean, Red River, Bomb Pot, Double Board Bomb Pot, Naked Hold'em, Pirate Poker, Mandatory 3-Bet, Mandatory Raise, NLH AoF, and PLO AoF. The AoF games are cash only.
 
 ## Play Bots
-Practice alone against bots.
+Practice alone against bots in **NLH**, **PLO4**, **PLO5**, or **Short Deck (6+)**.
 
-- Seats 2–10, Online or Live, difficulty Easy to Pro, starting stack 10–300 BB, four speeds, playstyle counts or ranges.
-- Tracks VPIP/PFR/aggression and saves sessions under **Bot Sessions**.
+- Seats 2–10, Online or Live (with realistic timing tells, tilt, and cues), difficulty Easy to Pro, starting stack 10–300 BB, four speeds, playstyle counts or ranges.
+- Tracks VPIP/PFR/aggression and saves both in-progress and finished sessions under **Bot Sessions**.
 
 ## Tournament Director
 For running the event rather than each hand: field size, busts, late reg, re-entries, rebuys/add-ons, bounties, blind clock and breaks, Hand for Hand, payouts, and multiple concurrent tournaments.

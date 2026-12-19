@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import BetKeypadGrid from '@/components/poker/BetKeypadGrid';
 import MississippiStraddlePicker from '@/components/poker/MississippiStraddlePicker';
-import { bettingFrozen, formatBlinds, isAllInOrFoldVariant, isBombPotVariant, mandatoryCallBlocker, minChipInPlay, money, normalizeStraddleType, parseAmount, potTotal } from '@/lib/poker';
+import { bettingFrozen, formatBlinds, isAllInOrFoldVariant, isBombPotVariant, isPotLimitVariant, mandatoryCallBlocker, minChipInPlay, money, normalizeStraddleType, parseAmount, potLimitMaxRaiseTo, potTotal } from '@/lib/poker';
 import { mValueInfo, sprInfo, effectiveStackPlayer } from '@/lib/helpMode';
 import { parseVoiceCommand } from '@/lib/voiceCommands';
 import { formatTimer, formatTimerLabel, levelTimerState, scheduledLevelNumber } from '@/lib/levelTimer';
@@ -45,7 +45,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
   const cp = hand.currentPlayer >= 0 ? hand.players[hand.currentPlayer] : null;
   const cur = hand.currency;
   const gt = hand.gameType || 'nl';
-  const isPL = gt === 'pl' || gt === 'pot_limit';
+  const isPL = gt === 'pl' || gt === 'pot_limit' || isPotLimitVariant(hand.variant);
   const isFL = gt === 'fl' || gt === 'fixed_limit';
 
   useEffect(() => { setAmount(''); setMuckArmed(false); setShowMissPicker(false); }, [hand.currentPlayer, hand.street]);
@@ -95,7 +95,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
   const helpEffStack = effectiveStackPlayer(hand.players);
   const helpSPR = sprInfo({ effectiveStack: helpEffStack?.stack, pot: potNow });
   const facingBet = hand.currentBet;
-  const potRaiseTo = isBet ? potNow : (potNow - facingBet) + 3 * facingBet;
+  const potRaiseTo = cp ? potLimitMaxRaiseTo(hand, hand.currentPlayer) : (isBet ? potNow : (potNow - facingBet) + 3 * facingBet);
   const potChips = cp ? potRaiseTo - cp.currentBet : 0;
   const canCoverPot = cp ? (potChips > 0 && potChips <= cp.stack && othersHaveChips) : false;
   const potAction = !othersHaveChips

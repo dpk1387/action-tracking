@@ -1,8 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { X, Dice5 } from 'lucide-react';
 import { money } from '@/lib/poker';
+import BustReceiptCard from '@/components/poker/BustReceiptCard';
 
-export default function ReentryDialog({ eliminatedPlayers, maxReEntries, tableSize, players, startingStack, currency, onReentry, onClose }) {
+export default function ReentryDialog({ hand = null, eliminatedPlayers, maxReEntries, tableSize, players, startingStack, currency, onReentry, onClose }) {
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
     window.addEventListener('keydown', onKey);
@@ -90,27 +91,33 @@ export default function ReentryDialog({ eliminatedPlayers, maxReEntries, tableSi
               </div>
             )}
             {selectedName && (
-              <div className="mb-4">
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs text-slate-400">Seat (blank = random)</label>
-                  <button
-                    onClick={randomSeat}
-                    disabled={!emptySeats.length}
-                    className="flex items-center gap-1 text-xs text-emerald-300 hover:text-emerald-200 disabled:opacity-40"
+              <div className="mb-4 space-y-3">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs text-slate-400">Seat (blank = random)</label>
+                    <button
+                      onClick={randomSeat}
+                      disabled={!emptySeats.length}
+                      className="flex items-center gap-1 text-xs text-emerald-300 hover:text-emerald-200 disabled:opacity-40"
+                    >
+                      <Dice5 size={13} /> Random
+                    </button>
+                  </div>
+                  <select
+                    value={seat}
+                    onChange={(e) => setSeat(e.target.value)}
+                    className="w-full rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm"
                   >
-                    <Dice5 size={13} /> Random
-                  </button>
+                    <option value="">– Random –</option>
+                    {emptySeats.map((s) => (
+                      <option key={s} value={String(s)}>Seat {s}</option>
+                    ))}
+                  </select>
                 </div>
-                <select
-                  value={seat}
-                  onChange={(e) => setSeat(e.target.value)}
-                  className="w-full rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm"
-                >
-                  <option value="">– Random –</option>
-                  {emptySeats.map((s) => (
-                    <option key={s} value={String(s)}>Seat {s}</option>
-                  ))}
-                </select>
+                {hand && (() => {
+                  const selPlayer = (eliminatedPlayers || []).find((e) => e.name === selectedName);
+                  return selPlayer ? <BustReceiptCard hand={hand} player={selPlayer} compact /> : null;
+                })()}
               </div>
             )}
             <button

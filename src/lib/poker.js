@@ -92,9 +92,11 @@ export function isBombPotVariant(v) {
   return v === 'bomb_pot' || v === 'double_board_bomb_pot';
 }
 
-// Omaha-family games are always played pot limit.
+// Omaha-family (non-AoF) and Dramaha games are always played pot limit.
 export function isPotLimitVariant(v) {
-  return variantMeta(v).group === 'omaha' || variantMeta(v).group === 'dramaha';
+  const meta = variantMeta(v);
+  if (meta.allInOrFold) return false;
+  return meta.group === 'omaha' || meta.group === 'dramaha';
 }
 
 // Degen / extra-information / mandatory-action variants are Action Tracking
@@ -814,6 +816,29 @@ export function potTotal(h) {
   return Math.max(0, Math.round(raw * 100) / 100);
 }
 
+/**
+ * Maximum legal total bet ("raise to") in Pot-Limit games (e.g. PLO).
+ * Facing no bet: max(bigBlind, pot).
+ * Facing a bet:  facingBet + (pot + toCall) = pot + 2 * facingBet - heroBet.
+ */
+export function potLimitMaxRaiseTo(hand, playerIndex) {
+  if (!hand || !Array.isArray(hand.players)) return 0;
+  const p = typeof playerIndex === 'number'
+    ? hand.players[playerIndex]
+    : hand.players.find((pl) => pl.id === playerIndex);
+  if (!p) return 0;
+  const pot = potTotal(hand);
+  const facingBet = Math.max(0, Number(hand.currentBet) || 0);
+  const heroBet = Math.max(0, Number(p.currentBet) || 0);
+  const bb = Math.max(1, Number(hand.bigBlind || hand.bombAmount || hand.anteAmount || 1));
+  if (facingBet <= 0) {
+    return Math.max(bb, Math.round(pot * 100) / 100);
+  }
+  const toCall = Math.max(0, facingBet - heroBet);
+  const potAfterCall = pot + toCall;
+  return Math.round((facingBet + potAfterCall) * 100) / 100;
+}
+
 export function hasSoleDeepestStack(h, playerId) {
   if (!h || !h.players) return false;
   const p = h.players.find((pl) => pl.id === playerId);
@@ -985,7 +1010,8 @@ export function startHand(config, buttonSeat, handNumber) {
     temporaryGames: config.temporaryGames || [],
     isTemporaryGame: !!config.isTemporaryGame,
     temporaryGameTitle: config.temporaryGameTitle || null,
-    baseGameType: config.baseGameType || config.gameType || 'nl',
+    gameType: isPotLimitVariant(variant) ? 'pl' : (config.gameType || 'nl'),
+    baseGameType: isPotLimitVariant(variant) ? 'pl' : (config.baseGameType || config.gameType || 'nl'),
     baseBombPot: isPermBomb ? true : (config.baseBombPot !== undefined ? config.baseBombPot : !!config.bombPot),
     baseBombBoards: isPermBomb ? permBoards : (config.baseBombBoards || (config.bombBoards || 1)),
     runTimes: 1,
@@ -2041,6 +2067,17 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
   // Never pre-cap or convert bet/raise/allin into check; record the original chip commitment in full
   if (type === 'allin' && toCall > 0 && prevPlayerBet + prevPlayerStack <= prevGlobalBet) {
     type = 'call';
+  }
+
+  const isPLGame = h.gameType === 'pl' || h.gameType === 'pot_limit' || isPotLimitVariant(h.variant);
+  if (opts.enforcePotLimit !== false && isPLGame && (type === 'bet' || type === 'raise' || type === 'allin')) {
+    const plMax = potLimitMaxRaiseTo(h, playerId);
+    if (type === 'allin' && prevPlayerBet + prevPlayerStack > plMax + 1e-6) {
+      type = prevGlobalBet > 0 ? 'raise' : 'bet';
+      amount = plMax;
+    } else if ((type === 'bet' || type === 'raise') && (Number(amount) || 0) > plMax + 1e-6) {
+      return { error: `Over pot limit – max ${Math.floor(plMax).toLocaleString('en-US')}.` };
+    }
   }
 
   if (type !== 'straddle') h.straddleOpen = false;
@@ -3665,7 +3702,8 @@ export function nextHand(hand) {
     temporaryGames: hand.temporaryGames || [],
     isTemporaryGame: !!hand.isTemporaryGame,
     temporaryGameTitle: hand.temporaryGameTitle || null,
-    baseGameType: hand.baseGameType || hand.gameType || 'no_limit',
+    gameType: isPotLimitVariant(hand.variant) ? 'pl' : (hand.gameType || hand.baseGameType || 'nl'),
+    baseGameType: isPotLimitVariant(hand.variant) ? 'pl' : (hand.baseGameType || hand.gameType || 'nl'),
     baseBombPot: hand.baseBombPot !== undefined ? hand.baseBombPot : !!hand.bombPot,
     baseBombBoards: hand.baseBombBoards || (hand.bombBoards || 1),
     sideGames: hand.sideGames || {},
@@ -4022,7 +4060,7 @@ export function evaluate7(cards, shortDeck = false) {
 
   function straightHigh(rankArr) {
     const u = [...new Set(rankArr)].sort((a, b) => b - a);
-    const arr = u.includes(14) ? [...u, 1] : u;
+    const arr = u.includes(14) ? [...u, shortDeck ? 5 : 1] : u;
     for (let i = 0; i <= arr.length - 5; i++) {
       if (arr[i] - arr[i + 4] === 4) return arr[i];
     }

@@ -76,3 +76,45 @@ export function subscribeBotsSessions(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
+
+const BOTS_VARIANT_LABEL = {
+  nlh: 'NLH',
+  plo: 'PLO',
+  plo5: 'PLO5',
+  short_deck: 'Short Deck',
+};
+
+function botsOrdinal(n) {
+  const num = Math.round(Number(n) || 0);
+  if (num <= 0) return '';
+  const s = ['th', 'st', 'nd', 'rd'];
+  const v = num % 100;
+  return `${num}${s[(v - 20) % 10] || s[v] || s[0]}`;
+}
+
+export function formatBotsSessionTitle(session) {
+  if (!session) return 'Bots session';
+  const custom = (session.sessionName || session.name || '').trim();
+  const variantId = session.setup?.variant || 'nlh';
+  const variantLabel = BOTS_VARIANT_LABEL[variantId] || variantId.toUpperCase();
+  const seats = Number(session.setup?.seats || session.seats?.length || 0);
+  const sizeLabel = seats === 2 ? 'HU' : seats > 0 ? `${seats}-max` : '—';
+  const diffRaw = session.setup?.difficulty || '';
+  const diffLabel = diffRaw ? diffRaw[0].toUpperCase() + diffRaw.slice(1) : '';
+  const totalPlayers = Number(session.totalPlayers || session.setup?.seats || session.seats?.length || 0);
+  let rankLabel = 'In progress';
+  if (session.status === 'complete' || session.outcome) {
+    if (session.heroRank) {
+      rankLabel = totalPlayers > 0 ? `${botsOrdinal(session.heroRank)}/${totalPlayers}` : botsOrdinal(session.heroRank);
+    } else if (session.outcome === 'win') {
+      rankLabel = totalPlayers > 0 ? `1st/${totalPlayers}` : '1st';
+    } else if (session.outcome === 'ended') {
+      rankLabel = 'Ended';
+    } else {
+      rankLabel = 'Unranked';
+    }
+  }
+  const auto = `${variantLabel} ${sizeLabel}${diffLabel ? ` ${diffLabel}` : ''} - ${rankLabel}`;
+  return custom ? `${custom} (${auto})` : auto;
+}
+

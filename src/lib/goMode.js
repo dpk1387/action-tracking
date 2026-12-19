@@ -317,11 +317,30 @@ export function runOutGoBoardIfFrozen(hand, goHoleCards = {}) {
 }
 
 /**
+ * Configure Run it Once / Twice / Three Times for an all-in cash hand in GO Mode.
+ * Clones any already-dealt board prefix so all runs branch from the same street.
+ */
+export function setGoRunTimes(hand, times = 1) {
+  if (!hand || hand.mode !== 'cash') return hand;
+  const clamped = Math.max(1, Math.min(3, Number(times) || 1));
+  const curA = (hand.communityCards || []).filter((c) => c && !c.hidden);
+  return {
+    ...hand,
+    runTimes: clamped,
+    doubleBoard: clamped >= 2,
+    bombBoards: clamped,
+    boardB: clamped >= 2 ? curA.map((c) => ({ ...c })) : [],
+    boardC: clamped >= 3 ? curA.map((c) => ({ ...c })) : [],
+  };
+}
+
+/**
  * Deal the next community street card(s) in GO Mode:
  * - Preflop (0 cards): deals 3 cards (Flop)
  * - Flop (3 cards): deals 1 card (Turn) or 2 for 3-2-1
  * - Turn (4 cards, or 5 for 3-2-1): deals 1 card (River)
  * - River (5 cards, Ocean only): deals 1 card (Ocean)
+ * When Run it 2x/3x is active, deals unique cards for Board B (and Board C) too.
  */
 export function dealNextGoStreet(hand, goHoleCards = {}) {
   if (!hand) return hand;
@@ -336,47 +355,69 @@ export function dealNextGoStreet(hand, goHoleCards = {}) {
     }
   });
 
-  (hand.communityCards || []).forEach((c) => {
-    if (c && !c.hidden && c.rank && c.suit) {
-      used.add(c.rank + c.suit);
-    }
-  });
+  const markUsed = (list) => {
+    (list || []).forEach((c) => {
+      if (c && !c.hidden && c.rank && c.suit) used.add(c.rank + c.suit);
+    });
+  };
+  markUsed(hand.communityCards);
+  markUsed(hand.boardB);
+  markUsed(hand.boardC);
 
   const availableDeck = deck.filter((c) => !used.has(c.rank + c.suit));
   const currentCards = (hand.communityCards || []).filter((c) => c && !c.hidden);
-  let nextStreet = hand.street || 'preflop';
-  const newCards = [...currentCards];
   const isOcean = hand.variant === 'ocean';
   const is321 = hand.variant === 'three_two_one';
   const targetLen = (isOcean || is321) ? 6 : 5;
+  const runTimes = Math.max(1, Math.min(3, Number(hand.runTimes) || (hand.doubleBoard ? 2 : 1)));
 
-  if (currentCards.length < 3) {
-    while (newCards.length < 3 && availableDeck.length > 0) {
-      newCards.push(availableDeck.pop());
+  const advanceBoard = (cards) => {
+    const out = [...(cards || []).filter((c) => c && !c.hidden)];
+    if (out.length < 3) {
+      while (out.length < 3 && availableDeck.length > 0) out.push(availableDeck.pop());
+      return { cards: out, street: 'flop' };
     }
-    nextStreet = 'flop';
-  } else if (currentCards.length === 3) {
-    const turnCount = is321 ? 2 : 1;
-    for (let i = 0; i < turnCount; i++) {
-      if (availableDeck.length > 0) newCards.push(availableDeck.pop());
+    if (out.length === 3) {
+      const turnCount = is321 ? 2 : 1;
+      for (let i = 0; i < turnCount; i++) {
+        if (availableDeck.length > 0) out.push(availableDeck.pop());
+      }
+      return { cards: out, street: 'turn' };
     }
-    nextStreet = 'turn';
-  } else if (currentCards.length === 4 || (is321 && currentCards.length === 5)) {
-    if (availableDeck.length > 0) newCards.push(availableDeck.pop());
-    nextStreet = 'river';
-  } else if (isOcean && currentCards.length === 5) {
-    if (availableDeck.length > 0) newCards.push(availableDeck.pop());
-    nextStreet = 'ocean';
+    if (out.length === 4 || (is321 && out.length === 5)) {
+      if (availableDeck.length > 0) out.push(availableDeck.pop());
+      return { cards: out, street: 'river' };
+    }
+    if (isOcean && out.length === 5) {
+      if (availableDeck.length > 0) out.push(availableDeck.pop());
+      return { cards: out, street: 'ocean' };
+    }
+    return { cards: out, street: hand.street || 'river' };
+  };
+
+  const resA = advanceBoard(currentCards);
+  let nextBoardB = hand.boardB || [];
+  let nextBoardC = hand.boardC || [];
+  if (runTimes >= 2) {
+    nextBoardB = advanceBoard(hand.boardB || []).cards;
+  }
+  if (runTimes >= 3) {
+    nextBoardC = advanceBoard(hand.boardC || []).cards;
   }
 
-  const isDone = newCards.length >= targetLen;
+  const allDone = resA.cards.length >= targetLen
+    && (runTimes < 2 || nextBoardB.length >= targetLen)
+    && (runTimes < 3 || nextBoardC.length >= targetLen);
 
   return {
     ...hand,
-    communityCards: newCards,
-    street: nextStreet,
-    phase: isDone ? 'ended' : hand.phase,
+    communityCards: resA.cards,
+    boardB: runTimes >= 2 ? nextBoardB : [],
+    boardC: runTimes >= 3 ? nextBoardC : [],
+    street: resA.street,
+    phase: allDone ? 'ended' : hand.phase,
     currentPlayer: -1,
   };
 }
+
 

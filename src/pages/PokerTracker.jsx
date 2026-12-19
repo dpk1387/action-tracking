@@ -31,8 +31,9 @@ import BombPotDialog from '@/components/poker/BombPotDialog';
 import CompactModeView from '@/components/poker/CompactModeView';
 import GoModeView from '@/components/poker/GoModeView';
 import { findPlanForHand } from '@/lib/tempGameScheduler';
-import { dealGoHoleCards, goHoleSize, fillGoCommunityCards, runOutGoBoardIfFrozen, dealNextGoStreet, getDefaultStackRounding, getLowestDenomination } from '@/lib/goMode';
-import { Undo2, Eye, EyeOff, Share2, Save, Power, Rewind, FastForward, Snowflake, Clock, UserPlus, Minimize2, Maximize2, Zap, Settings, ChevronDown, ChevronUp } from 'lucide-react';
+import { dealGoHoleCards, goHoleSize, fillGoCommunityCards, runOutGoBoardIfFrozen, dealNextGoStreet, setGoRunTimes, getDefaultStackRounding, getLowestDenomination } from '@/lib/goMode';
+import VerifyTableTotalModal from '@/components/poker/VerifyTableTotalModal';
+import { Undo2, Eye, EyeOff, Share2, Save, Power, Rewind, FastForward, Snowflake, Clock, UserPlus, Minimize2, Maximize2, Zap, Settings, ChevronDown, ChevronUp, Calculator } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { sessionStore } from '@/lib/sessionStore';
 import { useAuth } from '@/lib/AuthContext';
@@ -91,6 +92,7 @@ export default function PokerTracker() {
   const [hideAmounts, setHideAmounts] = useState(() => Boolean(sessionStore.get().hideAmounts));
   const [showStacksRow, setShowStacksRow] = useState(() => sessionStore.get().showStacksRow ?? false);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showVerifyTotal, setShowVerifyTotal] = useState(false);
   const [isFullScreen, setIsFullScreen] = useState(() => Boolean(sessionStore.get().isFullScreen));
   const updateHideAmounts = (nextVal) => {
     const resolved = typeof nextVal === 'function' ? nextVal(hideAmounts) : Boolean(nextVal);
@@ -606,6 +608,7 @@ export default function PokerTracker() {
       bombAmount: h.bombAmount,
       bombPot: h.bombPot,
       bombBoards: h.bombBoards,
+      runTimes: Math.max(1, Math.min(3, Number(h.runTimes) || (h.boardC?.length ? 3 : h.boardB?.length ? 2 : 1))),
       doubleBoard: h.doubleBoard,
       killPot: h.killPot,
       halfKill: h.halfKill,
@@ -895,6 +898,11 @@ export default function PokerTracker() {
     }
   };
 
+  const handleGoRunTimes = (times) => {
+    if (!hand || !isGoMode || hand.mode !== 'cash') return;
+    setHand((prev) => setGoRunTimes(prev, times));
+  };
+
   const handleDealNextGoStreet = () => {
     if (!hand || !isGoMode) return;
     const dealing = dealNextGoStreet(hand, goHoleCards);
@@ -906,7 +914,11 @@ export default function PokerTracker() {
     const activeHoleCards = goHoleCards;
     const targetLen = (next.variant === 'three_two_one' || next.variant === 'ocean') ? 6 : 5;
     const finalStreet = next.variant === 'ocean' ? 'ocean' : 'river';
-    if (next.communityCards.length >= targetLen || next.street === finalStreet) {
+    const runTimes = Math.max(1, Math.min(3, Number(next.runTimes) || (next.doubleBoard ? 2 : 1)));
+    const allBoardsComplete = next.communityCards.length >= targetLen
+      && (runTimes < 2 || (next.boardB?.length || 0) >= targetLen)
+      && (runTimes < 3 || (next.boardC?.length || 0) >= targetLen);
+    if (allBoardsComplete || (runTimes === 1 && next.street === finalStreet)) {
       const w = tryAutoWinners(next, activeHoleCards);
       if (w) {
         const awarded = awardPots(next, w.winnersA, { winnersB: w.winnersB, winnersC: w.winnersC, winnersLow: w.winnersLow, holeCards: activeHoleCards });
@@ -2186,6 +2198,23 @@ export default function PokerTracker() {
     });
   };
 
+  const handleApplyVerifiedStacks = (stackMap) => {
+    if (!hand || !stackMap) return;
+    pushHistory(hand);
+    setHand((prev) => {
+      if (!prev) return prev;
+      const updatedPlayers = (prev.players || []).map((p) => {
+        if (stackMap[p.id] == null) return p;
+        const newStack = Math.max(0, Number(stackMap[p.id]) || 0);
+        const nextStatus = newStack > 0 && p.status === 'allin' && prev.phase === 'playing' && (p.totalBet || 0) === 0
+          ? 'active'
+          : p.status;
+        return { ...p, stack: newStack, status: nextStatus };
+      });
+      return { ...prev, players: updatedPlayers };
+    });
+  };
+
   const handleLateEntry = (nm, stk, seat, leftOfPlayerId) => {
     if (hand?.mode === 'cash' && seat && Number(stk) > 0) recordCashBuyIn(Number(seat), nm, Number(stk));
     setHand((prev) => {
@@ -2729,6 +2758,7 @@ export default function PokerTracker() {
           onDealBoard={handleDealBoard}
           onFillBoard={handleFillBoard}
           onDealNextStreet={handleDealNextGoStreet}
+          onSelectRunTimes={handleGoRunTimes}
           onOpenSettings={() => setShowSettingsModal(true)}
           onOpenStructureSetup={() => setShowSetup(true)}
           onOpenRebuy={isRebuyFormat && !bustRecovery ? () => setShowRebuy(true) : null}
@@ -2788,7 +2818,7 @@ export default function PokerTracker() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-3">
                     <h1 className="text-xl font-semibold">{formatSessionName(hand)}</h1>
-                    <span className="text-xs text-slate-500 uppercase">{GAME_TYPES[hand.gameType] || 'No Limit'}{hand.doubleBoard ? ' · Double board' : ''}{hand.bombPot ? ' · Bomb pot' : ''}</span>
+                    <span className="text-xs text-slate-500 uppercase">{isPotLimitVariant(hand.variant) ? 'Pot Limit' : (GAME_TYPES[hand.gameType] || 'No Limit')}{hand.doubleBoard ? ' · Double board' : ''}{hand.bombPot ? ' · Bomb pot' : ''}</span>
                     {(() => {
                       const timerSt = hand.mode === 'tournament' ? levelTimerState(hand, now) : { active: false };
                       const lvlNum = scheduledLevelNumber(hand);
@@ -2849,6 +2879,15 @@ export default function PokerTracker() {
                       )
                     )}
                     <Link to="/history" className="rounded-lg bg-[#2a2f37] hover:bg-[#363c45] text-sm px-3 py-2">Hand history</Link>
+                    <button
+                      type="button"
+                      onClick={() => setShowVerifyTotal(true)}
+                      className="rounded-lg bg-[#2a2f37] hover:bg-[#363c45] text-sm px-3 py-2 flex items-center gap-1.5 cursor-pointer"
+                      title="Verify table chip total against buy-ins, rebuys, and cash-outs"
+                    >
+                      <Calculator size={15} className="text-emerald-400" />
+                      <span>Verify total</span>
+                    </button>
                     <button onClick={() => setShowSettingsModal(true)} className="rounded-lg bg-[#2a2f37] hover:bg-[#363c45] text-sm px-3 py-2 flex items-center gap-1.5 cursor-pointer font-semibold text-amber-300 border border-amber-500/40">
                       <Settings size={16} /> Settings
                     </button>
@@ -3471,8 +3510,16 @@ export default function PokerTracker() {
           </div>
         </div>
       )}
+      {showVerifyTotal && hand && (
+        <VerifyTableTotalModal
+          hand={hand}
+          onApplyStacks={handleApplyVerifiedStacks}
+          onClose={() => setShowVerifyTotal(false)}
+        />
+      )}
       {showReentry && (
         <ReentryDialog
+          hand={hand}
           eliminatedPlayers={reentryCandidates}
           maxReEntries={hand.maxReEntries || 0}
           tableSize={hand.tableSize}

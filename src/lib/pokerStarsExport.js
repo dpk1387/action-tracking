@@ -549,7 +549,47 @@ function formatSingleHand(hand, ctx) {
   } else {
     lines.push(`Total pot ${num(totalPot)} | Rake 0`);
   }
-  if (board.length >= 3) lines.push(`Board [${board.join(' ')}]`);
+  const boardB = cardsText(hand.boardB || []);
+  const boardC = cardsText(hand.boardC || []);
+  const hasMultiBoard = boardB.length >= 3;
+  if (hasMultiBoard) {
+    lines.push(`Board 1 [${board.join(' ')}]`);
+    lines.push(`Board 2 [${boardB.join(' ')}]`);
+    if (boardC.length >= 3) lines.push(`Board 3 [${boardC.join(' ')}]`);
+    const boardDefs = [
+      { key: 'a', label: 'Board 1', raw: hand.communityCards || [], txt: board },
+      { key: 'b', label: 'Board 2', raw: hand.boardB || [], txt: boardB },
+      ...(boardC.length >= 3 ? [{ key: 'c', label: 'Board 3', raw: hand.boardC || [], txt: boardC }] : []),
+    ];
+    boardDefs.forEach((bd) => {
+      const bWins = (hand.winners || []).filter((w) => (w.board || 'a') === bd.key);
+      if (!bWins.length) return;
+      const byPid = new Map();
+      bWins.forEach((w) => byPid.set(w.playerId, (byPid.get(w.playerId) || 0) + (Number(w.amount) || 0)));
+      const parts = [...byPid.entries()].map(([pid, amt]) => {
+        const pl = byId.get(pid);
+        const name = pl ? pl.name : `Player ${pid}`;
+        let desc = '';
+        if (pl && holeMap[pid]?.length >= 2 && bd.raw.length >= 5) {
+          try {
+            const score = evalPlayerHand(holeMap[pid], bd.raw, hand.variant || 'nlh');
+            const shortDeck = (VARIANTS[hand.variant || 'nlh'] || {}).deck === 'short';
+            desc = describeScore(score, shortDeck);
+          } catch { /* ignore */ }
+        }
+        return `${name} (${num(amt)}${desc ? `, ${desc}` : ''})`;
+      });
+      lines.push(`${bd.label} (${boardDefs.length === 3 ? '1/3' : '1/2'} pot): ${parts.join(', ')}`);
+    });
+    const chopParts = nonFolded.map((p) => {
+      const net = Math.round(((amounts.get(p.id) || 0) - (contributed.get(p.id) || 0)) * 100) / 100;
+      const sign = net > 0 ? '+' : '';
+      return `${p.name} ${sign}${num(net)}`;
+    });
+    if (chopParts.length) lines.push(`Net chop: ${chopParts.join(' | ')}`);
+  } else if (board.length >= 3) {
+    lines.push(`Board [${board.join(' ')}]`);
+  }
 
   players.forEach((p) => {
     const tags = [];

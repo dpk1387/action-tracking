@@ -405,6 +405,32 @@ export function buildHandRows(hand, options = {}) {
     streetEndRowIndices.push(actionRows.length - 1);
   }
 
+  // Per-board summary row for Run it 2x/3x or double/triple-board hands.
+  if (bCardsB && winners.length > 0) {
+    const runKeys = bCardsC ? ['a', 'b', 'c'] : ['a', 'b'];
+    const labels = { a: 'Board 1', b: 'Board 2', c: 'Board 3' };
+    const summaryParts = runKeys.map((bk) => {
+      const bw = winners.filter((w) => (w.board || 'a') === bk);
+      if (!bw.length) return `${labels[bk]}: —`;
+      const byPid = new Map();
+      bw.forEach((w) => {
+        const pid = typeof w === 'object' ? w.playerId : w;
+        const amt = typeof w === 'object' ? (Number(w.amount) || 0) : 0;
+        byPid.set(pid, (byPid.get(pid) || 0) + amt);
+      });
+      const txt = [...byPid.entries()].map(([pid, amt]) => {
+        const pl = seatedPlayers.find((p) => p.id === pid);
+        const name = pl?.name || `P${pid}`;
+        return `${name} (${isBB ? fmtVal(amt) : money(amt, cur)})`;
+      }).join(', ');
+      return `${labels[bk]}: ${txt}`;
+    });
+    const runRow = makeEmptyRow('Runout Summary');
+    runRow[1] = summaryParts.join('  |  ');
+    actionRows.push(runRow);
+    streetEndRowIndices.push(actionRows.length - 1);
+  }
+
   const rows = [
     headerRow,      // index 0
     boardRow,       // index 1

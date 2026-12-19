@@ -108,6 +108,7 @@ export default function GoModeView({
   isTournamentOver = false,
   onEndHand,
   onDealNextStreet,
+  onSelectRunTimes,
   onOpenSettings,
   onOpenStructureSetup,
   onOpenRebuy,
@@ -332,9 +333,26 @@ export default function GoModeView({
 
   // Community cards array
   const commCards = useMemo(() => (hand?.communityCards || []).filter((c) => c && !c.hidden), [hand?.communityCards]);
+  const boardB = useMemo(() => (hand?.boardB || []).filter((c) => c && !c.hidden), [hand?.boardB]);
+  const boardC = useMemo(() => (hand?.boardC || []).filter((c) => c && !c.hidden), [hand?.boardC]);
+  const runTimes = Math.max(1, Math.min(3, Number(hand?.runTimes) || (boardC.length > 0 ? 3 : boardB.length > 0 ? 2 : 1)));
   const isOcean = hand?.variant === 'ocean';
   const is321 = hand?.variant === 'three_two_one';
   const targetBoardLen = (isOcean || is321) ? 6 : 5;
+  const boardsComplete = commCards.length >= targetBoardLen
+    && (runTimes < 2 || boardB.length >= targetBoardLen)
+    && (runTimes < 3 || boardC.length >= targetBoardLen);
+  const boardsDiverged = (runTimes >= 2 && boardB.length > commCards.length)
+    || (runTimes >= 3 && boardC.length > commCards.length);
+  const canChooseRunTimes = Boolean(
+    onSelectRunTimes
+    && hand?.mode === 'cash'
+    && commCards.length < targetBoardLen
+    && !boardsComplete
+    && !boardsDiverged
+    && hand?.phase !== 'awarded'
+    && hand?.phase !== 'ended'
+  );
 
   // Winning 5-card calculation for showdown highlighting
   const winningCardKeys = useMemo(() => {
@@ -611,7 +629,7 @@ export default function GoModeView({
   }, [cp, canCheck, disableCall, toCall, minRaise, effectiveMaxRaise, canMinRaise, isPL, raiseInput, needsTurnAck, isDiscardPhase, showAllInUI, stepSize, minChip]);
 
   const isShowdownComplete = Boolean(
-    showAllInUI && (commCards.length >= targetBoardLen || hand?.phase === 'awarded' || hand?.phase === 'ended')
+    showAllInUI && (boardsComplete || hand?.phase === 'awarded' || hand?.phase === 'ended')
   );
   const playersWithChips = players.filter((p) => (p.stack || 0) > 0);
   const isGoTourneyOver = Boolean(
@@ -1048,40 +1066,51 @@ export default function GoModeView({
               )}
             </div>
 
-            {/* Board cards with winning card highlighting */}
-            <div>
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
-                Community Cards ({commCards.length}/{targetBoardLen})
-              </div>
-              <div className="flex items-center justify-center gap-2 flex-wrap">
-                {Array.from({ length: targetBoardLen }, (_, idx) => {
-                  const c = commCards[idx];
-                  const suitColor = c ? suitColorClass(c.suit, displaySuitColors) : '';
-                  const isWinCard = c ? isWinningCard(c) : false;
-                  return (
-                    <div key={idx} className="w-10 h-14 flex items-center justify-center">
-                      {!c ? (
-                        <div className="w-10 h-14 rounded-lg border-2 border-dashed border-slate-700 bg-[#19202b] flex items-center justify-center text-slate-600 font-bold text-sm">
-                          ?
+            {/* Board cards with winning card highlighting (supports Run it 1× / 2× / 3×) */}
+            <div className="space-y-3">
+              {(runTimes >= 2
+                ? [
+                    { label: 'Board 1', cards: commCards },
+                    { label: 'Board 2', cards: boardB },
+                    ...(runTimes >= 3 ? [{ label: 'Board 3', cards: boardC }] : []),
+                  ]
+                : [{ label: `Community Cards (${commCards.length}/${targetBoardLen})`, cards: commCards }]
+              ).map((b, bIdx) => (
+                <div key={bIdx}>
+                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
+                    {runTimes >= 2 ? `${b.label} (${b.cards.length}/${targetBoardLen})` : b.label}
+                  </div>
+                  <div className="flex items-center justify-center gap-2 flex-wrap">
+                    {Array.from({ length: targetBoardLen }, (_, idx) => {
+                      const c = b.cards[idx];
+                      const suitColor = c ? suitColorClass(c.suit, displaySuitColors) : '';
+                      const isWinCard = c && bIdx === 0 ? isWinningCard(c) : false;
+                      return (
+                        <div key={idx} className={runTimes >= 2 ? 'w-9 h-12 flex items-center justify-center' : 'w-10 h-14 flex items-center justify-center'}>
+                          {!c ? (
+                            <div className={`${runTimes >= 2 ? 'w-9 h-12 text-xs' : 'w-10 h-14 text-sm'} rounded-lg border-2 border-dashed border-slate-700 bg-[#19202b] flex items-center justify-center text-slate-600 font-bold`}>
+                              ?
+                            </div>
+                          ) : (
+                            <div
+                              key={`card-${bIdx}-${idx}-${c.rank}${c.suit}`}
+                              style={{ animation: 'lcDealIn 200ms ease-out both', animationDelay: `${Math.min(idx, 4) * 55}ms` }}
+                              className={`${runTimes >= 2 ? 'w-9 h-12' : 'w-10 h-14'} rounded-lg border flex flex-col items-center justify-center shadow-lg transition-transform ${suitColor} ${
+                                isWinCard
+                                  ? 'bg-amber-100 border-amber-400 ring-2 ring-amber-400 scale-105 shadow-[0_0_14px_rgba(245,158,11,0.7)]'
+                                  : 'bg-white border-slate-300'
+                              }`}
+                            >
+                              <strong className="font-bold text-sm leading-none">{rankDisplay(c.rank)}</strong>
+                              <span className="text-xs font-bold leading-none">{SUIT_SYMBOL[c.suit] || c.suit}</span>
+                            </div>
+                          )}
                         </div>
-                      ) : (
-                        <div
-                          key={`card-${idx}-${c.rank}${c.suit}`}
-                          style={{ animation: 'lcDealIn 200ms ease-out both', animationDelay: `${Math.min(idx, 4) * 55}ms` }}
-                          className={`w-10 h-14 rounded-lg border flex flex-col items-center justify-center shadow-lg transition-transform ${suitColor} ${
-                            isWinCard
-                              ? 'bg-amber-100 border-amber-400 ring-2 ring-amber-400 scale-105 shadow-[0_0_14px_rgba(245,158,11,0.7)]'
-                              : 'bg-white border-slate-300'
-                          }`}
-                        >
-                          <strong className="font-bold text-sm leading-none">{rankDisplay(c.rank)}</strong>
-                          <span className="text-xs font-bold leading-none">{SUIT_SYMBOL[c.suit] || c.suit}</span>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
 
             {/* All-In Showdown Payouts directly on the all-in view ([name] wins [profit]) */}
@@ -1368,7 +1397,28 @@ export default function GoModeView({
         </div>
       ) : isDiscardPhase ? null : showAllInUI ? (
         /* In an all-in: deal streets manually until river; on/post river show "Deal Next Hand" */
-        <div className="shrink-0 bg-[#151921] p-3 rounded-2xl border border-slate-700/80 shadow-2xl">
+        <div className="shrink-0 bg-[#151921] p-3 rounded-2xl border border-slate-700/80 shadow-2xl space-y-2">
+          {canChooseRunTimes && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Run it</span>
+              <div className="grid grid-cols-3 gap-1.5 flex-1 max-w-[240px]">
+                {[1, 2, 3].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => onSelectRunTimes(n)}
+                    className={`py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                      runTimes === n
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                        : 'bg-[#19202b] border-slate-700 text-slate-300 hover:bg-[#232b38]'
+                    }`}
+                  >
+                    {n}×
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {isShowdownComplete ? (
             <button
               type="button"

@@ -66,6 +66,12 @@ export default function HandHistoryCard({ h, displayUnit = 'chips', isLive = fal
   if (commB.length >= 4) boardByStreetB.turn = commB.slice(3, 4);
   if (commB.length >= 5) boardByStreetB.river = commB.slice(4, 5);
 
+  const boardByStreetC = {};
+  const commC = h.boardC || [];
+  if (commC.length >= 3) boardByStreetC.flop = commC.slice(0, 3);
+  if (commC.length >= 4) boardByStreetC.turn = commC.slice(3, 4);
+  if (commC.length >= 5) boardByStreetC.river = commC.slice(4, 5);
+
   const holeCardsMap = h.holeCards || h._holeCards || {};
   const isPermBombPot = (h.smallBlind === 0 && h.bigBlind === 0 && (h.bombPot || h.variant === 'bomb_pot' || h.variant === 'double_board_bomb_pot'))
     || h.variant === 'bomb_pot' || h.variant === 'double_board_bomb_pot';
@@ -89,6 +95,7 @@ export default function HandHistoryCard({ h, displayUnit = 'chips', isLive = fal
             </>
           )}
           {h.killPot ? (h.halfKill ? ' · Half-kill' : ' · Kill pot') : ''}
+          {(Number(h.runTimes) >= 2 || (commB.length > 0 && !h.bombPot)) ? ` · Run it ${commC.length > 0 || Number(h.runTimes) >= 3 ? '3×' : '2×'}` : ''}
         </div>
       </div>
       {h.notes && h.notes.length > 0 && (
@@ -115,6 +122,17 @@ export default function HandHistoryCard({ h, displayUnit = 'chips', isLive = fal
               <div key={s} className="flex items-center gap-1">
                 <span className="text-[10px] text-slate-500 capitalize">{s}:</span>
                 {boardByStreetB[s].map((c, i) => <MiniCard key={i} card={c} />)}
+              </div>
+            ) : null)}
+          </div>
+        )}
+        {commC.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Board 3:</span>
+            {['flop', 'turn', 'river'].map((s) => boardByStreetC[s] ? (
+              <div key={s} className="flex items-center gap-1">
+                <span className="text-[10px] text-slate-500 capitalize">{s}:</span>
+                {boardByStreetC[s].map((c, i) => <MiniCard key={i} card={c} />)}
               </div>
             ) : null)}
           </div>

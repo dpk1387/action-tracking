@@ -34,11 +34,10 @@ Standard cash defaults to `$1 / $2`.
 | **3 blinds / 4 blinds** | Adds live third (and fourth) blinds left of the big blind. |
 
 ### Short deck (6+)
-Short deck uses the ante structure only; there are no small/big blinds in play.
+Short deck uses the Short Deck ante structure only; there are no small/big blinds in play.
 
-- The blind schedule's **small blind** column is the **per-player ante**.
-- The **big blind** column is the **button's total commitment** (ante plus the extra the button posts).
-- Big blind antes are ignored for short deck, and the setup screen has no ante type or ante amount to choose: the schedule drives everything.
+- Setup replaces Small Blind and Big Blind with **Ante** (the per-player ante) and **Button Ante** (the button's total commitment).
+- There is no ante type or separate ante box to choose; player tags show **Ante** / **BTN** and the small-blind seat acts first preflop.
 
 ## Straddles and bomb pots
 For non-bomb-pot cash games (not short deck, not All-In or Fold):

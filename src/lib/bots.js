@@ -4,8 +4,8 @@ import { minChipForBlinds } from '@/lib/tableRules';
 export const BOT_DIFFICULTIES = [
   { id: 'easy', label: 'Easy', desc: 'Ignores position and pot odds, overvalues weak pairs, erratic sizing.' },
   { id: 'medium', label: 'Medium', desc: 'Position-aware, shove-or-fold short, c-bets dry boards, respects pot odds.' },
-  { id: 'hard', label: 'Hard', desc: 'Clean charts, stack-scaled sizing, texture-aware c-bets, reads HUD leaks.' },
-  { id: 'pro', label: 'Pro', desc: 'Nash push/fold, geometric sizing, blockers and real-time counter-exploits.' },
+  { id: 'hard', label: 'Hard', desc: 'Preflop charts, range narrowing, stack-scaled sizing, core HUD reads.' },
+  { id: 'pro', label: 'Pro', desc: 'Exploitative shark: full range narrowing, line memory, table-wide counter-exploits.' },
 ];
 
 export const BOT_STYLES = [
@@ -72,6 +72,180 @@ export function handsPerLevel(speedId, playerCount) {
 
 export function thinkDelay() {
   return BOT_THINK_MS;
+}
+
+/**
+ * Contextual human-like think timing for live bot tables (online stays snappy
+ * at BOT_THINK_MS). Includes archetype- and difficulty-appropriate physical
+ * timing tells plus tilt impatience:
+ * - Easy: transparent tells (snap-calls weak pairs/draws, awkward bluffs).
+ * - Medium: moderate tells (nits tank longer on rivers, stations snap-call).
+ * - Hard: disciplined timing (mostly balanced, slight river/all-in tank).
+ * - Pro: balanced / occasional Hollywood tank with strong hands.
+ */
+export function botThinkDelay({
+  hand,
+  playerIndex,
+  action,
+  styleId = 'tag',
+  difficulty = 'medium',
+  tilt = 0,
+  live = false,
+  rng = Math.random,
+}) {
+  if (!live || !hand) return BOT_THINK_MS;
+  const cp = hand.players?.[playerIndex];
+  if (!cp) return BOT_THINK_MS;
+  const street = hand.street || 'preflop';
+  const bb = Math.max(1, hand.bigBlind || 1);
+  const stack = Math.max(1, cp.stack || 1);
+  const toCall = Math.max(0, (hand.currentBet || 0) - (cp.currentBet || 0));
+  const pot = Math.max(bb, hand.players.reduce((s, p) => s + (p.totalBet || 0), 0));
+  const betPotFrac = toCall > 0 ? toCall / Math.max(1, pot - toCall) : 0;
+  const isAllInSpot = (toCall >= stack * 0.75) || (action?.type === 'raise' && (action.amount || 0) >= (cp.currentBet || 0) + stack * 0.85);
+  const raiseLevel = hand.raiseLevel || (street === 'preflop' ? 1 : 0);
+  const jitter = (lo, hi) => Math.round(lo + rng() * (hi - lo));
+
+  // Style timing baseline multiplier
+  const styleMul = styleId === 'maniac' || styleId === 'donkey' ? 0.74
+    : styleId === 'calling_station' ? 0.82
+      : styleId === 'nit' || styleId === 'rock' ? 1.24
+        : styleId === 'lag' ? 0.90
+          : styleId === 'deep_stack' ? 1.12
+            : 1.0;
+
+  let ms;
+  // Fast snap actions
+  if (action?.type === 'fold' && street === 'preflop' && raiseLevel <= 2 && toCall < stack * 0.4) {
+    ms = jitter(420, 820);
+  } else if (action?.type === 'check' && toCall === 0 && street === 'flop' && raiseLevel === 0) {
+    ms = jitter(520, 980);
+  } else if (isAllInSpot && (street !== 'preflop' || raiseLevel >= 2)) {
+    // Big all-in decisions: Pro occasionally Hollywood-tanks; maniacs/donkeys snap more often.
+    const tankChance = difficulty === 'pro' ? 0.34 : styleId === 'nit' || styleId === 'rock' ? 0.40 : styleId === 'maniac' ? 0.10 : 0.25;
+    ms = rng() < tankChance ? jitter(4200, 6200) : jitter(2400, 4200);
+  } else if (street === 'river' && (betPotFrac >= 0.55 || raiseLevel >= 2 || (action?.type === 'raise' && toCall > 0))) {
+    const tankChance = difficulty === 'easy' ? 0.15 : styleId === 'nit' ? 0.35 : 0.24;
+    ms = rng() < tankChance ? jitter(3700, 5400) : jitter(2000, 3600);
+  } else if (street === 'river') {
+    ms = jitter(1350, 2500);
+  } else if (street === 'turn' && (raiseLevel >= 2 || betPotFrac >= 0.55)) {
+    ms = jitter(1700, 3100);
+  } else if (street === 'turn') {
+    ms = jitter(1100, 2050);
+  } else if (raiseLevel >= 3) {
+    ms = jitter(1550, 2850);
+  } else if (raiseLevel >= 2 && action?.type === 'raise') {
+    ms = jitter(1200, 2250);
+  } else if (street === 'flop' && toCall > 0 && betPotFrac >= 0.6) {
+    ms = jitter(1250, 2350);
+  } else if (street === 'flop') {
+    ms = jitter(820, 1600);
+  } else {
+    ms = jitter(720, 1400);
+  }
+
+  // Transparent physical tells on Easy / Medium (suppressed on Hard / Pro).
+  const isEasy = difficulty === 'easy';
+  const isMed = difficulty === 'medium';
+  const strength = Number(action?.meta?.strength);
+  if ((isEasy || isMed) && toCall > 0 && action?.type === 'call') {
+    if (styleId === 'calling_station' || (isEasy && action?.meta?.hasDraw)) {
+      ms = Math.min(ms, jitter(500, 950)); // snap-calls draws/pairs!
+    } else if (Number.isFinite(strength) && strength >= 0.80 && isEasy) {
+      ms = Math.min(ms, jitter(480, 900)); // snap-calls monsters without Hollywooding
+    } else if (Number.isFinite(strength) && strength < 0.55 && isEasy) {
+      ms = Math.round(ms * 1.32); // visibly hesitant with marginal call
+    }
+  } else if (isEasy && action?.type === 'raise' && action?.meta?.isBluff) {
+    // Nervous quick click on bluffs or awkward tank-bet
+    ms = rng() < 0.55 ? jitter(520, 980) : Math.round(ms * 1.4);
+  } else if (difficulty === 'pro' && Number.isFinite(strength) && strength >= 0.86 && street === 'river' && rng() < 0.30) {
+    // Pro Hollywood-tanks with the nuts on the river
+    ms = Math.max(ms, jitter(3100, 4800));
+  }
+
+  // Tilt makes bots impatient and faster to act.
+  const tiltFactor = 1 - Math.min(0.40, Math.max(0, Number(tilt) || 0) * 0.38);
+  const diffStyleBlend = difficulty === 'hard' || difficulty === 'pro' ? (1 + (styleMul - 1) * 0.35) : styleMul;
+  return Math.max(360, Math.round(ms * diffStyleBlend * tiltFactor));
+}
+
+/**
+ * Bounded per-seat difficulty mix for Live Mode tables. Stays close to the
+ * chosen difficulty so Easy never seats Pros and Pro never seats Easy players.
+ */
+const LIVE_DIFF_POOLS = {
+  easy: ['easy', 'easy', 'easy', 'easy', 'medium'],
+  medium: ['easy', 'medium', 'medium', 'medium', 'hard'],
+  hard: ['medium', 'hard', 'hard', 'hard', 'pro'],
+  pro: ['hard', 'pro', 'pro', 'pro', 'pro'],
+};
+
+export function assignLiveDifficulties(baseDifficulty, count, rng = Math.random) {
+  const pool = LIVE_DIFF_POOLS[baseDifficulty] || LIVE_DIFF_POOLS.medium;
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    out.push(pool[Math.floor(rng() * pool.length)]);
+  }
+  // Ensure at least one seat actually matches the user's chosen difficulty.
+  if (out.length > 0 && !out.includes(baseDifficulty)) {
+    out[Math.floor(rng() * out.length)] = baseDifficulty;
+  }
+  return out;
+}
+
+/**
+ * Update a bot's tilt level (0..1) after a hand concludes. Appropriate to both
+ * player type and difficulty (Pro is nearly tilt-proof; Easy/Maniac tilt hard).
+ */
+export function updateTiltOnHandEnd(currentTilt, { netBb = 0, styleId = 'tag', difficulty = 'medium', suckedOut = false } = {}) {
+  const prev = Math.max(0, Math.min(1, Number(currentTilt) || 0));
+  const decay = difficulty === 'pro' ? 0.65 : difficulty === 'hard' ? 0.74 : difficulty === 'medium' ? 0.82 : 0.88;
+  let next = prev * decay;
+
+  const diffScale = difficulty === 'pro' ? 0.14 : difficulty === 'hard' ? 0.38 : difficulty === 'medium' ? 0.68 : 1.0;
+  const diffCap = difficulty === 'pro' ? 0.25 : difficulty === 'hard' ? 0.45 : difficulty === 'medium' ? 0.75 : 1.0;
+  const styleScale = styleId === 'maniac' || styleId === 'donkey' ? 1.35
+    : styleId === 'lag' ? 1.15
+      : styleId === 'calling_station' ? 0.85
+        : styleId === 'nit' || styleId === 'rock' ? 0.42
+          : styleId === 'shark' ? 0.65
+            : 1.0;
+
+  if (netBb <= -18) {
+    const lossBump = Math.min(0.65, (-netBb - 12) / 90);
+    const badBeatBonus = suckedOut ? 0.22 : 0;
+    next += (lossBump + badBeatBonus) * diffScale * styleScale;
+  } else if (netBb >= 25) {
+    // Winning a nice pot calms tilt down.
+    next *= 0.65;
+  }
+  return Math.max(0, Math.min(diffCap, Number(next.toFixed(3))));
+}
+
+/** Optional brief live-table action cue (tasteful & rare, live mode only). */
+export function pickLiveCue({ hand, playerIndex, action, delayMs = 0, tilt = 0, isLive = false, isPotLimit = false, rng = Math.random }) {
+  if (!isLive || !hand) return null;
+  const cp = hand.players?.[playerIndex];
+  if (!cp) return null;
+  const stack = Math.max(1, cp.stack || 1);
+  const toCall = Math.max(0, (hand.currentBet || 0) - (cp.currentBet || 0));
+  const street = hand.street || 'preflop';
+
+  if (toCall >= stack * 0.65 && (street !== 'preflop' || (hand.raiseLevel || 1) >= 2)) {
+    return rng() < 0.7 ? 'Asks for a count' : 'Tanking...';
+  }
+  if (isPotLimit && action?.type === 'raise' && action?.meta?.isPotBet) {
+    return 'Announces pot';
+  }
+  if (tilt >= 0.45 && action?.type === 'raise' && rng() < 0.5) {
+    return 'Slams chips in';
+  }
+  if (delayMs >= 3600) {
+    return 'Tanking...';
+  }
+  return null;
 }
 
 /** Index of the level to start on for a stack of `bb` big blinds. */
@@ -143,6 +317,48 @@ const STYLE_PROFILES = {
   deep_stack: { openPct: 0.31, limpPct: 0.02, threeBetPct: 0.105, coldCallPct: 0.21, fourBetPct: 0.045, callVs3Bet: 0.125, betLine: 0.50, raiseGuard: 0.14, bluff: 0.18, size: 0.85, callBonus: 0.02, aggro: 0.72, maxRaises: 3, reRaiseStep: 0.09, deepStack: true },
   donkey: { openPct: 0.24, limpPct: 0.62, threeBetPct: 0.075, coldCallPct: 0.56, fourBetPct: 0.025, callVs3Bet: 0.24, betLine: 0.52, raiseGuard: 0.12, bluff: 0.22, size: 0.9, callBonus: 0.22, extraNoise: 0.07, aggro: 0.52, maxRaises: 3, reRaiseStep: 0.06, donkey: true },
 };
+
+// PLO opening/3-bet/call baselines differ sharply from Hold'em: late-position
+// opens are wider with connected/double-suited hands, 3-betting is tighter and
+// more nut-oriented, cold-calling IP is wider, and postflop betLine demands
+// stronger equities because equities run much closer in 4-card Omaha.
+const PLO_STYLE_PROFILES = {
+  nit: { openPct: 0.18, limpPct: 0.03, threeBetPct: 0.032, coldCallPct: 0.07, fourBetPct: 0.012, callVs3Bet: 0.05, betLine: 0.66, raiseGuard: 0.35, bluff: 0.02, size: 0.65, callBonus: -0.05, aggro: 0.32, maxRaises: 1, reRaiseStep: 0.16 },
+  tag: { openPct: 0.30, limpPct: 0.03, threeBetPct: 0.062, coldCallPct: 0.17, fourBetPct: 0.024, callVs3Bet: 0.095, betLine: 0.58, raiseGuard: 0.22, bluff: 0.08, size: 0.72, callBonus: -0.01, aggro: 0.56, maxRaises: 2, reRaiseStep: 0.10 },
+  lag: { openPct: 0.44, limpPct: 0.05, threeBetPct: 0.098, coldCallPct: 0.25, fourBetPct: 0.038, callVs3Bet: 0.135, betLine: 0.52, raiseGuard: 0.12, bluff: 0.18, size: 0.85, callBonus: 0.01, aggro: 0.74, maxRaises: 3, reRaiseStep: 0.07 },
+  shark: { openPct: 0.36, limpPct: 0.03, threeBetPct: 0.078, coldCallPct: 0.21, fourBetPct: 0.030, callVs3Bet: 0.115, betLine: 0.54, raiseGuard: 0.15, bluff: 0.15, size: 0.78, callBonus: 0, aggro: 0.68, maxRaises: 2, reRaiseStep: 0.09 },
+  calling_station: { openPct: 0.14, limpPct: 0.56, threeBetPct: 0.014, coldCallPct: 0.62, fourBetPct: 0.005, callVs3Bet: 0.28, betLine: 0.72, raiseGuard: 0.5, bluff: 0.01, size: 0.45, callBonus: 0.18, aggro: 0.08, maxRaises: 1, reRaiseStep: 0.20 },
+  rock: { openPct: 0.15, limpPct: 0.18, threeBetPct: 0.022, coldCallPct: 0.18, fourBetPct: 0.010, callVs3Bet: 0.06, betLine: 0.64, raiseGuard: 0.4, bluff: 0.02, size: 0.50, callBonus: 0.02, aggro: 0.20, maxRaises: 1, reRaiseStep: 0.18 },
+  maniac: { openPct: 0.68, limpPct: 0.08, threeBetPct: 0.20, coldCallPct: 0.40, fourBetPct: 0.08, callVs3Bet: 0.22, betLine: 0.42, raiseGuard: 0, bluff: 0.28, size: 0.95, callBonus: 0.03, extraNoise: 0.06, aggro: 0.90, maxRaises: 4, reRaiseStep: 0.05 },
+  sss: { openPct: 0.28, limpPct: 0.01, threeBetPct: 0.075, coldCallPct: 0.10, fourBetPct: 0.030, callVs3Bet: 0.08, betLine: 0.62, raiseGuard: 0.15, bluff: 0.05, size: 0.95, callBonus: -0.01, aggro: 0.70, maxRaises: 2, reRaiseStep: 0.08, shortStack: true },
+  deep_stack: { openPct: 0.37, limpPct: 0.04, threeBetPct: 0.082, coldCallPct: 0.26, fourBetPct: 0.032, callVs3Bet: 0.14, betLine: 0.53, raiseGuard: 0.14, bluff: 0.16, size: 0.85, callBonus: 0.02, aggro: 0.70, maxRaises: 3, reRaiseStep: 0.09, deepStack: true },
+  donkey: { openPct: 0.28, limpPct: 0.66, threeBetPct: 0.06, coldCallPct: 0.60, fourBetPct: 0.02, callVs3Bet: 0.26, betLine: 0.55, raiseGuard: 0.12, bluff: 0.20, size: 0.92, callBonus: 0.22, extraNoise: 0.07, aggro: 0.52, maxRaises: 3, reRaiseStep: 0.06, donkey: true },
+};
+
+const PLO_DIFFICULTY_ITERS = { easy: 60, medium: 160, hard: 300, pro: 500 };
+
+function applyPloProfileOverlay(nlhProfile, styleId) {
+  const nlhBase = STYLE_PROFILES[styleId] || STYLE_PROFILES.tag;
+  const ploBase = PLO_STYLE_PROFILES[styleId] || PLO_STYLE_PROFILES.tag;
+  if (!nlhProfile) return { ...ploBase };
+  // Preserve per-bot jitter ratio from the selected profile relative to NLH base.
+  const ratio = (key) => {
+    const b = Number(nlhBase[key]);
+    const p = Number(nlhProfile[key]);
+    if (!Number.isFinite(b) || b <= 0 || !Number.isFinite(p)) return 1;
+    return clamp(p / b, 0.7, 1.3);
+  };
+  return {
+    ...ploBase,
+    openPct: clamp(ploBase.openPct * ratio('openPct'), 0.04, 0.85),
+    limpPct: clamp(ploBase.limpPct * ratio('limpPct'), 0, 0.72),
+    threeBetPct: clamp(ploBase.threeBetPct * ratio('threeBetPct'), 0.005, 0.28),
+    coldCallPct: clamp(ploBase.coldCallPct * ratio('coldCallPct'), 0.03, 0.72),
+    fourBetPct: clamp(ploBase.fourBetPct * ratio('fourBetPct'), 0.002, 0.12),
+    bluff: clamp((ploBase.bluff ?? 0.05) * ratio('bluff'), 0, 0.38),
+    aggro: clamp(ploBase.aggro * ratio('aggro'), 0.02, 0.98),
+  };
+}
 
 // Each playstyle ships 12 profiles (6 male + 6 female from BabyCenter 2026 top
 // 60 boy/girl names = 120 unique bots across all 10 archetypes).
@@ -240,28 +456,32 @@ export function liveTuning(profile) {
  */
 const DIFFICULTY_TUNING = {
   easy: {
-    noise: 0.16, iters: 70, bluffMul: 0.45, mistake: 0.30,
+    noise: 0.19, iters: 60, bluffMul: 0.72, mistake: 0.30,
     positionAware: false, shortStack: 'none', texture: 'none', drawOdds: false,
     sizing: 'erratic', hud: 'none', hudMinHands: Infinity, maxRaises: 1,
-    overvaluePairs: true, fitOrFold: true,
+    overvaluePairs: true, fitOrFold: false,
+    preflopLooseness: 1.38, callStationBias: 0.16,
   },
   medium: {
-    noise: 0.07, iters: 220, bluffMul: 1, mistake: 0.12,
+    noise: 0.08, iters: 220, bluffMul: 0.80, mistake: 0.11,
     positionAware: true, shortStack: 'shove_fold', texture: 'basic', drawOdds: true,
-    sizing: 'standard', hud: 'outliers', hudMinHands: 20, maxRaises: 2,
+    sizing: 'standard', hud: 'outliers', hudMinHands: 30, maxRaises: 2,
     overvaluePairs: false, fitOrFold: false,
+    preflopLooseness: 1.06, callStationBias: 0.02,
   },
   hard: {
-    noise: 0.035, iters: 400, bluffMul: 1.15, mistake: 0.04,
+    noise: 0.045, iters: 380, bluffMul: 0.88, mistake: 0.055,
     positionAware: true, shortStack: 'charts', texture: 'sized', drawOdds: true,
-    sizing: 'stack_scaled', hud: 'core', hudMinHands: 30, maxRaises: 3,
+    sizing: 'stack_scaled', hud: 'core', hudMinHands: 20, maxRaises: 3,
     overvaluePairs: false, fitOrFold: false,
+    preflopLooseness: 1.0, callStationBias: 0.01,
   },
   pro: {
-    noise: 0.015, iters: 700, bluffMul: 1.3, mistake: 0.005,
+    noise: 0.008, iters: 700, bluffMul: 1.0, mistake: 0.002,
     positionAware: true, shortStack: 'charts_iso', texture: 'advanced', drawOdds: true,
     sizing: 'geometric', hud: 'full', hudMinHands: 8, maxRaises: 4,
     overvaluePairs: false, fitOrFold: false,
+    preflopLooseness: 1.0, callStationBias: 0,
   },
 };
 
@@ -348,9 +568,17 @@ export function styleProfile(styleId) {
  * Decide an action for one bot. Ranges and sizing live in botStrategy; this
  * wrapper resolves the style and applies the difficulty tuning.
  */
-export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficulty, profile, hud = null, live = false, rng = Math.random }) {
-  const tuning = difficultyTuning(difficulty);
-  let resolved = profile || styleProfile(resolveStyle(styleId, rng));
+export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficulty, profile, hud = null, hudByPlayer = null, live = false, tilt = 0, liveMemory = null, rng = Math.random }) {
+  const isPLO = Boolean(hand && (hand.variant === 'plo' || hand.variant === 'plo5' || hand.variant === 'plo6' || hand.variant === 'plo8'));
+  const baseTuning = difficultyTuning(difficulty);
+  const tuning = isPLO
+    ? { ...baseTuning, iters: PLO_DIFFICULTY_ITERS[difficulty] || PLO_DIFFICULTY_ITERS.medium }
+    : baseTuning;
+  const resolvedStyle = resolveStyle(styleId, rng);
+  let activeStyleId = styleId && styleId !== 'random' ? styleId : resolvedStyle;
+  let resolved = isPLO
+    ? applyPloProfileOverlay(profile, resolvedStyle)
+    : (profile || styleProfile(resolvedStyle));
   const bb = hand?.bigBlind || 1;
   const cp = hand?.players?.[playerIndex];
   const cpStart = cp ? (cp.initialStack != null ? cp.initialStack : (cp.stack || 0) + (cp.totalBet || 0)) : 0;
@@ -359,10 +587,9 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficu
     ? Math.max(...activeOpps.map((p) => (p.initialStack != null ? p.initialStack : (p.stack || 0) + (p.totalBet || 0))))
     : cpStart;
   const effStackBB = Math.min(cpStart, maxOppStart) / bb;
-  let activeStyleId = styleId;
   // Deep-stack specialist transitions into Shark below 80 BB so it stays effective late.
   if (resolved?.deepStack && effStackBB < 80) {
-    resolved = STYLE_PROFILES.shark;
+    resolved = isPLO ? { ...PLO_STYLE_PROFILES.shark } : STYLE_PROFILES.shark;
     activeStyleId = 'shark';
   }
   const minChip = live ? minChipForBlinds(bb) : 1;
@@ -377,6 +604,10 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficu
     profile: resolved,
     tuning,
     hud,
+    hudByPlayer,
+    live,
+    tilt,
+    liveMemory,
     minChip,
     rng,
   });

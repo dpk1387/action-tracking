@@ -27,7 +27,7 @@ See [Tournament Director Setup](../tournament-director/tournament-setup.md).
 
 ## Play Bots
 1. **Start Poker → Play Bots**.
-2. Choose difficulty, Online or Live, seats, starting stack, speed and optional playstyles.
+2. Choose variant (`NLH`, `PLO`, `PLO5`, or `Short Deck`), difficulty, Online or Live, seats, starting stack, speed, and optional playstyles.
 3. **Start Game**.
 
 See [Play Bots Overview](../bots-mode/overview.md).

@@ -21,8 +21,8 @@
 ## Hand histories
 Open **Hand history** in the toolbar, or a session from **Complete Sessions** / **Hand Histories**:
 - Toggle amounts between chips/money and BB.
-- See positions, starting stacks, hole cards, street action, boards (including multi-board runouts), winners and net results.
-- **Export .txt**: PokerStars format (works with third-party trackers and solvers).
+- See positions, starting stacks, hole cards, street action, boards (including `Board 1`, `Board 2`, and `Board 3` for Run It 2×/3×), per-board winners, hand descriptions, and net chop results.
+- **Export .txt**: PokerStars format (includes Run It 2×/3× board lines, per-board winners, and `Net chop:` summary).
 - **Export CSV**.
 - **Export Excel (.xlsx)**: a formatted workbook with a **Hands** tab and a **Stats** tab (player names as columns, stats as rows — the same layout as the Bots mode sheet). Opens natively in Google Sheets with formatting kept, with no sign-in — use this on school accounts where the Google Sheets API export needs OAuth approval.
 - **Export to Google Sheets**: the same **Hands** and **Stats** tabs, created in your Google account (sign in with Google when prompted).

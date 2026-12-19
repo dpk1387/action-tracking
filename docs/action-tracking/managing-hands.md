@@ -14,11 +14,12 @@ Hole cards, boards, side pots, showdowns and manual awards.
 - If a player mucks and you never saw their cards, use **Muck** on that seat or award the pot manually from the **Award Pot** controls.
 
 ## Run It 2x / Run It 3x
-Cash-game all-ins before the river can run it once, twice or three times. Each board is dealt and paid separately (`Board 1`, `Board 2`, `Board 3`). Disabled in tournaments and in red river.
+Cash-game all-ins before the river can run it once, twice or three times. Each board is dealt and paid separately (`Board 1`, `Board 2`, `Board 3`), and hand history views/exports (`.txt`, CSV, Excel, Sheets) include per-board winners, hand descriptions, and the net chop summary. Disabled in tournaments and in red river.
 
 ## Pineapple discards
-- **Crazy Pineapple**: after the flop betting round, the discard prompt asks which card each remaining player throws away.
-- **Pineapple** (before the flop) and **Lazy Pineapple** (river) discards are handled automatically in GO Mode; in Action Tracker you select the discarded card when the hand reaches that point.
+- **Pineapple**: discards happen before the flop; all-in equity asks for 2 hole cards per player.
+- **Crazy Pineapple**: after the flop betting round, the discard prompt asks which card each remaining player throws away (the starting grid appears on flop/turn/river all-ins).
+- **Lazy Pineapple**: discards happen on the river before showdown.
 
 ## Bomb pots
 - **Advanced → Bomb pot** — run a bomb pot this hand or next, with 1–3 boards and a custom ante. Bomb Pot is the only remaining degen “temp game”; the old Temp Game scheduling option was removed.
@@ -28,9 +29,10 @@ Cash-game all-ins before the river can run it once, twice or three times. Each b
 - **Advanced → End hand** settles the current pot manually or starts the next hand.
 - In tournaments: pause/resume, nudge the clock, **Next level**, **Pre-plan next** at the end of the schedule, **Set level**, or open **Structure setup**.
 
-## Ending a session
-**Advanced → End session** (in cash games, **End session** opens the settle-up screen first):
-- **Settle up** — bought-in (initial buy-ins + rebuys) vs cashed-out per player from the cash ledger, plus the list of payments that square everyone up. The ledger persists with the session, so totals should balance to zero; see [Session Management](session-management.md).
-- **Save for later** — archive the session (cloud too when signed in); the tournament clock freezes while away.
-- **Discard session** — end without keeping it active.
-- **Continue playing** — back to the table.
+## Ending a session & verifying chips
+- **Verify total** in the toolbar compares active player stacks, pending buy-ins, and any un-awarded pot against total cash buy-ins/rebuys/cash-outs (or tournament entries, re-entries, rebuys, and add-ons), with an optional manual chip count field and inline stack editing if any stack count is off.
+- **Advanced → End session** (in cash games, **End session** opens the settle-up screen first):
+  - **Settle up** — bought-in (initial buy-ins + rebuys) vs cashed-out per player from the cash ledger, plus the list of payments that square everyone up. The ledger persists with the session, so totals should balance to zero; see [Session Management](session-management.md).
+  - **Save for later** — archive the session (cloud too when signed in); the tournament clock freezes while away.
+  - **Discard session** — end without keeping it active.
+  - **Continue playing** — back to the table.

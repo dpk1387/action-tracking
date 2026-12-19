@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Save, Check, Shield } from 'lucide-react';
 import { useSession, sessionStore } from '@/lib/sessionStore';
-import { VARIANTS, GAME_TYPES, isAllInOrFoldVariant } from '@/lib/poker';
+import { VARIANTS, GAME_TYPES, isAllInOrFoldVariant, isPotLimitVariant } from '@/lib/poker';
 import { defaultMixedRewardBB } from '@/lib/sevenTwoPatterns';
 
 function Toggle({ checked, onChange, label, description }) {
@@ -74,9 +74,10 @@ export default function VariantSetup() {
       standUpPenalty: Number(standUpPenalty) || 0,
     };
 
+    const resolvedGameType = isPotLimitVariant(variant) ? 'pl' : gameType;
     const patch = {
       variant,
-      gameType,
+      gameType: resolvedGameType,
       doubleBoard: false,
       sideGames: updatedSideGames,
       killActive: killType !== 'none',
@@ -160,7 +161,11 @@ export default function VariantSetup() {
               <label className="text-xs text-slate-400 block mb-1">Game Variant</label>
               <select
                 value={variant}
-                onChange={(e) => setVariant(e.target.value)}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setVariant(v);
+                  if (isPotLimitVariant(v)) setGameType('pl');
+                }}
                 className="w-full rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm"
               >
                 {Object.entries(VARIANTS).map(([k, v]) => (
@@ -173,9 +178,10 @@ export default function VariantSetup() {
             <div>
               <label className="text-xs text-slate-400 block mb-1">Betting Structure</label>
               <select
-                value={gameType}
+                value={isPotLimitVariant(variant) ? 'pl' : gameType}
                 onChange={(e) => setGameType(e.target.value)}
-                className="w-full rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm"
+                disabled={isPotLimitVariant(variant)}
+                className="w-full rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {Object.entries(GAME_TYPES).map(([k, v]) => (
                   <option key={k} value={k}>

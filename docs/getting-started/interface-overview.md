@@ -11,14 +11,14 @@ Top toolbar:
 - **Undo** — step back through actions, street changes and card entries.
 - **Level and blinds** — current level, blinds and countdown in tournaments.
 - **Rebuy / Cash out** (cash) or **Pause / Resume** (tournaments).
-- **Hand history**, **Settings**, **Full screen**, and the **Advanced** menu.
+- **Hand history**, **Verify total** (reconcile table chips and edit miscounted stacks), **Settings**, **Full screen**, and the **Advanced** menu.
 
 The **Advanced** menu holds Compact Mode, Share & TV, Variant & side games, Add player, Bomb pot, tournament controls (late reg, re-entry, rebuy/add-on, structure setup, clock controls, level jumps), End hand and End session. (There is no Temp Game menu item; Bomb Pot is the remaining one-off degen game — see [Managing Hands](../action-tracking/managing-hands.md).)
 
 Table:
 - Seats show name, position badge, stack, last action, and hole cards.
 - The pot and street actions sit in the middle with the community cards; click any empty card slot to open the card picker.
-- In short deck only the dealer badge (**D**) is shown; antes are posted from the blind schedule.
+- In short deck player tags show **Ante** and **BTN** for posted antes, and the small-blind seat acts first preflop.
 
 Action recorder (when a player is on the clock):
 - **Fold**, **Check/Call**, **Min**, chips box, **Raise/Bet**, **All in/Pot**, plus a **Straddle** button when available.

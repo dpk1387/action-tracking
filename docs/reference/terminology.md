@@ -6,7 +6,7 @@
 
 **Button ante** — the button posts the ante (replaces small and big blinds in short deck).
 
-**Short deck ante** — in short deck the schedule's small blind column is the per-player ante and the big blind column is the button's total commitment.
+**Short deck ante** — in short deck every player posts **Ante** and the button posts **Button Ante** (total commitment); there are no small/big blinds, and the small-blind seat acts first preflop.
 
 **Straddle** — an optional blind bet after the big blind in cash games. UTG straddle is posted left of the big blind; a **Mississippi straddle** may be posted by anyone by counter-clockwise priority from the button (button first), for 2 BB before cards are dealt, with the straddler acting last preflop.
 

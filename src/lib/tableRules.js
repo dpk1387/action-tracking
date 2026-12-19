@@ -40,6 +40,12 @@ export function roundUpTo(value, step) {
   return Math.ceil((Number(value) || 0) / s) * s;
 }
 
+export function roundDownTo(value, step) {
+  const s = Number(step) || 1;
+  if (s <= 1) return Math.floor(Number(value) || 0);
+  return Math.floor((Number(value) || 0) / s) * s;
+}
+
 /**
  * Version of a hand rounded to a new minimum chip. Bet sizes go to the nearest
  * chip; stacks round up, the way a live color-up tops players up to the new
@@ -138,24 +144,63 @@ export function displayBet({ value, unit, bb }) {
  * raise range. Postflop shortcuts below the minimum bet/raise are dropped; the
  * minimum itself is always kept.
  */
-export function betShortcuts({ street, currentBet = 0, bigBlind = 1, pot = 0, minRaiseTo = 0, maxRaiseTo = 0, minChip = 1 }) {
+export function betShortcuts({
+  street,
+  currentBet = 0,
+  bigBlind = 1,
+  pot = 0,
+  minRaiseTo = 0,
+  maxRaiseTo = 0,
+  minChip = 1,
+  isPotLimit = false,
+  potRaiseTo = null,
+  heroBet = 0,
+}) {
   const bb = Number(bigBlind) || 1;
   const max = Number(maxRaiseTo) || 0;
   const min = Number(minRaiseTo) || 0;
   const facing = Number(currentBet) || 0;
+  const pBet = Number(heroBet) || 0;
   const out = [];
   const chip = Math.max(1, Number(minChip) || 1);
+  const plCapRaw = isPotLimit
+    ? (potRaiseTo != null
+      ? Number(potRaiseTo)
+      : (facing <= 0 ? Math.max(bb, pot) : facing + pot + Math.max(0, facing - pBet)))
+    : Infinity;
+  const plCap = isPotLimit
+    ? (chip > 1 ? roundDownTo(plCapRaw, chip) : Math.floor(plCapRaw))
+    : Infinity;
+  const effMax = isPotLimit
+    ? (max > 0 ? Math.min(max, plCap) : plCap)
+    : max;
   const legalMin = chip > 1
-    ? (max > 0 ? Math.min(max, roundUpTo(min, chip)) : roundUpTo(min, chip))
-    : min;
+    ? (effMax > 0 ? Math.min(effMax, roundUpTo(min, chip)) : roundUpTo(min, chip))
+    : (effMax > 0 ? Math.min(effMax, min) : min);
 
   const pushRoundedTotal = (id, label, roundedTotal) => {
     if (roundedTotal < legalMin) return;
-    const clamped = max > 0 ? Math.min(roundedTotal, max) : roundedTotal;
+    if (isPotLimit && roundedTotal > effMax) return;
+    const clamped = effMax > 0 ? Math.min(roundedTotal, effMax) : roundedTotal;
+    if (isPotLimit && out.some((x) => x.amount === clamped)) return;
     out.push({ id, label, amount: clamped });
   };
 
   if (street === 'preflop') {
+    if (isPotLimit) {
+      const rfi = facing <= bb;
+      const mults = rfi ? [2, 2.5, 3] : [2, 2.5, 3];
+      pushRoundedTotal('min', 'min', legalMin);
+      mults.forEach((m) => {
+        const base = rfi ? bb : facing;
+        const betTarget = roundToNearest(base * m, chip);
+        pushRoundedTotal(`${m}x`, `${m}x`, betTarget);
+      });
+      if (effMax >= legalMin && !out.some((x) => x.amount === effMax)) {
+        out.push({ id: 'pot', label: 'pot', amount: effMax });
+      }
+      return out;
+    }
     const rfi = facing <= bb;
     const mults = rfi ? [2, 2.2, 2.5, 3] : [2.2, 2.5, 3, 3.5, 4];
     mults.forEach((m) => {
@@ -168,6 +213,25 @@ export function betShortcuts({ street, currentBet = 0, bigBlind = 1, pot = 0, mi
   }
 
   pushRoundedTotal('min', 'min', legalMin);
+  if (isPotLimit) {
+    const toCall = Math.max(0, facing - pBet);
+    const potAfterCall = pot + toCall;
+    const fractions = [
+      ['1/3', '1/3', 1 / 3],
+      ['1/2', '1/2', 0.5],
+      ['3/4', '3/4', 0.75],
+      ['pot', 'pot', 1],
+    ];
+    fractions.forEach(([id, label, frac]) => {
+      const raiseAdd = frac === 1 ? potAfterCall : roundToNearest(potAfterCall * frac, chip);
+      const rawTotal = facing <= 0 ? raiseAdd : facing + raiseAdd;
+      const total = chip > 1 ? roundToNearest(rawTotal, chip) : Math.round(rawTotal);
+      const safe = total > effMax ? (frac === 1 ? effMax : -1) : total;
+      if (safe >= legalMin) pushRoundedTotal(id, label, safe);
+    });
+    return out;
+  }
+
   const fractions = [
     ['1/3', '1/3', 1 / 3],
     ['1/2', '1/2', 0.5],
