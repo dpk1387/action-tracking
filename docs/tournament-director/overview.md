@@ -5,7 +5,7 @@ Tournament Director runs the event, not the hands: blind clock, prize pool and p
 ## Capabilities
 - **Formats**: Freezeout, Re-Entry, Rebuy (with add-ons and eligibility rules), Bounty, Mystery Bounty.
 - **Blind setup**: chip denominations, levels timed by minutes, hands or orbits, Turbo (12), Balanced (16) and Deep (20) schedules, plus timed breaks and color-up chip races.
-- **Payouts**: paid places by count or % of field, steepness 1–5, custom brackets, and simultaneous-elimination handling (split evenly or rank by stack).
+- **Payouts**: paid places by count or % of field, continuous linear steepness slider (equal payouts to winner-heavy), custom brackets, and simultaneous-elimination handling (split evenly or rank by stack).
 - **Concurrent events**: create, pause, resume, switch and delete tournaments from the tournaments manager.
 - **TV View**: read-only clock for a venue screen.
 

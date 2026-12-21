@@ -98,6 +98,68 @@ export function topPercent(cards) {
   return TOP_PERCENT[handKey(cards)] ?? 1;
 }
 
+const SD_RANKS = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6'];
+const SD_HIGH = { A: 11, K: 9, Q: 7.5, J: 6.5, T: 5.5, 9: 4.5, 8: 4, 7: 3.5, 6: 3 };
+const SD_PAIR_SCORE = { A: 21, K: 18.5, Q: 16, J: 14, T: 12.2, 9: 10.6, 8: 9.2, 7: 8.0, 6: 7.0 };
+
+function shortDeckHandScore(hi, lo, isPair, isSuited) {
+  if (isPair) return SD_PAIR_SCORE[hi] ?? 7;
+  const hiVal = RANK_VAL[hi] || 6;
+  const loVal = RANK_VAL[lo] || 6;
+  let score = (SD_HIGH[hi] ?? 3) + loVal * 0.25;
+  // Flush beats full house in 6+ Hold'em, so suitedness carries a larger premium.
+  if (isSuited) score += 3.2;
+  const gap = hiVal - loVal;
+  if (gap === 1) score += 1.6;
+  else if (gap === 2) score += 0.6;
+  else if (gap === 3) score -= 0.4;
+  else score -= 1.8;
+  // A-6-7-8-9 wheel connectivity bonus.
+  if (hi === 'A' && loVal <= 9) score += 1.1;
+  return Math.round(score * 100) / 100;
+}
+
+// All 45 starting hand classes in 36-card Short Deck (630 total combos).
+const SD_TOP_PERCENT = (() => {
+  const types = [];
+  for (let i = 0; i < SD_RANKS.length; i++) {
+    for (let j = 0; j < SD_RANKS.length; j++) {
+      const hiIdx = Math.min(i, j);
+      const loIdx = Math.max(i, j);
+      const hi = SD_RANKS[hiIdx];
+      const lo = SD_RANKS[loIdx];
+      const hiVal = RANK_VAL[hi];
+      const loVal = RANK_VAL[lo];
+      const isPair = i === j;
+      const isSuited = i < j;
+      const key = isPair ? `${hi}${lo}` : `${hi}${lo}${isSuited ? 's' : 'o'}`;
+      const combos = isPair ? 6 : isSuited ? 4 : 12;
+      const score = shortDeckHandScore(hi, lo, isPair, isSuited);
+      types.push({ key, score, isPair: isPair ? 1 : 0, hiVal, loVal, isSuited: isSuited ? 1 : 0, combos });
+    }
+  }
+  types.sort((a, b) => (
+    (b.score - a.score)
+    || (b.isPair - a.isPair)
+    || (b.hiVal - a.hiVal)
+    || (b.loVal - a.loVal)
+    || (b.isSuited - a.isSuited)
+  ));
+  const totalCombos = types.reduce((s, t) => s + t.combos, 0);
+  const map = {};
+  let cum = 0;
+  for (const t of types) {
+    cum += t.combos;
+    map[t.key] = cum / totalCombos;
+  }
+  return map;
+})();
+
+/** Share of all 36-card Short Deck starting hands this one beats or ties: ~0.01 (AA) to 1 (J6o/Q6o). */
+export function shortDeckTopPercent(cards) {
+  return SD_TOP_PERCENT[handKey(cards)] ?? 1;
+}
+
 function classifyHoleCards(cards) {
   if (!Array.isArray(cards) || cards.length < 2) {
     return {
@@ -313,21 +375,29 @@ function plo4PreflopScore(hand) {
 export function ploPreflopScore(cards) {
   if (!Array.isArray(cards) || cards.length < 4) return 0;
   if (cards.length === 4) return plo4PreflopScore(cards);
-  // For PLO5 (or more cards), take the strongest 4-card subset plus a modest bonus for extra connectivity.
+  // For PLO5/6, evaluate the strongest 4-card subset and add a small synergy bonus
+  // for extra suited/paired/connected cards (ranked against the matching 5-card CDF).
   let best = -Infinity;
-  for (let skip = 0; skip < cards.length; skip++) {
-    const sub = cards.filter((_, idx) => idx !== skip).slice(0, 4);
-    const sc = plo4PreflopScore(sub);
-    if (sc > best) best = sc;
+  const n = cards.length;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      for (let k = j + 1; k < n; k++) {
+        for (let m = k + 1; m < n; m++) {
+          const sc = plo4PreflopScore([cards[i], cards[j], cards[k], cards[m]]);
+          if (sc > best) best = sc;
+        }
+      }
+    }
   }
-  return Math.round((best + 1.4) * 100) / 100;
+  const sc = { s: 0, h: 0, d: 0, c: 0 };
+  for (const c of cards) if (sc[c.suit] != null) sc[c.suit] += 1;
+  const twoSuited = Object.values(sc).filter((cnt) => cnt === 2).length;
+  const extraBonus = (twoSuited >= 2 ? 0.55 : 0) + (n >= 6 ? 0.6 : 0);
+  return Math.round((best + extraBonus) * 100) / 100;
 }
 
-// Deterministic CDF of 18,000 shuffled 4-card PLO hands (~3-5 ms computed once lazily).
-let PLO_CDF = null;
-function getPloCdf() {
-  if (PLO_CDF) return PLO_CDF;
-  let seed = 0x517cc1b7;
+function buildPloCdf(holeCount, samples) {
+  let seed = holeCount === 4 ? 0x517cc1b7 : 0x9e3779b9;
   const nextRand = () => {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
     return seed / 4294967296;
@@ -337,27 +407,39 @@ function getPloCdf() {
     for (const s of PLO_SUITS) deck.push({ rank: r, suit: s });
   }
   const scores = [];
-  const SAMPLES = 18000;
-  for (let i = 0; i < SAMPLES; i++) {
-    // Partial Fisher-Yates for 4 cards
-    for (let k = 0; k < 4; k++) {
+  for (let i = 0; i < samples; i++) {
+    for (let k = 0; k < holeCount; k++) {
       const j = k + Math.floor(nextRand() * (deck.length - k));
       const tmp = deck[k];
       deck[k] = deck[j];
       deck[j] = tmp;
     }
-    scores.push(ploPreflopScore([deck[0], deck[1], deck[2], deck[3]]));
+    const sampleHand = [];
+    for (let k = 0; k < holeCount; k++) sampleHand.push(deck[k]);
+    scores.push(ploPreflopScore(sampleHand));
   }
   scores.sort((a, b) => a - b);
-  PLO_CDF = scores;
-  return PLO_CDF;
+  return scores;
 }
 
-/** Share of all 4-card PLO hands this one beats or ties: ~0.001 (AAKKds) to 1.0 (2222). */
+// Deterministic CDFs computed once lazily: 4-card PLO4 vs 5-card PLO5 so 5-card hands
+// are never artificially inflated against the 4-card distribution.
+let PLO_CDF = null;
+let PLO5_CDF = null;
+function getPloCdf() {
+  if (!PLO_CDF) PLO_CDF = buildPloCdf(4, 18000);
+  return PLO_CDF;
+}
+function getPlo5Cdf() {
+  if (!PLO5_CDF) PLO5_CDF = buildPloCdf(5, 12000);
+  return PLO5_CDF;
+}
+
+/** Share of all PLO4 (or PLO5+) hands this one beats or ties: ~0.001 (top) to 1.0 (bottom). */
 export function ploTopPercent(cards) {
   if (!Array.isArray(cards) || cards.length < 4) return 1;
   const s = ploPreflopScore(cards);
-  const cdf = getPloCdf();
+  const cdf = cards.length >= 5 ? getPlo5Cdf() : getPloCdf();
   // Binary search first index strictly greater than s
   let lo = 0;
   let hi = cdf.length;
@@ -404,16 +486,21 @@ function classifyPloHoleCards(cards) {
     }
   }
   const uniq = [...new Set(vals)].sort((a, b) => a - b);
-  const rundown = uniq.length === 4 && (uniq[3] - uniq[0] <= 4);
+  let rundown = false;
+  for (let i = 0; i + 3 < uniq.length; i++) {
+    if (uniq[i + 3] - uniq[i] <= 4) { rundown = true; break; }
+  }
   const highPair = pairs.some((r) => r >= 12);
   const smallPair = pairs.length > 0 && pairs.every((r) => r <= 9);
   const broadways = vals.filter((v) => v >= 10).length;
   const hasAce = vals.includes(14);
-  const dangler = pairs.length === 0 && (vals[2] - vals[3] >= 4) && vals[3] <= 6;
+  const lowest = vals[vals.length - 1];
+  const nearLow = vals[vals.length - 2];
+  const dangler = pairs.length === 0 && (nearLow - lowest >= 4) && lowest <= 6;
   return {
     key: 'PLO',
     suited: cleanSuits >= 1,
-    doubleSuited: cleanSuits === 2,
+    doubleSuited: cleanSuits >= 2,
     hasNutSuit,
     hasAce,
     broadway: broadways >= 3,
@@ -428,7 +515,7 @@ function classifyPloHoleCards(cards) {
     suitedWheelAce: hasNutSuit && vals.some((v) => v <= 5),
     weakSuitedJunk: cleanSuits === 0 && !highPair && dangler,
     dominatedOffsuitBroadway: cleanSuits === 0 && broadways >= 2 && dangler,
-    deepBluffCandidate: (cleanSuits === 2 && rundown) || (hasNutSuit && pairs.includes(14)),
+    deepBluffCandidate: (cleanSuits >= 2 && rundown) || (hasNutSuit && pairs.includes(14)),
   };
 }
 
@@ -437,9 +524,12 @@ function playersBehind(hand, playerIndex) {
   const n = hand.players.length;
   if (n <= 1) return 0;
   const buttonIndex = hand.players.findIndex((p) => p.seat === hand.buttonSeat);
-  const bbIndex = hand.bbSeat != null
-    ? hand.players.findIndex((p) => p.seat === hand.bbSeat)
-    : (n === 2 ? (buttonIndex + 1) % n : (buttonIndex + 2) % n);
+  const isShortDeck = hand?.variant === 'short_deck';
+  const bbIndex = isShortDeck
+    ? buttonIndex
+    : hand.bbSeat != null
+      ? hand.players.findIndex((p) => p.seat === hand.bbSeat)
+      : (n === 2 ? (buttonIndex + 1) % n : (buttonIndex + 2) % n);
   const raiseLevel = hand.raiseLevel || (hand.street === 'preflop' ? 1 : 0);
   let count = 0;
   if (raiseLevel <= 1) {
@@ -514,14 +604,17 @@ function boardTexture(board) {
 }
 
 /** Draws and outs available to a hole-card hand on the current board. */
-function drawInfo(holeCards, board) {
+function drawInfo(holeCards, board, isShortDeck = false) {
   const info = { flushDraw: false, straightDraw: false, gutshot: false, overcards: 0, outs: 0, pair: false };
   if (!board || board.length < 3) return info;
   const cards = [...holeCards, ...board];
   const suitCount = {};
   cards.forEach((c) => { suitCount[c.suit] = (suitCount[c.suit] || 0) + 1; });
   info.flushDraw = Math.max(...Object.values(suitCount)) === 4;
-  const ranks = [...new Set(cards.map((c) => RANK_ORDER.indexOf(c.rank)))].sort((a, b) => a - b);
+  const rankVals = cards.map((c) => RANK_VAL[c.rank] || 2);
+  if (isShortDeck && rankVals.includes(14)) rankVals.push(5); // A-6-7-8-9 wheel straight
+  else if (!isShortDeck && rankVals.includes(14)) rankVals.push(1);
+  const ranks = [...new Set(rankVals)].sort((a, b) => a - b);
   for (let i = 0; i + 3 < ranks.length; i++) {
     if (ranks[i + 3] - ranks[i] <= 4) info.straightDraw = true;
   }
@@ -530,9 +623,10 @@ function drawInfo(holeCards, board) {
       if (ranks[i + 2] - ranks[i] <= 4) info.gutshot = true;
     }
   }
-  const boardMin = Math.min(...board.map((b) => RANK_ORDER.indexOf(b.rank)));
-  info.overcards = holeCards.filter((c) => RANK_ORDER.indexOf(c.rank) < boardMin).length;
-  info.outs = (info.flushDraw ? 9 : 0) + (info.straightDraw ? 8 : 0) + (info.gutshot ? 4 : 0) + info.overcards * 2;
+  const boardMax = Math.max(...board.map((b) => RANK_VAL[b.rank] || 2));
+  info.overcards = holeCards.filter((c) => (RANK_VAL[c.rank] || 2) > boardMax).length;
+  const flushOuts = isShortDeck ? 5 : 9;
+  info.outs = (info.flushDraw ? flushOuts : 0) + (info.straightDraw ? 8 : 0) + (info.gutshot ? 4 : 0) + info.overcards * 2;
   return info;
 }
 
@@ -854,6 +948,8 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficu
   const stackBB = stack / bb;
   const effBB = effStackBB != null ? effStackBB : stackBB;
   const isPLO = Boolean(hand && (hand.variant === 'plo' || hand.variant === 'plo5' || hand.variant === 'plo6' || hand.variant === 'plo8'));
+  const isShortDeck = Boolean(hand && hand.variant === 'short_deck');
+  const sdUnit = isShortDeck ? Math.max(1, Number(hand.anteAmount) || bb * 0.5) : bb;
   const isPotLimit = Boolean(hand && (hand.gameType === 'pl' || hand.gameType === 'pot_limit' || isPotLimitVariant(hand.variant)));
   const maxStackTo = (cp.currentBet || 0) + stack;
   const rawPotMax = isPotLimit ? potLimitMaxRaiseTo(hand, playerIndex) : Infinity;
@@ -958,9 +1054,11 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficu
   if (street === 'preflop') {
     const dealtCount = Math.max(2, hand.players.length);
     const buttonIndex = hand.players.findIndex((p) => p.seat === hand.buttonSeat);
-    const bbIndex = hand.bbSeat != null
-      ? hand.players.findIndex((p) => p.seat === hand.bbSeat)
-      : (dealtCount === 2 ? (buttonIndex + 1) % dealtCount : (buttonIndex + 2) % dealtCount);
+    const bbIndex = isShortDeck
+      ? buttonIndex
+      : hand.bbSeat != null
+        ? hand.players.findIndex((p) => p.seat === hand.bbSeat)
+        : (dealtCount === 2 ? (buttonIndex + 1) % dealtCount : (buttonIndex + 2) % dealtCount);
     const isBB = playerIndex === bbIndex;
 
     let posFactor = 1;
@@ -983,11 +1081,15 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficu
       posFactor = dealtCount === 2 ? 1.85 : dealtCount === 3 ? 1.35 : dealtCount <= 5 ? 1.15 : dealtCount <= 7 ? 1.0 : 0.92;
     }
 
-    const rawTop = isPLO ? ploTopPercent(holeCards) : topPercent(holeCards);
-    // On Easy in PLO, bots mis-grade danglers/monotone hands and overvalue junk.
-    const top = (isPLO && diff === 'easy')
-      ? clamp(rawTop + (rng() * 2 - 1) * 0.18, 0.005, 1)
-      : (isPLO && diff === 'medium')
+    const rawTop = isPLO
+      ? ploTopPercent(holeCards)
+      : isShortDeck
+        ? shortDeckTopPercent(holeCards)
+        : topPercent(holeCards);
+    // On Easy in PLO / Short Deck, bots mis-grade marginal/suited hands and overvalue junk.
+    const top = ((isPLO || isShortDeck) && diff === 'easy')
+      ? clamp(rawTop + (rng() * 2 - 1) * (isShortDeck ? 0.14 : 0.18), 0.005, 1)
+      : ((isPLO || isShortDeck) && diff === 'medium')
         ? clamp(rawTop + (rng() * 2 - 1) * 0.06, 0.003, 1)
         : rawTop;
     const looseMul = (Number(tuning.preflopLooseness) || 1) * (1 + tiltLoose);
@@ -1009,13 +1111,14 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficu
     const seatPos = resolveSeatPosition(dealtCount, behind, isBB, playerIndex === buttonIndex);
     const useCharts = (diff === 'hard' || diff === 'pro') && !isDonkey && !isLoosePassive;
     const isStandardStyle = styleId === 'tag' || styleId === 'shark' || styleId === 'deep_stack' || styleId === 'sss';
-    const rfiInChart = useCharts && !isPLO && inNlhRfiChart(holeCards, seatPos);
+    const useNlhCharts = useCharts && !isPLO && !isShortDeck && isStandardStyle;
+    const rfiInChart = useNlhCharts && inNlhRfiChart(holeCards, seatPos);
     const chartPloOpen = useCharts && isPLO ? (PLO_RFI_PCT[seatPos] ?? 0.28) : null;
     const effOpenPct = chartPloOpen != null
       ? clamp(chartPloOpen * (profile.openPct / 0.30) * looseMul * (reads?.openMul || 1) * stealMul, 0.08, 0.85)
       : openPct;
     const vsLateOpen = behind <= 2 || dealtCount === 2;
-    const threeBetInChart = useCharts && !isPLO && inNlh3BetChart(holeCards, { inPosition, vsLate: vsLateOpen, headsUp: dealtCount === 2 });
+    const threeBetInChart = useNlhCharts && inNlh3BetChart(holeCards, { inPosition, vsLate: vsLateOpen, headsUp: dealtCount === 2 });
     const plo3BetChartPct = useCharts && isPLO
       ? (dealtCount === 2 && isBB ? PLO_3BET_PCT.HU_BB
         : inPosition ? (vsLateOpen ? PLO_3BET_PCT.IP_VS_LP : PLO_3BET_PCT.IP_VS_EP)
@@ -1054,21 +1157,21 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficu
       // Hard / pro: real position-aware Nash push/fold charts + open-raising above 14bb.
       const stylePushMul = clamp(profile.openPct / 0.22, 0.7, 1.55);
       const pushPct = Math.min(0.95, nashPushPct(stackBB, behind, dealtCount) * stylePushMul);
-      const chartPush = !isPLO && isStandardStyle && inNlhPushChart(holeCards, { stackBB, pos: seatPos });
+      const chartPush = !isPLO && !isShortDeck && isStandardStyle && inNlhPushChart(holeCards, { stackBB, pos: seatPos });
       if (raiseLevel <= 1) {
         const iso = short === 'charts_iso' && toCall > 0 && toCall <= bb * 2;
         if ((chartPush || top <= pushPct * (iso ? 1.15 : 1)) && stackBB <= 14 && canRaise) return shove();
         if (top <= pushPct * (iso ? 1.15 : 1) && stackBB <= 18 && isPLO && canRaise) return shove();
         // Above 14bb, Hard/Pro open-raise chart hands instead of open-limping or blindly jamming.
-        const shouldChartOpen = !isPLO && isStandardStyle ? rfiInChart : top <= effOpenPct;
-        if (stackBB > 14 && (shouldChartOpen || (diff === 'pro' && line.limperCount >= 1 && inPosition && top <= Math.min(0.68, effOpenPct * 1.18))) && canRaise) {
+        const shouldChartOpen = useNlhCharts ? rfiInChart : top <= effOpenPct;
+        if (stackBB > 14 && !isShortDeck && (shouldChartOpen || (diff === 'pro' && line.limperCount >= 1 && inPosition && top <= Math.min(0.68, effOpenPct * 1.18))) && canRaise) {
           const limperBoost = line.limperCount >= 1 && diff === 'pro' ? line.limperCount * 0.65 : 0;
           const openSize = isPLO ? Math.min(effectiveMaxTo, roundChipBet(bb * (2.5 + limperBoost))) : roundChipBet(bb * ((short === 'charts_iso' ? 2.1 : 2.2) + limperBoost));
           const amt = legalRaise(openSize);
           if (amt) return { type: 'raise', amount: amt };
         }
         if (stackBB <= 14 && top <= effOpenPct * 0.4 && toCall === 0) return { type: 'check' };
-        if (toCall > 0 && toCall <= bb * 0.5 && top <= effOpenPct * 1.1) return { type: 'call' };
+        if (toCall > 0 && toCall <= bb * 0.6 && top <= (isShortDeck ? Math.min(0.85, effOpenPct * 1.65) : effOpenPct * 1.1)) return { type: 'call' };
         return toCall === 0 ? { type: 'check' } : { type: 'fold' };
       }
       if (raiseLevel === 2) {
@@ -1083,7 +1186,7 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficu
         }
         // Facing a normal min-raise / 2-3x open: defend BB / late position using real charts!
         const minRaise = (hand.currentBet || 0) <= bb * 2.5;
-        const chartBbDef = !isPLO && isBB && isStandardStyle && inNlhBbDefendChart(holeCards, { vsPos: 'BTN', headsUp: dealtCount === 2, minRaise });
+        const chartBbDef = !isPLO && !isShortDeck && isBB && isStandardStyle && inNlhBbDefendChart(holeCards, { vsPos: 'BTN', headsUp: dealtCount === 2, minRaise });
         const bbDefend = isPLO
           ? (isBB ? (dealtCount === 2 && minRaise ? PLO_BB_DEFEND_PCT.HU_VS_MIN : PLO_BB_DEFEND_PCT.VS_BTN) : (inPosition ? 0.36 : 0.24))
           : (isBB ? (dealtCount === 2 ? 0.72 : 0.52) : (inPosition ? 0.36 : 0.24));
@@ -1198,10 +1301,53 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficu
     }
 
     if (raiseLevel <= 1) {
+      // Short Deck (6+): every player posts an ante and BTN posts 2 antes, giving massive
+      // pot odds to limp preflop. IRL 6+ players open-limp 45-65%+ of played hands, mixing
+      // in trap-limps with premiums and selective iso-raises over limpers.
+      if (isShortDeck) {
+        const limpers = Math.max(line.limperCount, hand.players.filter((p) => p.status !== 'folded' && p.id !== cp.id && (p.currentBet || 0) >= sdUnit).length - 1);
+        const sdShortBonus = dealtCount <= 4 ? 1.12 : dealtCount === 5 ? 1.05 : 1.0;
+        const sdPosFactor = (behind === 0 ? 1.32 : behind === 1 ? 1.24 : behind === 2 ? 1.12 : Math.max(0.84, 1.04 - (behind - 2) * 0.06)) * sdShortBonus;
+        const sdStyleScale = clamp(profile.openPct / 0.25, 0.75, 1.38);
+        const sdBaseVpip = diff === 'easy' ? 0.78 : diff === 'medium' ? 0.62 : diff === 'hard' ? 0.62 : 0.64;
+        const sdPlayPct = clamp(sdBaseVpip * sdPosFactor * sdStyleScale * (1 + tiltLoose) * (reads?.openMul || 1), 0.30, 0.94);
+        const isPremiumTrap = top <= 0.12;
+        const trapChance = diff === 'pro' ? 0.45 : diff === 'hard' ? 0.35 : diff === 'medium' ? 0.22 : 0.18;
+        const rawRaiseRate = diff === 'pro' ? 0.34 : diff === 'hard' ? 0.29 : diff === 'medium' ? 0.24 : 0.16;
+        const raiseBand = clamp(sdPlayPct * rawRaiseRate * (limpers >= 1 && inPosition ? 1.22 : 1.0), 0.09, 0.40);
+        const aggroBoost = clamp((profile.aggro ?? 0.5) / 0.5, 0.55, 1.55);
+        const shouldRaiseSd = canRaise && (
+          (top <= raiseBand * aggroBoost && !(isPremiumTrap && rng() < trapChance))
+          || (diff === 'pro' && limpers >= 1 && inPosition && top <= Math.min(0.42, raiseBand * 1.45) && rng() < 0.55)
+          || (diff === 'pro' && reads?.overFolder && behind <= 1 && top <= 0.55 && rng() < 0.5)
+        );
+        // BTN check-option vs all limpers: raise strong hands / punish wide limpers, check the rest.
+        if (toCall === 0) {
+          if (shouldRaiseSd && (top <= raiseBand * 1.15 || (diff === 'pro' && inPosition && rng() < 0.38))) {
+            const isoSize = Math.max(bb * 2, sdUnit * (4.5 + limpers * 1.4));
+            const amount = legalRaise(roundChipBet(isoSize));
+            if (amount) return { type: 'raise', amount };
+          }
+          return { type: 'check' };
+        }
+        if (shouldRaiseSd) {
+          const openSize = tuning.sizing === 'erratic'
+            ? sdUnit * (3.5 + rng() * 4.5)
+            : Math.max(bb * 2, sdUnit * (4.2 + limpers * 1.35 + (diff === 'pro' && limpers >= 1 ? 1.0 : 0)));
+          const amount = legalRaise(roundChipBet(openSize));
+          if (amount) return { type: 'raise', amount };
+        }
+        // Limp-in for 1 ante with playable hands (the default IRL Short Deck entry).
+        if (toCall <= bb * 0.65 && (top <= sdPlayPct || (limpers >= 1 && top <= Math.min(0.92, sdPlayPct * 1.18)))) {
+          return { type: 'call' };
+        }
+        return { type: 'fold' };
+      }
+
       // Unopened (or limped) pot: use real NLH/PLO charts on Hard/Pro for standard styles;
       // exploitative Pro punishes limpers relentlessly with larger iso-raises IP.
       const proIsoRange = diff === 'pro' && line.limperCount >= 1 && inPosition && top <= Math.min(0.65, effOpenPct * 1.18);
-      const shouldOpen = (useCharts && !isPLO && isStandardStyle)
+      const shouldOpen = useNlhCharts
         ? (rfiInChart || proIsoRange || (diff === 'pro' && (reads?.overFolder) && behind <= 2 && top <= 0.72))
         : (top <= effOpenPct || proIsoRange);
       if (shouldOpen && canRaise) {
@@ -1230,7 +1376,7 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficu
       const eff3BetPct = plo3BetChartPct != null
         ? Math.min(0.24, plo3BetChartPct * (profile.threeBetPct / 0.062) * threeBetDiffMul * (reads?.threeBetMul || 1))
         : threeBetPct;
-      const should3Bet = (useCharts && !isPLO && isStandardStyle)
+      const should3Bet = useNlhCharts
         ? (threeBetInChart && (diff === 'pro' || rng() < 0.88))
         : (top <= eff3BetPct);
       if (should3Bet && canRaise) {
@@ -1247,7 +1393,7 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficu
         if (amount) return { type: 'raise', amount };
       }
       // Cold-calling sits below the 3-bet range and uses real BB defense charts on Hard/Pro.
-      if (useCharts && !isPLO && isBB && isStandardStyle) {
+      if (useNlhCharts && isBB) {
         const minRaise = (hand.currentBet || 0) <= bb * 2.5;
         if (inNlhBbDefendChart(holeCards, { vsPos: behind <= 2 || dealtCount === 2 ? 'BTN' : 'CO', headsUp: dealtCount === 2, minRaise })) {
           return { type: 'call' };
@@ -1295,7 +1441,7 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficu
   // Postflop: range-narrowed equity (NLH & PLO) using street/action/sizing/HUD + line memory.
   const opponents = hand.players.filter((p) => p.id !== cp.id && p.status !== 'folded');
   const texture = boardTexture(board);
-  const draw = isPLO ? ploDrawInfo(holeCards, board) : drawInfo(holeCards, board);
+  const draw = isPLO ? ploDrawInfo(holeCards, board) : drawInfo(holeCards, board, isShortDeck);
   const villainRange = diff === 'easy'
     ? null
     : estimateVillainRange({ hand, line, villainHud: effectiveHud, diff, isPLO });
@@ -1373,7 +1519,7 @@ export function decideBotAction({ hand, playerIndex, holeCards, styleId, difficu
       0.07,
     );
   const callStationBias = (Number(tuning.callStationBias) || 0) + tiltCallSlack + memCallSlack;
-  const drawEquity = draw.outs > 0 ? Math.min(0.45, draw.outs / 40) : 0;
+  const drawEquity = draw.outs > 0 ? Math.min(0.45, draw.outs / (isShortDeck ? 26 : 40)) : 0;
   const nutDrawBonus = isPLO && (draw.nutFlushDraw || draw.wrap) && potOdds <= 0.38 ? 0.30 : 0.25;
   const callThreshold = tuning.drawOdds
     ? Math.max(0.02, potOdds - (profile.callBonus + callStationBias) - drawEquity * nutDrawBonus)

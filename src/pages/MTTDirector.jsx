@@ -31,6 +31,8 @@ import DirectorReEntryDialog from '@/components/poker/DirectorReEntryDialog';
 import DirectorRebuyDialog from '@/components/poker/DirectorRebuyDialog';
 import DirectorTournamentEndDialog from '@/components/poker/DirectorTournamentEndDialog';
 import DirectorRosterModal from '@/components/poker/DirectorRosterModal';
+import DirectorIcmDialog from '@/components/poker/DirectorIcmDialog';
+import DirectorSeatingDialog from '@/components/poker/DirectorSeatingDialog';
 import TournamentManagerModal from '@/components/poker/TournamentManagerModal';
 
 export default function MTTDirector() {
@@ -49,6 +51,8 @@ export default function MTTDirector() {
   const [showEndTournamentModal, setShowEndTournamentModal] = useState(false);
   const [showEndSessionModal, setShowEndSessionModal] = useState(false);
   const [showRosterModal, setShowRosterModal] = useState(false);
+  const [showIcmModal, setShowIcmModal] = useState(false);
+  const [showSeatingModal, setShowSeatingModal] = useState(false);
 
   const remainingPlayers = mtt.remainingPlayers ?? mtt.totalPlayers ?? 0;
 
@@ -110,123 +114,129 @@ export default function MTTDirector() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0a0d12] text-slate-100 flex flex-col">
-      {/* Top Navigation Bar */}
-      <header className="border-b border-slate-800/80 bg-[#0f131a] px-4 py-3">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-bold text-white tracking-wide">
-                Tournament Director
-              </span>
-              <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                Directing Mode
-              </span>
+    <div className={`min-h-screen text-slate-100 flex flex-col ${mtt.active ? 'bg-[#0a0d12]' : 'bg-black'}`}>
+      {mtt.active && (
+        <>
+          {/* Top Navigation Bar */}
+          <header className="border-b border-slate-800/80 bg-[#0f131a] px-4 py-3">
+            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-white tracking-wide">
+                    Tournament Director
+                  </span>
+                  <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                    Directing Mode
+                  </span>
+                </div>
+
+                {/* Tournament Selector / Switcher */}
+                <button
+                  type="button"
+                  onClick={() => setShowTournamentsModal(true)}
+                  className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-amber-950/60 hover:bg-amber-900/80 text-amber-300 border border-amber-600/50 cursor-pointer shadow-sm transition-colors"
+                  title="Switch tournament or manage tournaments"
+                >
+                  <Trophy size={14} className="text-amber-400" />
+                  <span className="max-w-[140px] truncate">{mtt.name || 'Tournament'}</span>
+                  <ChevronDown size={13} className="text-amber-400/80" />
+                </button>
+
+                {/* New Tournament Shortcut */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    mttStore.startNewTournament();
+                    setShowStructureModal(true);
+                  }}
+                  className="flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors cursor-pointer"
+                  title="Start a new tournament"
+                >
+                  <Plus size={13} />
+                  <span className="hidden sm:inline">New Tournament</span>
+                </button>
+
+                {/* Enter Remaining Player Names Shortcut - only shown if nameEntryMode is 'itm' */}
+                {mtt.nameEntryMode === 'itm' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowRosterModal(true)}
+                    className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors cursor-pointer"
+                    title="Enter or update player names for the remaining field approaching the money"
+                  >
+                    <Users size={13} className="text-emerald-400" />
+                    <span className="hidden sm:inline">Enter Names</span>
+                    <span className="text-[11px] text-slate-400">({remainingPlayers})</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Link
+                  to="/tv"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors"
+                >
+                  <Tv size={14} className="text-purple-400" />
+                  <span>TV View</span>
+                </Link>
+
+                <button
+                  onClick={() => setShowStructureModal(true)}
+                  className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors cursor-pointer"
+                >
+                  <Sliders size={14} className="text-emerald-400" />
+                  <span>Structure</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowEndSessionModal(true)}
+                  className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-800/50 transition-colors cursor-pointer"
+                >
+                  <LogOut size={14} />
+                  <span>End Session</span>
+                </button>
+
+                <button
+                  onClick={handleResetTournament}
+                  title="Reset tournament"
+                  className="p-1.5 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  <RotateCcw size={16} />
+                </button>
+              </div>
             </div>
+          </header>
 
-            {/* Tournament Selector / Switcher */}
-            <button
-              type="button"
-              onClick={() => setShowTournamentsModal(true)}
-              className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-amber-950/60 hover:bg-amber-900/80 text-amber-300 border border-amber-600/50 cursor-pointer shadow-sm transition-colors"
-              title="Switch tournament or manage tournaments"
-            >
-              <Trophy size={14} className="text-amber-400" />
-              <span className="max-w-[140px] truncate">{mtt.name || 'Tournament'}</span>
-              <ChevronDown size={13} className="text-amber-400/80" />
-            </button>
+          {/* Main Director Screen Content */}
+          <main className="max-w-7xl mx-auto w-full p-4 sm:p-6 flex-1 flex flex-col justify-between">
+            {/* 1. CLOCK VIEW (Top half: Middle level/time/break, Left field/chips, Right blinds/payouts/next) */}
+            <TournamentClockView directorState={mtt} />
 
-            {/* New Tournament Shortcut */}
-            <button
-              type="button"
-              onClick={() => {
-                mttStore.startNewTournament();
-                setShowStructureModal(true);
-              }}
-              className="flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors cursor-pointer"
-              title="Start a new tournament"
-            >
-              <Plus size={13} />
-              <span className="hidden sm:inline">New Tournament</span>
-            </button>
-
-            {/* Enter Remaining Player Names Shortcut - only shown if nameEntryMode is 'itm' */}
-            {mtt.nameEntryMode === 'itm' && (
-              <button
-                type="button"
-                onClick={() => setShowRosterModal(true)}
-                className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors cursor-pointer"
-                title="Enter or update player names for the remaining field approaching the money"
-              >
-                <Users size={13} className="text-emerald-400" />
-                <span className="hidden sm:inline">Enter Names</span>
-                <span className="text-[11px] text-slate-400">({remainingPlayers})</span>
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Link
-              to="/tv"
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors"
-            >
-              <Tv size={14} className="text-purple-400" />
-              <span>TV View</span>
-            </Link>
-
-            <button
-              onClick={() => setShowStructureModal(true)}
-              className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors cursor-pointer"
-            >
-              <Sliders size={14} className="text-emerald-400" />
-              <span>Structure</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowEndSessionModal(true)}
-              className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-800/50 transition-colors cursor-pointer"
-            >
-              <LogOut size={14} />
-              <span>End Session</span>
-            </button>
-
-            <button
-              onClick={handleResetTournament}
-              title="Reset tournament"
-              className="p-1.5 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              <RotateCcw size={16} />
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Director Screen Content */}
-      <main className="max-w-7xl mx-auto w-full p-4 sm:p-6 flex-1 flex flex-col justify-between">
-        {/* 1. CLOCK VIEW (Top half: Middle level/time/break, Left field/chips, Right blinds/payouts/next) */}
-        <TournamentClockView directorState={mtt} />
-
-        {/* 2. CONTROL MENU (Docked below the clock view in the normal display) */}
-        <DirectorControlDock
-          directorState={mtt}
-          onToggleTimer={() => mttStore.toggleTimer()}
-          onAdjustMinutes={(mins) => mttStore.adjustSeconds(mins * 60)}
-          onNextLevel={() => mttStore.nextLevel()}
-          onOpenSetLevel={() => setShowSetLevelModal(true)}
-          onOpenPreplanLevel={() => setShowPreplanModal(true)}
-          onToggleHandForHand={() => mttStore.toggleHandForHand()}
-          onOpenRecordBust={() => setShowBustModal(true)}
-          onOpenLateReg={() => setShowLateRegModal(true)}
-          onOpenReEntry={() => setShowReEntryModal(true)}
-          onOpenRebuy={() => setShowRebuyModal(true)}
-          onAdjustPlayerCount={(delta) => mttStore.manualAdjustRemainingPlayers(delta)}
-          onOpenStructureSetup={() => setShowStructureModal(true)}
-          onOpenRoster={() => setShowRosterModal(true)}
-        />
-      </main>
+            {/* 2. CONTROL MENU (Docked below the clock view in the normal display) */}
+            <DirectorControlDock
+              directorState={mtt}
+              onToggleTimer={() => mttStore.toggleTimer()}
+              onAdjustMinutes={(mins) => mttStore.adjustSeconds(mins * 60)}
+              onNextLevel={() => mttStore.nextLevel()}
+              onOpenSetLevel={() => setShowSetLevelModal(true)}
+              onOpenPreplanLevel={() => setShowPreplanModal(true)}
+              onToggleHandForHand={() => mttStore.toggleHandForHand()}
+              onOpenRecordBust={() => setShowBustModal(true)}
+              onOpenLateReg={() => setShowLateRegModal(true)}
+              onOpenReEntry={() => setShowReEntryModal(true)}
+              onOpenRebuy={() => setShowRebuyModal(true)}
+              onAdjustPlayerCount={(delta) => mttStore.manualAdjustRemainingPlayers(delta)}
+              onOpenStructureSetup={() => setShowStructureModal(true)}
+              onOpenRoster={() => setShowRosterModal(true)}
+              onOpenIcm={() => setShowIcmModal(true)}
+              onOpenSeating={() => setShowSeatingModal(true)}
+            />
+          </main>
+        </>
+      )}
 
       {/* Modals */}
       <DirectorStructureDialog
@@ -263,6 +273,23 @@ export default function MTTDirector() {
         players={mtt.players || []}
         onSaveNames={(names) => mttStore.updateRosterNames(names)}
         onClose={() => setShowRosterModal(false)}
+      />
+
+      <DirectorIcmDialog
+        isOpen={showIcmModal}
+        directorState={mtt}
+        onClose={() => setShowIcmModal(false)}
+      />
+
+      <DirectorSeatingDialog
+        isOpen={showSeatingModal}
+        directorState={mtt}
+        onSetSeatsPerTable={(seats) => mttStore.setSeatsPerTable(seats)}
+        onRandomize={(seats) => mttStore.randomizeSeating(seats)}
+        onRebalance={(seats) => mttStore.rebalanceSeating(seats)}
+        onMovePlayer={(playerId, toTable, toSeat) => mttStore.movePlayerSeat(playerId, toTable, toSeat)}
+        onClearMoves={() => mttStore.clearSeatingMoves()}
+        onClose={() => setShowSeatingModal(false)}
       />
 
       <DirectorSetLevelDialog

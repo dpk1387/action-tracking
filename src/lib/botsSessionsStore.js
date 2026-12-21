@@ -101,20 +101,30 @@ export function formatBotsSessionTitle(session) {
   const sizeLabel = seats === 2 ? 'HU' : seats > 0 ? `${seats}-max` : '—';
   const diffRaw = session.setup?.difficulty || '';
   const diffLabel = diffRaw ? diffRaw[0].toUpperCase() + diffRaw.slice(1) : '';
+  const isCash = session.setup?.gameFormat === 'cash';
   const totalPlayers = Number(session.totalPlayers || session.setup?.seats || session.seats?.length || 0);
-  let rankLabel = 'In progress';
-  if (session.status === 'complete' || session.outcome) {
+  let tailLabel = 'In progress';
+  if (isCash) {
+    if (session.status === 'complete' || session.outcome) {
+      if (typeof session.heroNet === 'number' && Number.isFinite(session.heroNet)) {
+        const rounded = Math.round(session.heroNet);
+        tailLabel = `${rounded >= 0 ? '+' : '-'}${Math.abs(rounded).toLocaleString('en-US')}`;
+      } else {
+        tailLabel = 'Ended';
+      }
+    }
+  } else if (session.status === 'complete' || session.outcome) {
     if (session.heroRank) {
-      rankLabel = totalPlayers > 0 ? `${botsOrdinal(session.heroRank)}/${totalPlayers}` : botsOrdinal(session.heroRank);
+      tailLabel = totalPlayers > 0 ? `${botsOrdinal(session.heroRank)}/${totalPlayers}` : botsOrdinal(session.heroRank);
     } else if (session.outcome === 'win') {
-      rankLabel = totalPlayers > 0 ? `1st/${totalPlayers}` : '1st';
+      tailLabel = totalPlayers > 0 ? `1st/${totalPlayers}` : '1st';
     } else if (session.outcome === 'ended') {
-      rankLabel = 'Ended';
+      tailLabel = 'Ended';
     } else {
-      rankLabel = 'Unranked';
+      tailLabel = 'Unranked';
     }
   }
-  const auto = `${variantLabel} ${sizeLabel}${diffLabel ? ` ${diffLabel}` : ''} - ${rankLabel}`;
+  const auto = `${variantLabel} ${sizeLabel}${diffLabel ? ` ${diffLabel}` : ''}${isCash ? ' Cash' : ''} - ${tailLabel}`;
   return custom ? `${custom} (${auto})` : auto;
 }
 

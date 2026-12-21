@@ -23,6 +23,7 @@ export default function StacksBar({
   frozenStacks,
   displayUnit = 'chips',
   triggerElimination,
+  animateAmounts = true,
 }) {
   // Map of seat -> { player, position }
   const [eliminating, setEliminating] = useState({});
@@ -273,7 +274,7 @@ export default function StacksBar({
             <AnimatedAmount
               value={stackFor(p)}
               currency={currency}
-              animate
+              animate={animateAmounts}
               formatter={formatStackAmount}
             />
           </div>

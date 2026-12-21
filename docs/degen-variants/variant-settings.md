@@ -11,7 +11,7 @@ Cash only: in tournaments the link is hidden, and `/variant` shows "Tournaments 
 | --- | --- | --- |
 | **Kill Pot / Half-Kill** | Disabled, Kill Pot (2× blinds), Half-Kill (1.5× blinds) | After consecutive wins by the same player, the next hand runs at the multiplied blinds with the winner posting the live kill blind. |
 | **7-2 Game** | Off / Standard / Mixed | Every other seated player pays the winner when they win with 7-2. Standard is the original flat bounty with no suited bonus. Mixed uses a customizable awards table (see below). |
-| **Stand Up / Nit Game** | Enable, penalty amount (default 5 × BB) | Tracks who still needs a pot to sit down; the last player standing pays the penalty. |
+| **Stand Up / Nit Game** | **Start Nit Game** button, penalty amount (default 5 × BB) | Click **Start Nit Game** to begin tracking who still needs a pot to sit down; once one remaining Nit settles with everyone else, the Nit Game automatically ends until started again. |
 
 ### 7-2 Mixed awards table
 In **Mixed** mode the table has two columns — hand and reward in BB — and any hand can be listed:

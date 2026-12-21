@@ -15,7 +15,9 @@ User documentation for tracking live poker hands, running pass-and-play home gam
 - [Managing Hands](action-tracking/managing-hands.md) — Hole cards, boards, side pots, showdowns, Verify total, Run It 2x/3x.
 - [Session Management](action-tracking/session-management.md) — Accounts and sync, settle-up, stack graph, TV sharing, hand history and exports.
 
-## GO Mode (Deckless Pass & Play)
+## Multiplayer
+- [Multiplayer Overview](multiplayer/overview.md) — GO Mode (1-device pass & play) and Private Club Tables (online rooms).
+- [Private Club Tables](multiplayer/club-tables.md) — Online Cash & Tournament rooms, blind schedules, custom currency, ante rules, chat, and settlement.
 - [GO Mode Overview](go-mode/overview.md) — Supported variants and how pass-and-play works.
 - [Playing a Hand](go-mode/playing-a-hand.md) — Handoffs, peeking at cards, betting, private discards, Run It 2x/3x.
 - [Settings](go-mode/settings.md) — Per-player display, stack approximation, PIN and privacy.
@@ -34,6 +36,9 @@ User documentation for tracking live poker hands, running pass-and-play home gam
 - [Setup](tournament-director/tournament-setup.md) — Rules, levels, roster, payouts.
 - [Controls](tournament-director/tournament-controls.md) — Clock controls, Hand for Hand, level jumps.
 - [Managing Players](tournament-director/managing-players.md) — Busts, late reg, re-entries, rebuys, ITM names.
+
+## Calculators & Tools
+- [Calculators & Tools Overview](calculators-tools/overview.md) — Pot Odds, ICM, EV & MDF, SPR, Bankroll, Hand Equity, GTO Range Trainer, Nash charts, Rake & Tip, and setup utilities.
 
 ## Reference
 - [Terminology](reference/terminology.md) — Positions, blind and ante terms, formats.

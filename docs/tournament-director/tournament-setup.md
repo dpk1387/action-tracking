@@ -11,7 +11,7 @@ Running events also show the level clock, player count, and buttons to pause/res
 
 ## Payouts
 - **Paid places**: by number of entries or % of the field.
-- **Payout curve**: steepness 1 (flat) to 5 (top-heavy).
+- **Payout curve**: continuous linear steepness slider from **Balanced / Equal** (0%, all paid spots pay the same) through **Standard** (50%, WSOP-style) to **Top-Heavy / Winner-Heavy** (100%, almost all to 1st).
 - A payout table is generated automatically and can be edited per place, with a **Reset** to regenerate.
 
 ## Structure

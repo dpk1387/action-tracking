@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, UserMinus, ArrowUp, ArrowDown, Trophy, AlertTriangle, Plus, Trash2, ChevronDown, Check, Users } from 'lucide-react';
-import { getOrdinalSuffix } from '@/lib/payoutEngine';
+import { formatPrizeAmount, getOrdinalSuffix } from '@/lib/payoutEngine';
 
 /**
  * Searchable Player Combobox:
@@ -569,7 +569,7 @@ export default function DirectorBustDialog({
 
                       {payoutItem && payoutItem.amount > 0 && (
                         <span className="text-amber-400 font-mono font-bold shrink-0 ml-1">
-                          ${payoutItem.amount}
+                          ${formatPrizeAmount(payoutItem.amount)}
                         </span>
                       )}
                     </div>

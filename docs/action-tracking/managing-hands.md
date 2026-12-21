@@ -9,7 +9,8 @@ Hole cards, boards, side pots, showdowns and manual awards.
 - **All-in hands**: **All-In View** opens once all betting is complete, not while players are still deciding.
 
 ## Showdowns and winners
-- When every remaining player's cards and the full board are known, the tracker picks the winner automatically, splits chops, evaluates PLO8 high and qualifying low, highlights the winning five cards and pays main and side pots.
+- **Showdowns and winners**: When every remaining player's cards and the full board are known, the tracker picks the winner automatically, splits chops, evaluates PLO8 high and qualifying low, highlights the winning five cards and pays main and side pots.
+- **Hand Replayer**: Replay hands display hole cards sorted in descending rank (`A` down to `2`) and suit order (`♠, ♥, ♦, ♣`), with `$` currency symbols shown only in cash games.
 - **Side pots** are built automatically from uneven all-in stacks, and each pot lists the seats eligible for it.
 - If a player mucks and you never saw their cards, use **Muck** on that seat or award the pot manually from the **Award Pot** controls.
 

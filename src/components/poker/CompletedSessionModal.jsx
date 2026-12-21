@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
-import { X, Trash2, FileSpreadsheet, Calendar, Spade, Trophy } from 'lucide-react';
+import { X, Trash2, FileSpreadsheet, Calendar, Spade, Trophy, Download, Activity } from 'lucide-react';
 import HandHistoryCard from '@/components/poker/HandHistoryCard';
+import HandReplayerModal from '@/components/poker/HandReplayerModal';
+import LeakAnalyticsPanel from '@/components/poker/LeakAnalyticsPanel';
 import { exportHandsToGoogleSheet, exportHandsToCSV, exportHandsToXlsx } from '@/lib/googleSheetsExport';
 import { downloadPokerStarsTxt } from '@/lib/pokerStarsExport';
-import { Download } from 'lucide-react';
 
 export default function CompletedSessionModal({ session, onClose, onDelete }) {
   const [exporting, setExporting] = useState(false);
   const [exportResult, setExportResult] = useState(null);
   const [exportError, setExportError] = useState('');
+  const [replayState, setReplayState] = useState(null);
+  const [showLeaks, setShowLeaks] = useState(false);
 
   if (!session) return null;
 
@@ -108,7 +111,18 @@ export default function CompletedSessionModal({ session, onClose, onDelete }) {
 
         {/* Toolbar */}
         <div className="px-5 py-3 border-b border-slate-800/80 bg-[#12151c] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowLeaks((v) => !v)}
+              disabled={hands.length === 0}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shadow disabled:opacity-40 ${
+                showLeaks ? 'bg-emerald-600 text-white' : 'bg-[#1f2630] hover:bg-[#2a3340] border border-slate-700 text-emerald-300'
+              }`}
+            >
+              <Activity size={14} />
+              {showLeaks ? 'View Hands' : 'Leak Finder'}
+            </button>
             <button
               onClick={handleExportTxt}
               disabled={hands.length === 0}
@@ -188,9 +202,16 @@ export default function CompletedSessionModal({ session, onClose, onDelete }) {
             <div className="text-center py-12 text-slate-500 text-sm">
               No hands were recorded for this completed session.
             </div>
+          ) : showLeaks ? (
+            <LeakAnalyticsPanel clubHands={hands} title={`${sessionTitle} — Leak Finder`} />
           ) : (
             hands.map((h, i) => (
-              <HandHistoryCard key={h.handNumber || i} h={h} hideAmounts={Boolean(session.hideAmounts)} />
+              <HandHistoryCard
+                key={h.handNumber || i}
+                h={h}
+                hideAmounts={Boolean(session.hideAmounts)}
+                onReplay={() => setReplayState({ hands, initialIndex: i })}
+              />
             ))
           )}
         </div>
@@ -205,6 +226,13 @@ export default function CompletedSessionModal({ session, onClose, onDelete }) {
           </button>
         </div>
       </div>
+      {replayState && (
+        <HandReplayerModal
+          hands={replayState.hands}
+          initialIndex={replayState.initialIndex}
+          onClose={() => setReplayState(null)}
+        />
+      )}
     </div>
   );
 }

@@ -7,6 +7,18 @@
     <meta name="description" content="Real-time poker hand action tracker, chip stack manager, blind structures, tournament clock, side games, and TV/spectator displays." />
     <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#121417" />
+    <script>
+      try {
+        var t = localStorage.getItem('app_theme_mode');
+        if (t === 'light') {
+          document.documentElement.classList.add('light');
+          document.documentElement.classList.remove('dark');
+        } else {
+          document.documentElement.classList.add('dark');
+          document.documentElement.classList.remove('light');
+        }
+      } catch (e) {}
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

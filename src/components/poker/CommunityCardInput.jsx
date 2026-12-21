@@ -12,12 +12,14 @@ const SUIT_INFO = {
 // Short deck has no 2-5, so those ranks are not offered at all (descending, as shown in the keypad).
 const ranksForVariant = (variant) => [...variantRanks(variant)].reverse();
 
-export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillBoard, holeCards = {}, onRunIt, onDealBoard, onEndHand }) {
+export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillBoard, holeCards = {}, onRunIt, onDealBoard, onEndHand, onSetBoardCards, embedded = false }) {
   const [textA, setTextA] = useState('');
   const [textB, setTextB] = useState('');
   const [textC, setTextC] = useState('');
   const [multiText, setMultiText] = useState('');
+  const [liveText, setLiveText] = useState('');
   const [activeTarget, setActiveTarget] = useState('A'); // 'A' | 'B' | 'C' | 'multi'
+  const [liveSlot, setLiveSlot] = useState({ boardIdx: 1, slotIdx: 0 });
   const RANKS = React.useMemo(() => ranksForVariant(hand?.variant), [hand?.variant]);
   const [error, setError] = useState('');
   const [voiceCardsOn, setVoiceCardsOn] = useState(false);
@@ -55,6 +57,24 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
   const handlePickBoardCard = (rank, suitKey) => {
     const cardStr = rank + suitKey;
     if (usedCardsSet.has(cardStr) || pendingCardKeys().has(cardStr)) return;
+    if (showLiveBoardEntry && onSetBoardCards) {
+      if (liveMaxCards <= 0) return;
+      const bi = liveSlot.boardIdx;
+      const si = liveSlot.slotIdx;
+      if (si >= liveMaxCards) return;
+      const curArr = [...((bi === 1 ? hand.communityCards : bi === 2 ? hand.boardB : hand.boardC) || [])];
+      while (curArr.length < si) curArr.push({ hidden: true });
+      curArr[si] = { rank, suit: suitKey };
+      setError('');
+      onSetBoardCards(bi, curArr.slice(0, liveMaxCards));
+      const totalBoards = isTriple ? 3 : dbl ? 2 : 1;
+      if (si + 1 < liveMaxCards) {
+        setLiveSlot({ boardIdx: bi, slotIdx: si + 1 });
+      } else if (bi < totalBoards) {
+        setLiveSlot({ boardIdx: bi + 1, slotIdx: 0 });
+      }
+      return;
+    }
     if (activeTarget === 'A') {
       setTextA((prev) => (prev ? prev.trim() + ' ' + cardStr : cardStr));
     } else if (activeTarget === 'B') {
@@ -443,7 +463,7 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
     );
   };
 
-  const showHiddenFill = hiddenCount > 0 && showdown;
+  const showHiddenFill = hiddenCount > 0;
   const showMultiRunDeal = !showHiddenFill && isMultiRun && activeMultiBoard;
   const showAllInStreet = !showHiddenFill && !showMultiRunDeal && isAllInShowdown && complete && next;
   const showNormalStreet = !showHiddenFill && !showMultiRunDeal && !isAllInShowdown && complete && next;
@@ -556,6 +576,93 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
   }, []);
 
   const showRedRiverStatus = !showHiddenFill && !showMultiRunDeal && !showAllInStreet && !showNormalStreet && isRedRiverRedCard;
+  const showLiveBoardEntry = !showHiddenFill && !showMultiRunDeal && !showAllInStreet && !showNormalStreet && !showRedRiverStatus && Boolean(onSetBoardCards);
+  const liveMaxCards = (() => {
+    if (hand.phase === 'ended' || hand.phase === 'awarded' || frozen) return targetBoardLen;
+    const s = hand.street || 'preflop';
+    if (s === 'preflop') return 0;
+    if (s === 'flop') return 3;
+    if (s === 'turn') return is321 ? 5 : 4;
+    if (s === 'river') return isOcean ? 5 : isRedRiver ? Math.max(5, cardsALen) : targetBoardLen;
+    return targetBoardLen;
+  })();
+  const nextStreetTargetLen =
+    next === 'flop'
+      ? 3
+      : next === 'turn'
+      ? (is321 ? 5 : 4)
+      : next === 'ocean'
+      ? 6
+      : (is321 ? 6 : 5);
+  const nextStreetAlreadyEntered = Boolean(
+    showNormalStreet &&
+    cardsALen >= nextStreetTargetLen &&
+    (!dbl || cardsBLen >= nextStreetTargetLen) &&
+    (!isTriple || cardsCLen >= nextStreetTargetLen)
+  );
+
+  useEffect(() => {
+    if (!showLiveBoardEntry || liveMaxCards <= 0) return;
+    const arrA = (hand.communityCards || []).slice(0, liveMaxCards);
+    const firstEmpty = arrA.findIndex((c) => !c || c.hidden);
+    const nextIdx = firstEmpty >= 0 ? firstEmpty : Math.min(arrA.length, liveMaxCards - 1);
+    setLiveSlot((prev) => ({
+      boardIdx: prev.boardIdx <= (isTriple ? 3 : dbl ? 2 : 1) ? prev.boardIdx : 1,
+      slotIdx: Math.max(0, Math.min(nextIdx, liveMaxCards - 1)),
+    }));
+  }, [hand?.handNumber, hand?.street, showLiveBoardEntry, liveMaxCards]);
+
+  const clearLiveBoardSlot = (bi, si) => {
+    if (!onSetBoardCards || si >= liveMaxCards) return;
+    const curArr = [...((bi === 1 ? hand.communityCards : bi === 2 ? hand.boardB : hand.boardC) || [])];
+    curArr[si] = { hidden: true };
+    const streetMin =
+      hand.street === 'preflop'
+        ? 0
+        : hand.street === 'flop'
+        ? 3
+        : hand.street === 'turn'
+        ? (is321 ? 5 : 4)
+        : liveMaxCards;
+    while (curArr.length > 0 && curArr[curArr.length - 1]?.hidden && curArr.length > streetMin) {
+      curArr.pop();
+    }
+    onSetBoardCards(bi, curArr);
+    setLiveSlot({ boardIdx: bi, slotIdx: Math.min(si, Math.max(0, liveMaxCards - 1)) });
+  };
+
+  const applyLiveBoardText = () => {
+    if (!onSetBoardCards) return;
+    setError('');
+    if (liveMaxCards <= 0) return setError('Board card entry is disabled during preflop.');
+    const allowed = variantRanks(hand.variant);
+    const parsed = parseCards(liveText, allowed);
+    if (parsed.error) return setError(parsed.error);
+    if (!parsed.cards.length) return setError('Enter board cards (e.g. As Kd 7c).');
+    if (parsed.cards.length > liveMaxCards) {
+      return setError(`On the ${(hand.street || 'current').toUpperCase()}, enter up to ${liveMaxCards} board card(s).`);
+    }
+    const bi = liveSlot.boardIdx;
+    const seen = new Set();
+    for (const c of parsed.cards) {
+      const k = c.rank + c.suit;
+      if (heldKeys.has(k)) return setError(`${c.rank}${c.suit} is in a player's hand`);
+      if (seen.has(k)) return setError(`${c.rank}${c.suit} entered twice`);
+      seen.add(k);
+    }
+    const otherBoards = [1, ...(dbl ? [2] : []), ...(isTriple ? [3] : [])].filter((id) => id !== bi);
+    for (const oid of otherBoards) {
+      const oArr = (oid === 1 ? hand.communityCards : oid === 2 ? hand.boardB : hand.boardC) || [];
+      for (const c of parsed.cards) {
+        if (oArr.some((oc) => oc && !oc.hidden && oc.rank === c.rank && oc.suit === c.suit)) {
+          return setError(`${c.rank}${c.suit} is already on Board ${oid}`);
+        }
+      }
+    }
+    onSetBoardCards(bi, parsed.cards);
+    setLiveText('');
+    setLiveSlot({ boardIdx: bi, slotIdx: Math.min(parsed.cards.length, Math.max(0, liveMaxCards - 1)) });
+  };
 
   // Instant entry: the moment an entry reaches the count the current street
   // needs, deal it — no confirm tap while cards are coming off the deck.
@@ -637,14 +744,14 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [textA, textB, textC, multiText, showAllInStreet, showMultiRunDeal, showNormalStreet, showHiddenFill, activeMultiBoard, activeTarget, cardsALen, cardsBLen, cardsCLen, dbl, isTriple, isCommonHidden]);
 
-  if (!showHiddenFill && !showMultiRunDeal && !showAllInStreet && !showNormalStreet && !showRedRiverStatus) {
+  if (!showHiddenFill && !showMultiRunDeal && !showAllInStreet && !showNormalStreet && !showRedRiverStatus && !showLiveBoardEntry) {
     return null;
   }
 
   return (
-    <div className="rounded-xl border border-[#2a2f37] bg-[#1e2227] p-4">
-      {/* 1. Common Hidden Cards (e.g. flop or turn dealt hidden before all-in or run-it) */}
-      {hiddenCount > 0 && showdown ? (
+    <div className={embedded ? '' : 'rounded-xl border border-[#2a2f37] bg-[#1e2227] p-4'}>
+      {/* 1. Hidden Cards (can be entered mid-hand OR at showdown) */}
+      {showHiddenFill ? (
         <>
           <div className="text-xs text-slate-400 mb-2">
             {isCommonHidden
@@ -909,21 +1016,34 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
             )}
           </div>
           {renderBoardKeyboard()}
-          <div className="flex flex-wrap items-center gap-2 mt-2">
-            <button
-              onClick={handleDealNormalStreet}
-              className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-4 py-2 cursor-pointer font-semibold shadow transition-colors"
-            >
-              Deal {streetUpper}
-            </button>
-            <button
-              onClick={dealHidden}
-              className="rounded-lg bg-[#242930] hover:bg-[#303742] text-slate-300 hover:text-white border border-slate-700 text-sm px-4 py-2 cursor-pointer font-medium transition-colors"
-            >
-              Deal {streetUpper} (Hidden)
-            </button>
-            {renderRunItButtons()}
-          </div>
+          {nextStreetAlreadyEntered ? (
+            <div className="flex flex-wrap items-center gap-2 mt-2">
+              <button
+                type="button"
+                onClick={dealHidden}
+                className="rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm px-4 py-2 cursor-pointer font-semibold shadow transition-colors"
+              >
+                Move to {streetUpper} (board entered)
+              </button>
+              {renderRunItButtons()}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 mt-2">
+              <button
+                onClick={handleDealNormalStreet}
+                className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-4 py-2 cursor-pointer font-semibold shadow transition-colors"
+              >
+                Deal {streetUpper}
+              </button>
+              <button
+                onClick={dealHidden}
+                className="rounded-lg bg-[#242930] hover:bg-[#303742] text-slate-300 hover:text-white border border-slate-700 text-sm px-4 py-2 cursor-pointer font-medium transition-colors"
+              >
+                Deal {streetUpper} (Hidden)
+              </button>
+              {renderRunItButtons()}
+            </div>
+          )}
         </>
       ) : showRedRiverStatus ? (
         <div className="flex items-center justify-between gap-3">
@@ -941,6 +1061,136 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
             Deal Next River
           </button>
         </div>
+      ) : showLiveBoardEntry ? (
+        liveMaxCards <= 0 ? (
+          <div className="text-xs text-slate-400 py-1">
+            Board card entry is disabled during preflop — complete preflop action to deal the flop.
+          </div>
+        ) : (
+        /* 5. Live Board Entry while betting is open (capped at current street) */
+        <div className="space-y-2.5">
+          <div className="text-[11px] text-slate-400 flex items-center justify-between gap-2 flex-wrap">
+            <span>Tap a slot then pick cards below (up to {liveMaxCards} on {hand.street})</span>
+            <span className="text-[10px] text-amber-300 font-semibold">
+              Active: Board {liveSlot.boardIdx} · Card {Math.min(liveSlot.slotIdx + 1, liveMaxCards)}
+            </span>
+          </div>
+
+          {[1, ...(dbl ? [2] : []), ...(isTriple ? [3] : [])].map((bi) => {
+            const arr = (bi === 1 ? hand.communityCards : bi === 2 ? hand.boardB : hand.boardC) || [];
+            const slotLabels = isOcean
+              ? ['F1', 'F2', 'F3', 'T', 'R', 'O']
+              : is321
+              ? ['F1', 'F2', 'F3', 'T1', 'T2', 'R']
+              : ['F1', 'F2', 'F3', 'T', 'R'];
+            return (
+              <div key={bi} className="flex items-center gap-2 flex-wrap">
+                {(dbl || isTriple) && (
+                  <button
+                    type="button"
+                    onClick={() => setLiveSlot({ boardIdx: bi, slotIdx: 0 })}
+                    className={`text-[11px] font-bold px-1.5 py-1 rounded border cursor-pointer shrink-0 ${
+                      liveSlot.boardIdx === bi
+                        ? 'text-amber-300 bg-amber-950/60 border-amber-500/60'
+                        : 'text-slate-400 bg-[#15181d] border-slate-700'
+                    }`}
+                  >
+                    B{bi}
+                  </button>
+                )}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {Array.from({ length: targetBoardLen }, (_, si) => {
+                    const locked = si >= liveMaxCards;
+                    const c = arr[si];
+                    const real = c && !c.hidden ? c : null;
+                    const isSelected = !locked && liveSlot.boardIdx === bi && liveSlot.slotIdx === si;
+                    const colorCls = real
+                      ? real.suit === 'h'
+                        ? 'text-rose-600'
+                        : real.suit === 'd'
+                        ? 'text-blue-600'
+                        : real.suit === 'c'
+                        ? 'text-emerald-600'
+                        : 'text-slate-900'
+                      : 'text-slate-500';
+                    return (
+                      <button
+                        key={si}
+                        type="button"
+                        disabled={locked}
+                        onClick={() => { if (!locked) setLiveSlot({ boardIdx: bi, slotIdx: si }); }}
+                        className={`w-9 h-11 rounded-lg flex flex-col items-center justify-center border transition-all relative ${
+                          locked
+                            ? 'bg-[#0b0d11] border-dashed border-slate-800/70 opacity-35 cursor-not-allowed'
+                            : isSelected
+                            ? 'border-amber-400 bg-amber-950/60 ring-2 ring-amber-400/70 cursor-pointer'
+                            : real
+                            ? 'bg-slate-100 border-white shadow-sm cursor-pointer'
+                            : 'bg-[#0f1218] border-dashed border-slate-700 hover:border-slate-500 cursor-pointer'
+                        }`}
+                        title={locked ? 'Available on a later street' : undefined}
+                      >
+                        {real ? (
+                          <>
+                            <span className={`text-xs font-black leading-none ${colorCls}`}>
+                              {real.rank === 'T' ? '10' : real.rank}
+                            </span>
+                            <span className={`text-xs font-bold leading-none ${colorCls}`}>
+                              {SUIT_SYMBOL[real.suit]}
+                            </span>
+                            {!locked && (
+                              <span
+                                role="button"
+                                tabIndex={0}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  clearLiveBoardSlot(bi, si);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.stopPropagation();
+                                    e.preventDefault();
+                                    clearLiveBoardSlot(bi, si);
+                                  }
+                                }}
+                                className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-600 text-white text-[9px] flex items-center justify-center font-black hover:bg-rose-500 cursor-pointer"
+                                title="Clear card"
+                              >
+                                ×
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-slate-500">{slotLabels[si] || si + 1}</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+
+          <div className="flex items-center gap-2">
+            <input
+              value={liveText}
+              onChange={(e) => setLiveText(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && applyLiveBoardText()}
+              placeholder={`Or type up to ${liveMaxCards} card(s) (e.g. As Kd 7c)`}
+              className="flex-1 rounded-lg bg-[#15181d] border border-[#2a2f37] focus:border-amber-500 px-2.5 py-1.5 text-white text-xs font-mono focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={applyLiveBoardText}
+              className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-xs font-semibold px-3 py-1.5 cursor-pointer shrink-0"
+            >
+              Set
+            </button>
+          </div>
+
+          {renderBoardKeyboard()}
+        </div>
+        )
       ) : null}
       {error && <div className="text-xs text-rose-400 mt-2">{error}</div>}
     </div>

@@ -33,6 +33,8 @@ import GoModeView from '@/components/poker/GoModeView';
 import { findPlanForHand } from '@/lib/tempGameScheduler';
 import { dealGoHoleCards, goHoleSize, fillGoCommunityCards, runOutGoBoardIfFrozen, dealNextGoStreet, setGoRunTimes, getDefaultStackRounding, getLowestDenomination } from '@/lib/goMode';
 import VerifyTableTotalModal from '@/components/poker/VerifyTableTotalModal';
+import LiveChipUndoBar from '@/components/poker/LiveChipUndoBar';
+import { loadTableAppearance, saveTableAppearance } from '@/lib/tableAppearance';
 import { Undo2, Eye, EyeOff, Share2, Save, Power, Rewind, FastForward, Snowflake, Clock, UserPlus, Minimize2, Maximize2, Zap, Settings, ChevronDown, ChevronUp, Calculator } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { sessionStore } from '@/lib/sessionStore';
@@ -48,7 +50,7 @@ import { saveHandHistory, findHandHistoryByCode, deleteHandHistory } from '@/lib
 import {
   startHand, applyAction, reconcileHandHideAmounts, dealNextStreet, fillBoard, endHand, computePots, awardPots, nextHand,
   positionForSeat, getButtonIndex, firstActiveAfter, money, formatPotAmount, formatPotOutcome, formatSessionName, getMultipleBoardWinPercentages, potTotal, STREET_LABEL, calcEquity, VARIANTS, GAME_TYPES, variantMeta, tryAutoWinners, winningHandCards, refundUncontestedPots, effectiveHoleSize, holeCardsComplete, recomputeBlindsForLevel, postBlinds, bbaPotOpts, recordOutOfTurn, formatBlinds, bettingFrozen, isAllInShowdown, parseAmount, clone, calcAnteForType,
-  anteForLevel,
+  anteForLevel, rankDisplay, SUIT_SYMBOL,
   goDiscardStage, rebuyBlocker, isPotLimitVariant, goModeSupported, isBombPotVariant, isAllInOrFoldVariant, aofDefaultStackBB,
 } from '@/lib/poker';
 import { rewardFor, mixedRewardFor } from '@/lib/sevenTwoPatterns';
@@ -80,6 +82,7 @@ export default function PokerTracker() {
   const [config, setConfig] = useState(() => sessionStore.get().config);
   const [hand, setHand] = useState(() => sessionStore.get().hand);
   const [history, setHistory] = useState(() => sessionStore.get().undoHistory || []);
+  const [redoHistory, setRedoHistory] = useState([]);
   const [sessionHandCount, setSessionHandCount] = useState(() => sessionStore.get().history.length);
   const [showSetup, setShowSetup] = useState(false);
   const [showEnd, setShowEnd] = useState(false);
@@ -150,6 +153,20 @@ export default function PokerTracker() {
   const [showPosition, setShowPosition] = useState(true);
   const [suitColors, setSuitColors] = useState(2);
   const [actionDisplayMode, setActionDisplayMode] = useState('all');
+  const [boardPanelOpen, setBoardPanelOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+  const [tableAppearance, setTableAppearance] = useState(() => loadTableAppearance());
+  const updateTableAppearance = (patch) => {
+    setTableAppearance((prev) => {
+      const next = { ...prev, ...patch };
+      saveTableAppearance(next);
+      return next;
+    });
+  };
+  useEffect(() => {
+    setRedoHistory([]);
+  }, [hand?.handNumber]);
   const [isGoMode, setIsGoMode] = useState(() => config?.isGoMode || hand?.isGoMode || false);
   const [stackRounding, setStackRounding] = useState(() => config?.stackRounding || hand?.stackRounding || getDefaultStackRounding(config?.smallBlind || hand?.smallBlind || 25));
   // Per-player GO-mode display prefs (chips/BB, deck colors, optional 3-digit hole-card PIN)
@@ -537,7 +554,26 @@ export default function PokerTracker() {
   }, [hand]);
 
   useEffect(() => { if (hand) ensureSaveCode(); }, [hand]);
-  useEffect(() => { publishLive({ config, hand, gameOver, equity, hideAmounts, showPosition, suitColors, actionDisplayMode, displayUnit, holeCards, isGoMode, history: sessionStore.get().history }); }, [config, hand, gameOver, equity, hideAmounts, showPosition, suitColors, actionDisplayMode, displayUnit, holeCards, isGoMode, shareVersion, sessionHandCount]);
+  useEffect(() => {
+    publishLive({
+      config,
+      hand,
+      gameOver,
+      equity,
+      hideAmounts,
+      showStacksRow,
+      showPosition,
+      suitColors,
+      actionDisplayMode,
+      displayUnit,
+      tableTheme: tableAppearance.tableTheme,
+      deckStyle: tableAppearance.deckStyle,
+      tableAnimations: tableAppearance.tableAnimations,
+      holeCards,
+      isGoMode,
+      history: sessionStore.get().history,
+    });
+  }, [config, hand, gameOver, equity, hideAmounts, showStacksRow, showPosition, suitColors, actionDisplayMode, displayUnit, tableAppearance, holeCards, isGoMode, shareVersion, sessionHandCount]);
 
   useEffect(() => {
     if (!hand || !hand.players) return;
@@ -673,7 +709,10 @@ export default function PokerTracker() {
   };
 
   const resetHoleCards = () => { setHoleCards({}); setEquity(null); setPirateExposed({}); setPirateDone(false); };
-  const pushHistory = (h) => setHistory((prev) => [...prev, h]);
+  const pushHistory = (h) => {
+    setHistory((prev) => [...prev, h]);
+    setRedoHistory([]);
+  };
 
   const handleSave = (cfg) => {
     if (!hand && (cfg?.mode === 'cash' || cfg?.players?.length)) seedCashLedger(cfg.players || []);
@@ -1044,27 +1083,54 @@ export default function PokerTracker() {
       pushHistory(prev);
       const h = clone(prev);
       const targetLen = (h.variant === 'three_two_one' || h.variant === 'ocean') ? 6 : 5;
+      const bettingStillOpen = prev.phase === 'playing' && prev.currentPlayer >= 0 && !bettingFrozen(prev);
+
+      let nextCards = cards;
+      if (bettingStillOpen) {
+        const s = prev.street || 'preflop';
+        const is321 = prev.variant === 'three_two_one';
+        const isOcean = prev.variant === 'ocean';
+        const isRedRiver = prev.variant === 'red_river';
+        const maxForStreet =
+          s === 'preflop'
+            ? 0
+            : s === 'flop'
+            ? 3
+            : s === 'turn'
+            ? (is321 ? 5 : 4)
+            : s === 'river'
+            ? (isOcean ? 5 : isRedRiver ? Math.max(5, (prev.communityCards || []).length) : targetLen)
+            : targetLen;
+        if (maxForStreet <= 0) return prev;
+        nextCards = (cards || []).slice(0, maxForStreet);
+      }
 
       if (boardIndex === 1) {
-        h.communityCards = cards;
-        if (h.variant === 'three_two_one') {
-          if (cards.length >= 6) h.street = 'river';
-          else if (cards.length >= 5) h.street = 'turn';
-          else if (cards.length >= 3) h.street = 'flop';
-        } else if (h.variant === 'ocean') {
-          if (cards.length >= 6) h.street = 'ocean';
-          else if (cards.length >= 5) h.street = 'river';
-          else if (cards.length >= 4) h.street = 'turn';
-          else if (cards.length >= 3) h.street = 'flop';
-        } else {
-          if (cards.length >= 5) h.street = 'river';
-          else if (cards.length >= 4) h.street = 'turn';
-          else if (cards.length >= 3) h.street = 'flop';
+        h.communityCards = nextCards;
+        if (!bettingStillOpen) {
+          if (h.variant === 'three_two_one') {
+            if (nextCards.length >= 6) h.street = 'river';
+            else if (nextCards.length >= 5) h.street = 'turn';
+            else if (nextCards.length >= 3) h.street = 'flop';
+          } else if (h.variant === 'ocean') {
+            if (nextCards.length >= 6) h.street = 'ocean';
+            else if (nextCards.length >= 5) h.street = 'river';
+            else if (nextCards.length >= 4) h.street = 'turn';
+            else if (nextCards.length >= 3) h.street = 'flop';
+          } else {
+            if (nextCards.length >= 5) h.street = 'river';
+            else if (nextCards.length >= 4) h.street = 'turn';
+            else if (nextCards.length >= 3) h.street = 'flop';
+          }
         }
       } else if (boardIndex === 2) {
-        h.boardB = cards;
+        h.boardB = nextCards;
       } else if (boardIndex === 3) {
-        h.boardC = cards;
+        h.boardC = nextCards;
+      }
+
+      if (bettingStillOpen) {
+        return h;
       }
 
       const aLen = (h.communityCards || []).filter((c) => !c.hidden).length;
@@ -1134,6 +1200,9 @@ export default function PokerTracker() {
 
   const advanceAfterAward = (awarded) => {
     recordHand(awarded);
+    if (awarded?.sideGames && awarded.sideGames.standUp === false && config?.sideGames?.standUp) {
+      setConfig((prev) => (prev?.sideGames ? { ...prev, sideGames: { ...prev.sideGames, standUp: false } } : prev));
+    }
     if (sevenTwoActive(awarded)) {
       const nonFolded = awarded.players.filter((p) => p.status !== 'folded');
       if (nonFolded.length === 1 && !(holeCards[nonFolded[0].id] && holeCards[nonFolded[0].id].length >= 2)) {
@@ -1653,19 +1722,67 @@ export default function PokerTracker() {
       }
     }
 
+    if (hand) {
+      setRedoHistory((prevRedo) => [...prevRedo, hand]);
+    }
     setHand({ ...prev, ...preserved });
     setHistory(history.slice(0, -1));
     setShowEnd(false);
     setEquity(null);
   };
 
-  // Global Ctrl+Z / Cmd+Z Undo Listener
+  const handleRedo = () => {
+    if (!redoHistory.length) return;
+    const next = redoHistory[redoHistory.length - 1];
+    const timerFields = [
+      'tLevel', 'inBreak', 'levelStartEpoch', 'levelHandsCompleted',
+      'levelCount',
+      'pendingLevelIdx', 'pausedMs', 'pauseStart', 'pendingRace',
+    ];
+    const preserved = {};
+    timerFields.forEach((f) => { if (hand && hand[f] !== undefined) preserved[f] = hand[f]; });
+    if (hand) {
+      setHistory((prev) => [...prev, hand]);
+    }
+    setRedoHistory((prevRedo) => prevRedo.slice(0, -1));
+    setHand({ ...next, ...preserved });
+    setShowEnd(false);
+    setEquity(null);
+  };
+
+  const handleJumpToUndoIndex = (idx) => {
+    if (idx < 0 || idx >= history.length) return;
+    const target = history[idx];
+    const timerFields = [
+      'tLevel', 'inBreak', 'levelStartEpoch', 'levelHandsCompleted',
+      'levelCount',
+      'pendingLevelIdx', 'pausedMs', 'pauseStart', 'pendingRace',
+    ];
+    const preserved = {};
+    timerFields.forEach((f) => { if (hand && hand[f] !== undefined) preserved[f] = hand[f]; });
+    const skipped = history.slice(idx + 1);
+    const nextRedo = [...redoHistory, ...(hand ? [hand] : []), ...skipped.reverse()];
+    setHistory(history.slice(0, idx));
+    setRedoHistory(nextRedo);
+    setHand({ ...target, ...preserved });
+    setShowEnd(false);
+    setEquity(null);
+  };
+
+  // Global Ctrl+Z / Cmd+Z Undo and Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y Redo Listeners
   useEffect(() => {
     const handleGlobalKeyDown = (e) => {
       const activeEl = document.activeElement;
       const isInput = activeEl?.tagName === 'INPUT' || activeEl?.tagName === 'TEXTAREA' || activeEl?.isContentEditable;
       if (isInput) return;
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
+      if ((e.ctrlKey || e.metaKey) && ((e.shiftKey && (e.key === 'z' || e.key === 'Z')) || e.key === 'y' || e.key === 'Y')) {
+        if (redoHistory.length > 0) {
+          e.preventDefault();
+          handleRedo();
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z')) {
         if (history.length > 0) {
           e.preventDefault();
           handleUndo();
@@ -1674,7 +1791,7 @@ export default function PokerTracker() {
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [history.length, hand]);
+  }, [history.length, redoHistory.length, hand]);
 
   const handleHoleChange = (pid, cards) => {
     setHoleCards((prev) => {
@@ -1869,6 +1986,7 @@ export default function PokerTracker() {
     if (hand.currentPlayer !== -1) return;
     if (hand._refundsApplied) return;
     const nf = hand.players.filter((p) => p.status !== 'folded');
+    if (nf.length < 2) return;
     if (!nf.some((p) => p.status === 'allin')) return;
     setHand(refundUncontestedPots(hand));
   }, [hand]);
@@ -2511,15 +2629,33 @@ export default function PokerTracker() {
   const variant = hand?.variant || 'nlh';
   const nonFolded = hand ? hand.players.filter((p) => p.status !== 'folded') : [];
   const activeCount = nonFolded.filter((p) => p.status === 'active').length;
-  const showBreakdown = !hand || hand.phase !== 'playing' || (activeCount <= 1 && hand.currentPlayer === -1);
+  const hasAllInForPots = nonFolded.some((p) => p.status === 'allin' || p.stack <= 0);
+  const liveComputedPots = hand && hand.phase !== 'awarded' && hasAllInForPots
+    ? computePots(hand.players, bbaPotOpts(hand))
+    : [];
+  const liveContestedSidePots = liveComputedPots
+    .slice(1)
+    .filter((pt) => (pt.eligible?.length || 0) >= 2)
+    .sort((a, b) => (b.eligible?.length || 0) - (a.eligible?.length || 0));
+  const showBreakdown = !hand || hand.phase !== 'playing' || (activeCount <= 1 && hand.currentPlayer === -1) || liveContestedSidePots.length > 0;
   let pots = [];
   let sidePots = [];
   let mainPot = 0;
   if (hand) {
     if (hand.phase === 'awarded' && hand.pots?.length) {
-      pots = hand.pots; sidePots = pots.slice(1).filter((pt) => (pt.eligible?.length || 0) >= 2); mainPot = pots[0]?.amount ?? 0;
+      pots = hand.pots;
+      sidePots = pots
+        .slice(1)
+        .filter((pt) => (pt.eligible?.length || 0) >= 2)
+        .sort((a, b) => (b.eligible?.length || 0) - (a.eligible?.length || 0));
+      mainPot = pots[0]?.amount ?? 0;
     } else if (showBreakdown) {
-      pots = computePots(hand.players, bbaPotOpts(hand)); sidePots = pots.slice(1).filter((pt) => (pt.eligible?.length || 0) >= 2); mainPot = pots[0]?.amount ?? 0;
+      pots = liveComputedPots.length > 0 ? liveComputedPots : computePots(hand.players, bbaPotOpts(hand));
+      sidePots = pots
+        .slice(1)
+        .filter((pt) => (pt.eligible?.length || 0) >= 2)
+        .sort((a, b) => (b.eligible?.length || 0) - (a.eligible?.length || 0));
+      mainPot = pots[0]?.amount ?? 0;
     } else {
       sidePots = []; mainPot = potTotal(hand);
     }
@@ -3158,6 +3294,9 @@ export default function PokerTracker() {
               clockType={actionClockType}
               onUseTimeBank={handleUseTimeBank}
               onAdjustTimeBanks={handleAdjustTimeBanks}
+              tableTheme={tableAppearance.tableTheme}
+              deckStyle={tableAppearance.deckStyle}
+              tableAnimations={tableAppearance.tableAnimations}
             />
           </div>
 
@@ -3176,16 +3315,106 @@ export default function PokerTracker() {
             )}
             {hand.phase !== 'awarded' ? (
               <div className={isFullScreen ? 'space-y-1.5 lg:space-y-2' : 'space-y-3'}>
+                {/* Live Chip-Flow Check + Instant Undo/Redo Timeline + One-Hand Quick Controls */}
+                <LiveChipUndoBar
+                  hand={hand}
+                  history={history}
+                  redoHistory={redoHistory}
+                  onUndo={handleUndo}
+                  onRedo={handleRedo}
+                  onJumpToUndoIndex={handleJumpToUndoIndex}
+                  onOpenVerifyTotal={() => setShowVerifyTotal(true)}
+                  onOpenAppearance={() => setShowSettingsModal(true)}
+                  displayUnit={displayUnit}
+                  onToggleUnit={() => setDisplayUnit((u) => (u === 'bb' ? 'chips' : 'bb'))}
+                  compact={isFullScreen}
+                />
+
                 {/* 1. Primary Action Buttons right next to Table / List View */}
                 <ActionRecorder hand={hand} onAction={handleAction} onUndo={handleUndo} canUndo={history.length > 0} onSelectRedRiverColor={handleSelectRedRiverColor} compact={isFullScreen} now={now} hideAmounts={hideAmounts} helpOn={helpOn} onHelpChange={setHelpOn} />
                 {actionError && <div className="text-sm text-rose-400">{actionError}</div>}
 
-                {/* Out of Turn directly below betting buttons (hidden on mobile fullscreen to keep zero-scroll fit) */}
+                {/* 2. Collapsible Board Entry (between betting layout and Out of Turn; starts open on desktop, collapsed on small screens) */}
+                {!lowGame && (() => {
+                  const realBoardCards = (hand.communityCards || []).filter((c) => c && !c.hidden);
+                  const hiddenBoardCount =
+                    (hand.communityCards || []).filter((c) => c && c.hidden).length +
+                    (hand.doubleBoard ? (hand.boardB || []).filter((c) => c && c.hidden).length : 0) +
+                    (((Number(hand.bombBoards) >= 3) || (hand.boardC && hand.boardC.length > 0) || (Number(hand.runTimes) >= 3))
+                      ? (hand.boardC || []).filter((c) => c && c.hidden).length
+                      : 0);
+                  const nextStreetName = { preflop: 'FLOP', flop: 'TURN', turn: 'RIVER', ...(hand.variant === 'ocean' ? { river: 'OCEAN' } : {}) }[hand.street];
+                  const readyToDealNext = (hand.currentPlayer === -1 || frozen || hand.phase === 'ended') && hand.phase !== 'awarded' && Boolean(nextStreetName);
+                  const preflopLocked = (hand.street || 'preflop') === 'preflop' && !readyToDealNext && hiddenBoardCount === 0;
+                  const allInLockOpen = isAllInAllPlayers && hand.phase !== 'awarded' && !preflopLocked;
+                  const isBoardOpen = (boardPanelOpen || allInLockOpen) && !preflopLocked;
+                  const boardPreview = realBoardCards.map((c) => `${rankDisplay(c.rank)}${SUIT_SYMBOL[c.suit] || c.suit}`).join(' ');
+                  return (
+                    <div className={`rounded-xl border border-[#2a2f37] bg-[#1a1d22] p-2.5 ${preflopLocked ? 'opacity-70' : ''}`}>
+                      <button
+                        type="button"
+                        disabled={preflopLocked || allInLockOpen}
+                        onClick={() => { if (!preflopLocked && !allInLockOpen) setBoardPanelOpen((v) => !v); }}
+                        className={`w-full flex items-center justify-between text-left gap-2 min-h-[32px] ${(preflopLocked || allInLockOpen) ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                      >
+                        <span className="text-xs text-slate-300 uppercase tracking-wider font-semibold flex items-center gap-2">
+                          <span>Board cards</span>
+                          {readyToDealNext && (
+                            <span className="text-[10px] font-bold text-emerald-300">
+                              · Deal {nextStreetName}
+                            </span>
+                          )}
+                          {!readyToDealNext && hiddenBoardCount > 0 && (
+                            <span className="text-[10px] font-bold text-amber-300">
+                              · {hiddenBoardCount} hidden
+                            </span>
+                          )}
+                          {allInLockOpen && (
+                            <span className="text-[10px] font-semibold text-amber-300 normal-case">
+                              · Locked open (All-in)
+                            </span>
+                          )}
+                          {preflopLocked && (
+                            <span className="text-[10px] font-semibold text-slate-400 normal-case">
+                              · Available from flop
+                            </span>
+                          )}
+                        </span>
+                        <span className="flex items-center gap-2 text-xs text-slate-400 shrink-0">
+                          {boardPreview && (
+                            <span className="font-mono text-[11px] text-slate-300 truncate max-w-[130px]">{boardPreview}</span>
+                          )}
+                          {!preflopLocked && !allInLockOpen && (
+                            <span className="text-slate-500">{isBoardOpen ? '– hide' : '+ enter'}</span>
+                          )}
+                        </span>
+                      </button>
+                      {isBoardOpen && (
+                        <div className="mt-2.5 pt-2.5 border-t border-slate-800/80">
+                          <CommunityCardInput
+                            hand={hand}
+                            onDeal={handleDeal}
+                            onDealHidden={handleDealHidden}
+                            onFillBoard={handleFillBoard}
+                            holeCards={holeCards}
+                            onRunIt={handleRunIt}
+                            onDealBoard={handleDealBoard}
+                            onSetBoardCards={handleSetBoardCards}
+                            onEndHand={handleEndHand}
+                            embedded={true}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {/* Out of Turn directly below Board collapsible (hidden on mobile fullscreen to keep zero-scroll fit) */}
                 <div className={isFullScreen ? 'hidden lg:block' : ''}>
                   <OutOfTurnRecorder hand={hand} onFoldOutOfTurn={handleFoldOutOfTurn} onRecordOutOfTurn={handleRecordOutOfTurn} />
                 </div>
 
-                {/* 2. Active Clock Banner */}
+                {/* 3. Active Clock Banner */}
                 {actionClockSecondsLeft != null && hand?.currentPlayer >= 0 && (
                   <div className="rounded-xl border border-slate-700 bg-[#161a22] p-3 shadow-lg flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
@@ -3246,20 +3475,6 @@ export default function PokerTracker() {
                       )}
                     </div>
                   </div>
-                )}
-
-                {/* 3. Community Cards & Street Dealing */}
-                {!lowGame && (
-                  <CommunityCardInput
-                    hand={hand}
-                    onDeal={handleDeal}
-                    onDealHidden={handleDealHidden}
-                    onFillBoard={handleFillBoard}
-                    holeCards={holeCards}
-                    onRunIt={handleRunIt}
-                    onDealBoard={handleDealBoard}
-                    onEndHand={handleEndHand}
-                  />
                 )}
 
                 {showDiscardStep && (
@@ -3334,95 +3549,92 @@ export default function PokerTracker() {
         </div>
 
         {hand.phase !== 'awarded' && (showHoleEntry || hand?.clockConfig?.clockSystem === 'time_banks') && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="space-y-3">
-              {/* Hole Cards (All-In / Showdown / Showtime) */}
-              {showHoleEntry && (
-                <AllInEquity hand={hand} nonFolded={nonFolded} holeCards={holeCards} onHoleChange={handleHoleChange} />
-              )}
+          <div className="space-y-3">
+            {/* Hole Cards (All-In / Showdown / Showtime) */}
+            {showHoleEntry && (
+              <AllInEquity hand={hand} nonFolded={nonFolded} holeCards={holeCards} onHoleChange={handleHoleChange} />
+            )}
 
-              {/* Dedicated Time Banks Tracker Bar */}
-              {hand?.clockConfig?.clockSystem === 'time_banks' && (
-                <div className="rounded-xl border border-slate-700/80 bg-[#14181f] p-3 shadow-md">
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2 pb-1.5 border-b border-slate-800">
-                    <div className="flex items-center gap-2">
-                      <Clock size={15} className="text-amber-400" />
-                      <span className="text-xs font-bold text-slate-200 uppercase tracking-wider">
-                        Player Time Banks
-                      </span>
-                      <span className="text-[11px] text-slate-400">
-                        (+{hand.clockConfig?.timeBankAddSeconds || 30}s per chip)
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-slate-500">
-                      Host +/- controls · Use bank during turn
+            {/* Dedicated Time Banks Tracker Bar */}
+            {hand?.clockConfig?.clockSystem === 'time_banks' && (
+              <div className="rounded-xl border border-slate-700/80 bg-[#14181f] p-3 shadow-md">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2 pb-1.5 border-b border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <Clock size={15} className="text-amber-400" />
+                    <span className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+                      Player Time Banks
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      (+{hand.clockConfig?.timeBankAddSeconds || 30}s per chip)
                     </span>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {hand.players.map((p, idx) => {
-                      const isCurrent = hand.phase === 'playing' && hand.currentPlayer === idx;
-                      const banksLeft = p.timeBanks ?? hand.clockConfig?.initialTimeBanks ?? 3;
-                      const isFolded = p.status === 'folded';
-                      return (
-                        <div
-                          key={p.id}
-                          className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition-all ${
-                            isCurrent
-                              ? 'border-emerald-500/80 bg-[#122b1c] shadow-[0_0_12px_rgba(16,185,129,0.3)] ring-1 ring-emerald-400/60'
-                              : isFolded
-                              ? 'border-slate-800 bg-[#161a22]/60 opacity-60'
-                              : 'border-[#2a323f] bg-[#1a202a]'
-                          }`}
-                        >
-                          <span className="font-semibold text-slate-200 truncate max-w-[90px]" title={p.name}>
-                            {p.name}
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded bg-black/50 text-amber-300 font-mono font-bold text-[11px] border border-amber-500/30">
-                            {banksLeft} ⏳
-                          </span>
-                          {p.usedBanks > 0 && (
-                            <span className="text-[9px] text-amber-400/80 font-medium">
-                              ({p.usedBanks} used)
-                            </span>
-                          )}
-                          {isCurrent && (
-                            <button
-                              type="button"
-                              onClick={() => handleUseTimeBank(p.id)}
-                              disabled={banksLeft <= 0}
-                              title={`Use 1 time bank (+${hand.clockConfig?.timeBankAddSeconds || 30}s)`}
-                              className="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 disabled:opacity-40 text-[10px] font-bold text-white shadow cursor-pointer"
-                            >
-                              Use
-                            </button>
-                          )}
-                          <div className="flex items-center gap-0.5 ml-1 border-l border-slate-700 pl-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleAdjustTimeBanks(p.id, -1)}
-                              disabled={banksLeft <= 0}
-                              title="Host: Deduct 1 time bank"
-                              className="w-5 h-5 flex items-center justify-center rounded bg-[#252b35] hover:bg-[#333b49] text-slate-400 hover:text-white disabled:opacity-30 cursor-pointer font-bold"
-                            >
-                              -
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleAdjustTimeBanks(p.id, 1)}
-                              title="Host: Grant 1 time bank"
-                              className="w-5 h-5 flex items-center justify-center rounded bg-[#252b35] hover:bg-[#333b49] text-slate-400 hover:text-white cursor-pointer font-bold"
-                            >
-                              +
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <span className="text-[10px] text-slate-500">
+                    Host +/- controls · Use bank during turn
+                  </span>
                 </div>
-              )}
-
-            </div>
+                <div className="flex flex-wrap gap-2">
+                  {hand.players.map((p, idx) => {
+                    const isCurrent = hand.phase === 'playing' && hand.currentPlayer === idx;
+                    const banksLeft = p.timeBanks ?? hand.clockConfig?.initialTimeBanks ?? 3;
+                    const isFolded = p.status === 'folded';
+                    return (
+                      <div
+                        key={p.id}
+                        className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition-all ${
+                          isCurrent
+                            ? 'border-emerald-500/80 bg-[#122b1c] shadow-[0_0_12px_rgba(16,185,129,0.3)] ring-1 ring-emerald-400/60'
+                            : isFolded
+                            ? 'border-slate-800 bg-[#161a22]/60 opacity-60'
+                            : 'border-[#2a323f] bg-[#1a202a]'
+                        }`}
+                      >
+                        <span className="font-semibold text-slate-200 truncate max-w-[120px]" title={p.name}>
+                          {p.name}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-black/50 text-amber-300 font-mono font-bold text-[11px] border border-amber-500/30">
+                          {banksLeft} ⏳
+                        </span>
+                        {p.usedBanks > 0 && (
+                          <span className="text-[9px] text-amber-400/80 font-medium">
+                            ({p.usedBanks} used)
+                          </span>
+                        )}
+                        {isCurrent && (
+                          <button
+                            type="button"
+                            onClick={() => handleUseTimeBank(p.id)}
+                            disabled={banksLeft <= 0}
+                            title={`Use 1 time bank (+${hand.clockConfig?.timeBankAddSeconds || 30}s)`}
+                            className="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 disabled:opacity-40 text-[10px] font-bold text-white shadow cursor-pointer"
+                          >
+                            Use
+                          </button>
+                        )}
+                        <div className="flex items-center gap-0.5 ml-1 border-l border-slate-700 pl-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustTimeBanks(p.id, -1)}
+                            disabled={banksLeft <= 0}
+                            title="Host: Deduct 1 time bank"
+                            className="w-5 h-5 flex items-center justify-center rounded bg-[#252b35] hover:bg-[#333b49] text-slate-400 hover:text-white disabled:opacity-30 cursor-pointer font-bold"
+                          >
+                            -
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustTimeBanks(p.id, 1)}
+                            title="Host: Grant 1 time bank"
+                            className="w-5 h-5 flex items-center justify-center rounded bg-[#252b35] hover:bg-[#333b49] text-slate-400 hover:text-white cursor-pointer font-bold"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -3659,6 +3871,9 @@ export default function PokerTracker() {
           actionDisplayMode,
           isGoMode,
           stackRounding,
+          tableTheme: tableAppearance.tableTheme,
+          deckStyle: tableAppearance.deckStyle,
+          tableAnimations: tableAppearance.tableAnimations,
         }}
         onUpdateSettings={(newVals) => {
           if (newVals.sessionName !== undefined) {
@@ -3677,6 +3892,17 @@ export default function PokerTracker() {
             setStackRounding(newVals.stackRounding);
             setConfig((prev) => (prev ? { ...prev, stackRounding: newVals.stackRounding } : prev));
             setHand((prev) => (prev ? { ...prev, stackRounding: newVals.stackRounding } : prev));
+          }
+          if (
+            newVals.tableTheme !== undefined ||
+            newVals.deckStyle !== undefined ||
+            newVals.tableAnimations !== undefined
+          ) {
+            updateTableAppearance({
+              ...(newVals.tableTheme !== undefined ? { tableTheme: newVals.tableTheme } : {}),
+              ...(newVals.deckStyle !== undefined ? { deckStyle: newVals.deckStyle } : {}),
+              ...(newVals.tableAnimations !== undefined ? { tableAnimations: newVals.tableAnimations } : {}),
+            });
           }
         }}
       />

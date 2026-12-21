@@ -12,11 +12,18 @@ You can play without an account; local sessions are saved in your browser. Sign 
 See [Cash Game Setup](../action-tracking/cash-game-setup.md) and [Tournament Setup](../action-tracking/tournament-setup.md).
 
 ## GO Mode (pass & play)
-1. **Start Poker → GO Mode**.
+1. **Start Poker → Multiplayer → GO Mode**.
 2. Pick a variant, seats, blinds and stacks.
 3. Pass the device to the player on the clock; they hold to open their turn and hold to peek at cards.
 
 See [GO Mode Overview](../go-mode/overview.md).
+
+## Private Club Tables (online multiplayer)
+1. **Start Poker → Multiplayer → Private Club Tables**.
+2. Choose **Cash Game** or **Tournament**, configure your stakes or blind schedule, and click **Create Club Table**.
+3. Share the 6-character room code or invite link so friends join from their own devices.
+
+See [Private Club Tables](../multiplayer/club-tables.md).
 
 ## Tournament Director (clock only)
 1. **Tournament Director**.
@@ -31,6 +38,12 @@ See [Tournament Director Setup](../tournament-director/tournament-setup.md).
 3. **Start Game**.
 
 See [Play Bots Overview](../bots-mode/overview.md).
+
+## Calculators & Tools
+1. Select **Calculators & Tools** from the home screen.
+2. Switch between **Calculators** (`Pot Odds`, `ICM`, `EV & MDF`, `SPR & Sizing`, `Bankroll & RoR`) and **Tools** (`Hand Equity`, `GTO Range Trainer`, `Push/Fold Nash`, `Rake & Tip`, `Starting Stack`, `Side Pots`, `Settlement`, `Payouts`, `Blind Structure`).
+
+See [Calculators & Tools Overview](../calculators-tools/overview.md).
 
 ## Next
 - [Choosing a Mode](choosing-a-mode.md)

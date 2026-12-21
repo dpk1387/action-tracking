@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { BarChart3, Download, ExternalLink, FileSpreadsheet, History, Layers, ListTree, Loader2, LogOut, Settings, SkipForward, Trophy } from 'lucide-react';
-import { applyAction, awardPots, bbaPotOpts, calcEquity, computePots, dealNextStreet, evaluate7, evaluateOmahaStyle, fillBoard, getDisplayLastAction, getDisplayStreetBet, isPotLimitVariant, POS, positionForSeat, potLimitMaxRaiseTo, potTotal as getContestedPotTotal, raiseLabel, refundUncontestedPots, startHand, tryAutoWinners, winningHandCards } from '@/lib/poker';
+import { applyAction, awardPots, bbaPotOpts, calcEquity, computePots, dealNextStreet, evaluate7, evaluateOmahaStyle, evaluateWinners, fillBoard, getDisplayLastAction, getDisplayStreetBet, isPotLimitVariant, POS, positionForSeat, potLimitMaxRaiseTo, potTotal as getContestedPotTotal, raiseLabel, refundUncontestedPots, startHand, tryAutoWinners, winningHandCards } from '@/lib/poker';
+import { isSevenTwo } from '@/lib/sevenTwoPatterns';
 import { exportHandsToCSV, exportHandsToGoogleSheet, exportHandsToXlsx } from '@/lib/googleSheetsExport';
 import { downloadPokerStarsTxt } from '@/lib/pokerStarsExport';
 import { generateGoDeck } from '@/lib/goMode';
@@ -48,6 +49,85 @@ const RED_SUITS = { h: true, d: true };
 const RANK_VALUE = { '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, T: 10, J: 11, Q: 12, K: 13, A: 14 };
 const SUIT_VALUE = { s: 4, h: 3, d: 2, c: 1 };
 const STACK_PRESETS = [25, 50, 100, 150, 200];
+const CASH_STACK_PRESETS = [100, 200, 300, 500, 1000];
+
+function defaultTournamentPayouts(seats) {
+  const n = Math.max(2, Number(seats) || 6);
+  if (n === 2) return [100];
+  if (n === 3) return [70, 30];
+  return [50, 30, 20];
+}
+
+function payoutOrdinal(n) {
+  const num = Math.round(Number(n) || 0);
+  const s = ['th', 'st', 'nd', 'rd'];
+  const v = num % 100;
+  return `${num}${s[(v - 20) % 10] || s[v] || s[0]}`;
+}
+
+function randomCashBotBuyIn(bb, minAllowed = 0) {
+  const b = Math.max(1, Number(bb) || 2);
+  const rolled = Math.round((200 + Math.random() * 800) * b);
+  return Math.max(rolled, Math.round(Number(minAllowed) || 0));
+}
+
+function pickNewCashBot(existingProfileIds, baseDifficulty, gameType) {
+  const pool = allBotProfiles().filter((p) => !existingProfileIds.has(p.id));
+  const list = pool.length > 0 ? pool : allBotProfiles();
+  const profile = list[Math.floor(Math.random() * list.length)];
+  const diff = gameType === 'live'
+    ? (assignLiveDifficulties(baseDifficulty, 1)[0] || baseDifficulty)
+    : baseDifficulty;
+  return { profile, difficulty: diff };
+}
+
+function awardRunItMultiple(settled, holes, boards, pots) {
+  const variant = settled.variant || 'nlh';
+  const holeSize = variant === 'plo5' ? 5 : variant === 'plo' ? 4 : 2;
+  const players = settled.players.map((p) => ({ ...p }));
+  const numRuns = boards.length;
+  const winners = [];
+  const boardSummaries = boards.map((board, bIdx) => {
+    const wonBy = new Map();
+    pots.forEach((pot, pIdx) => {
+      if (!pot || pot.amount <= 0) return;
+      const baseShare = Math.floor(pot.amount / numRuns);
+      const rem = pot.amount - baseShare * numRuns;
+      const slice = baseShare + (bIdx === 0 ? rem : 0);
+      if (slice <= 0) return;
+      const eligible = (pot.eligible || []).filter((id) => players.find((p) => p.id === id)?.status !== 'folded');
+      if (!eligible.length) return;
+      const wIds = evaluateWinners(eligible, holes, board, variant, holeSize);
+      const picks = Array.isArray(wIds) && wIds.length ? wIds : [eligible[0]];
+      const each = Math.floor(slice / picks.length);
+      let odd = slice - each * picks.length;
+      picks.forEach((pid) => {
+        const gain = each + (odd > 0 ? 1 : 0);
+        if (odd > 0) odd -= 1;
+        const pl = players.find((x) => x.id === pid);
+        if (pl) pl.stack += gain;
+        winners.push({ potIndex: pIdx, boardIndex: bIdx, playerId: pid, amount: gain });
+        wonBy.set(pid, (wonBy.get(pid) || 0) + gain);
+      });
+    });
+    const winnerList = [...wonBy.entries()].map(([playerId, amount]) => {
+      const pl = players.find((x) => x.id === playerId);
+      return { playerId, name: pl?.name || `P${playerId}`, amount };
+    });
+    return { boardIndex: bIdx, board, winners: winnerList };
+  });
+  return {
+    ...settled,
+    phase: 'awarded',
+    players,
+    pots,
+    winners,
+    communityCards: boards[0],
+    runItCount: numRuns,
+    runItBoards: boards,
+    runItSummaries: boardSummaries,
+  };
+}
 
 function cardText(card) {
   if (!card) return '';
@@ -62,7 +142,7 @@ function sortHole(cards) {
   });
 }
 
-const ACTION_LABEL = { fold: 'Fold', check: 'Check', call: 'Call', bet: 'Bet', raise: 'Raise', allin: 'All-in', sb: 'SB', bb: 'BB' };
+const ACTION_LABEL = { fold: 'Fold', check: 'Check', call: 'Call', bet: 'Bet', raise: 'Raise', allin: 'All-in', sb: 'SB', bb: 'BB', straddle: 'Straddle' };
 
 // Online shows bet/raise/3-bet/4-bet; live rooms call every later raise a raise.
 function seatActionLabel(la, live = false) {
@@ -162,7 +242,7 @@ function buildHandRecord(hand, awarded, holes, levelLabel, live = false, pots = 
   return {
     id: `${awarded.handNumber}-${Date.now()}`,
     handNumber: awarded.handNumber,
-    mode: 'tournament',
+    mode: awarded.isCashMode ? 'cash' : 'tournament',
     gameType: live ? 'live' : 'online',
     isLive: live,
     variant: awarded.variant || 'nlh',
@@ -170,8 +250,11 @@ function buildHandRecord(hand, awarded, holes, levelLabel, live = false, pots = 
     level: levelLabel,
     smallBlind: awarded.smallBlind,
     bigBlind: awarded.bigBlind,
-    anteType: awarded.anteType || (awarded.variant === 'short_deck' ? 'short_deck' : 'bba'),
+    anteType: awarded.anteType || (awarded.variant === 'short_deck' ? 'short_deck' : (awarded.isCashMode ? 'none' : 'bba')),
     anteAmount: awarded.anteAmount,
+    runItCount: awarded.runItCount || undefined,
+    runItBoards: Array.isArray(awarded.runItBoards) && awarded.runItBoards.length > 1 ? awarded.runItBoards : undefined,
+    sideGameNote: awarded.sideGameNote || undefined,
     buttonSeat: awarded.buttonSeat ?? hand.buttonSeat,
     sbSeat: awarded.sbSeat ?? hand.sbSeat,
     bbSeat: awarded.bbSeat ?? hand.bbSeat,
@@ -230,6 +313,7 @@ function buildHandRecord(hand, awarded, holes, levelLabel, live = false, pots = 
 
 const DEFAULT_SETUP = {
   sessionName: '',
+  gameFormat: 'tournament', // 'tournament' | 'cash'
   variant: 'nlh',
   gameType: 'online',
   difficulty: 'medium',
@@ -237,6 +321,24 @@ const DEFAULT_SETUP = {
   stackBb: 100,
   speed: 'regular',
   styleSpecs: {},
+  // Tournament payout percentages (auto-defaulted by seat count until customized)
+  payoutStructure: [50, 30, 20],
+  payoutsCustomized: false,
+  // Cash-specific settings
+  cashSb: 1,
+  cashBb: 2,
+  allowStraddle: true,
+  allowRestraddle: true,
+  allowRunItTwice: true,
+  sideGames: {
+    sevenTwo: false,
+    sevenTwoAmount: 10,
+    nit: false,
+    nitAmount: 10,
+    bombPot: false,
+    bombPotCost: 10,
+    bombPotEvery: 10,
+  },
 };
 
 export default function BotsMode() {
@@ -272,8 +374,14 @@ export default function BotsMode() {
   const [flash, setFlash] = useState(null);
   const [liveCue, setLiveCue] = useState(null);
   const [showOffCards, setShowOffCards] = useState(null);
+  const [tableNotice, setTableNotice] = useState(null);
+  const [runItChoice, setRunItChoice] = useState(null); // null | 1 | 2 | 3
+  const [cashRebuyOpen, setCashRebuyOpen] = useState(false);
+  const [cashRebuyBb, setCashRebuyBb] = useState(200);
   const tiltRef = useRef({});
   const liveMemoryRef = useRef({});
+  const botExitStacksRef = useRef({});
+  const noticeTimerRef = useRef(null);
   const [hydrated, setHydrated] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportUrl, setExportUrl] = useState(null);
@@ -287,6 +395,16 @@ export default function BotsMode() {
   const sessionStartRef = useRef(0);
   const handRecordsRef = useRef([]);
   const heroRankRef = useRef(null);
+  const runItChoiceRef = useRef(null);
+
+  useEffect(() => { runItChoiceRef.current = runItChoice; }, [runItChoice]);
+
+  const showNotice = useCallback((msg, ms = 3600) => {
+    if (!msg) return;
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    setTableNotice(msg);
+    noticeTimerRef.current = setTimeout(() => setTableNotice(null), ms);
+  }, []);
 
   useEffect(() => { gameRef.current = game; }, [game]);
   useEffect(() => { handRef.current = hand; }, [hand]);
@@ -334,6 +452,10 @@ export default function BotsMode() {
   const persistSession = useCallback((outcome) => {
     const id = sessionIdRef.current;
     if (!id || !setup || !game) return;
+    const isCashGame = (game.gameFormat || setup.gameFormat) === 'cash';
+    const heroSeatObj = (game.seats || []).find((s) => s.isHero);
+    const heroStackNow = heroSeatObj ? Number(game.stacks?.[heroSeatObj.seat] || 0) : 0;
+    const heroNet = isCashGame ? heroStackNow - Number(game.heroBuyInTotal || 0) : null;
     upsertBotsSession({
       id,
       sessionName: (setup.sessionName || game?.sessionName || '').trim(),
@@ -341,7 +463,8 @@ export default function BotsMode() {
       updatedAt: Date.now(),
       status: outcome ? 'complete' : 'in_progress',
       outcome: outcome || null,
-      heroRank: heroRankRef.current || (outcome === 'win' ? 1 : null),
+      heroRank: isCashGame ? null : (heroRankRef.current || (outcome === 'win' ? 1 : null)),
+      heroNet,
       totalPlayers: (game.seats || []).length,
       setup,
       heroName: 'You',
@@ -409,11 +532,32 @@ export default function BotsMode() {
       });
       ring.push(i);
     }
-    const bb = blindLevelsForSpeed(draft.speed)[0].bb;
+    const isCash = draft.gameFormat === 'cash';
+    const cashSb = Math.max(0.5, Number(draft.cashSb) || 1);
+    const cashBb = Math.max(cashSb, Number(draft.cashBb) || 2);
+    const bb = isCash ? cashBb : blindLevelsForSpeed(draft.speed)[0].bb;
+    const heroStartStack = Math.round(Number(draft.stackBb) * bb);
     const stacks = {};
-    seats.forEach((s) => { stacks[s.playerId] = Math.round(Number(draft.stackBb) * bb); });
+    seats.forEach((s) => {
+      stacks[s.playerId] = s.isHero
+        ? heroStartStack
+        : isCash
+          ? randomCashBotBuyIn(bb)
+          : heroStartStack;
+    });
+    const payouts = isCash
+      ? []
+      : (Array.isArray(draft.payoutStructure) && draft.payoutStructure.length
+        ? draft.payoutStructure
+        : defaultTournamentPayouts(seats.length));
     const g = {
       ...draft,
+      gameFormat: isCash ? 'cash' : 'tournament',
+      cashSb,
+      cashBb,
+      heroBuyInTotal: heroStartStack,
+      payoutStructure: payouts,
+      nitPending: isCash && draft.sideGames?.nit ? seats.map((s) => s.seat) : [],
       sessionName: (draft.sessionName || '').trim(),
       seats,
       ring,
@@ -431,17 +575,22 @@ export default function BotsMode() {
     sessionIdRef.current = `bots_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     sessionStartRef.current = Date.now();
     heroRankRef.current = null;
-    setSetup(draft);
+    botExitStacksRef.current = {};
+    setSetup({ ...draft, gameFormat: isCash ? 'cash' : 'tournament', cashSb, cashBb, payoutStructure: payouts });
     setHistory([]);
     setHandRecords([]);
     setChampion(null);
     setHeroBusted(false);
+    setCashRebuyOpen(false);
+    setCashRebuyBb(Math.max(100, Math.min(1000, Number(draft.stackBb) || 200)));
+    setRunItChoice(null);
     setSessionOutcome(null);
     setLevelSeconds(0);
     tiltRef.current = {};
     liveMemoryRef.current = {};
     setLiveCue(null);
     setShowOffCards(null);
+    setTableNotice(null);
     setHoles({});
     setHand(null);
     setGame(g);
@@ -449,8 +598,41 @@ export default function BotsMode() {
 
   const dealHand = useCallback((g) => {
     if (!g) return;
-    const live = g.seats.filter((s) => !s.eliminated);
+    const isCash = g.gameFormat === 'cash';
+    const live = g.seats.filter((s) => !s.eliminated && (g.stacks[s.seat] || 0) > 0);
     if (live.length < 2) {
+      if (isCash) {
+        // In cash games, keep the table alive by seating a replacement bot if Hero is still playing.
+        const heroSeat = g.seats.find((s) => s.isHero);
+        if (heroSeat && !heroSeat.eliminated && (g.stacks[heroSeat.seat] || 0) > 0) {
+          const bb = Number(g.cashBb) || 2;
+          const used = new Set(g.seats.map((s) => s.profileId).filter(Boolean));
+          const { profile, difficulty } = pickNewCashBot(used, g.difficulty, g.gameType);
+          const openSeatIdx = g.seats.findIndex((s) => !s.isHero && s.eliminated);
+          const newSeatNo = openSeatIdx >= 0 ? g.seats[openSeatIdx].seat : g.seats.length;
+          const minBuy = botExitStacksRef.current[profile?.id] || 0;
+          const buyIn = randomCashBotBuyIn(bb, minBuy);
+          const newSeat = {
+            seat: newSeatNo,
+            playerId: newSeatNo,
+            name: profile?.name || `Bot ${newSeatNo}`,
+            isHero: false,
+            styleId: profile?.styleId || 'tag',
+            profileId: profile?.id || null,
+            difficulty,
+            eliminated: false,
+          };
+          const nextSeats = openSeatIdx >= 0
+            ? g.seats.map((s, i) => (i === openSeatIdx ? newSeat : s))
+            : [...g.seats, newSeat];
+          const nextRing = g.ring.includes(newSeatNo) ? g.ring : [...g.ring, newSeatNo];
+          const nextStacks = { ...g.stacks, [newSeatNo]: buyIn };
+          const nextNit = g.sideGames?.nit ? [...new Set([...(g.nitPending || []), newSeatNo])] : [];
+          showNotice(`${newSeat.name} joined the table (${buyIn.toLocaleString('en-US')})`);
+          dealHand({ ...g, seats: nextSeats, ring: nextRing, stacks: nextStacks, nitPending: nextNit });
+          return;
+        }
+      }
       setChampion(g.seats.find((s) => !s.eliminated) || null);
       setGame({ ...g });
       return;
@@ -476,7 +658,12 @@ export default function BotsMode() {
         bbSeat = nextActive(sbSeat);
       }
     }
-    const level = blindLevelsForSpeed(g.speed)[g.levelIndex] || blindLevelsForSpeed(g.speed)[0];
+    const nextHandNo = g.handNumber + 1;
+    const level = isCash
+      ? { sb: Number(g.cashSb) || 1, bb: Number(g.cashBb) || 2, ante: 0 }
+      : (blindLevelsForSpeed(g.speed)[g.levelIndex] || blindLevelsForSpeed(g.speed)[0]);
+    const isBombPotHand = isCash && Boolean(g.sideGames?.bombPot)
+      && nextHandNo % Math.max(1, Number(g.sideGames?.bombPotEvery) || 10) === 0;
     const players = live.map((s) => ({ name: s.name, seat: s.seat, stack: g.stacks[s.seat] }));
     const variant = ['nlh', 'plo', 'plo5', 'short_deck'].includes(g.variant) ? g.variant : 'nlh';
     const isPloVar = variant === 'plo' || variant === 'plo5';
@@ -494,8 +681,8 @@ export default function BotsMode() {
         players,
         smallBlind: level.sb,
         bigBlind: level.bb,
-        anteType: variant === 'short_deck' ? 'short_deck' : 'bba',
-        anteAmount: variant === 'short_deck' ? level.sb : level.ante,
+        anteType: variant === 'short_deck' ? 'short_deck' : (isCash ? 'none' : 'bba'),
+        anteAmount: variant === 'short_deck' ? level.sb : (isCash ? 0 : level.ante),
         mode: 'cash',
         variant,
         gameType: isPloVar ? 'pl' : 'nl',
@@ -503,19 +690,31 @@ export default function BotsMode() {
         tableSize: players.length,
         chipDenominations: [g.gameType === 'live' ? minChipForBlinds(level.bb) : 1],
         levelConfig: { type: 'hands' },
+        bombPot: isBombPotHand,
+        bombAmount: isBombPotHand ? Math.max(1, Number(g.sideGames?.bombPotCost) || level.bb * 2) : 0,
+        bombBoards: 1,
+        straddleType: isCash && !isBombPotHand && g.allowStraddle ? 'utg' : 'none',
+        allowStraddle: isCash && !isBombPotHand && Boolean(g.allowStraddle),
+        allowMultiStraddle: isCash && !isBombPotHand && Boolean(g.allowStraddle && g.allowRestraddle),
       },
       g.buttonSeat,
-      g.handNumber + 1,
+      nextHandNo,
     );
     const initialHand = {
       ...next,
       isLive: g.gameType === 'live',
+      isCashMode: isCash,
+      bombPotHand: isBombPotHand,
     };
+    if (isBombPotHand) {
+      showNotice(`Bomb Pot! Everyone antes ${Number(g.sideGames?.bombPotCost) || level.bb * 2}`, 3200);
+    }
+    setRunItChoice(null);
     setHoles(dealtHoles);
     setHand(initialHand);
     setRaiseTo('');
-    setGame({ ...g, sbSeat, bbSeat, handNumber: g.handNumber + 1 });
-  }, []);
+    setGame({ ...g, sbSeat, bbSeat, handNumber: nextHandNo });
+  }, [showNotice]);
 
   // Deals the first hand once a game is created. Later hands are dealt by the
   // timer in finishHand, so this must not fire for a handNumber above zero.
@@ -523,38 +722,127 @@ export default function BotsMode() {
     if (game && !hand && !champion && game.handNumber === 0) dealHand(game);
   }, [game, hand, champion, dealHand]);
 
-  const finishHand = useCallback((currentHand) => {
+  const finishHand = useCallback((currentHand, forcedRunItCount = null) => {
     const g = gameRef.current;
     if (!g || !currentHand || currentHand.phase === 'awarded') return;
+    const isCash = g.gameFormat === 'cash';
     // Betting is over: an all-in a shorter stack could not cover goes back to
     // the player who shoved it rather than sitting in an uncalled side pot.
     const potBeforeRefund = getContestedPotTotal(currentHand);
     const settled = refundUncontestedPots(currentHand) || currentHand;
     const nonFolded = settled.players.filter((p) => p.status !== 'folded');
     const pots = computePots(settled.players, bbaPotOpts(settled));
-    let winners = null;
-    if (nonFolded.length === 1) {
-      const map = {};
-      pots.forEach((_, i) => { map[i] = [nonFolded[0].id]; });
-      winners = { winnersA: map };
+    const runCount = forcedRunItCount || runItChoiceRef.current || 1;
+    let awarded;
+    if (nonFolded.length >= 2 && runCount > 1 && Array.isArray(currentHand.runItBoards) && currentHand.runItBoards.length > 1) {
+      awarded = awardRunItMultiple(settled, holes, currentHand.runItBoards, pots);
     } else {
-      winners = tryAutoWinners(settled, holes);
-      if (!winners) {
+      let winners = null;
+      if (nonFolded.length === 1) {
         const map = {};
-        pots.forEach((_, i) => { map[i] = pots[i].eligible; });
+        pots.forEach((_, i) => { map[i] = [nonFolded[0].id]; });
         winners = { winnersA: map };
+      } else {
+        winners = tryAutoWinners(settled, holes);
+        if (!winners) {
+          const map = {};
+          pots.forEach((_, i) => { map[i] = pots[i].eligible; });
+          winners = { winnersA: map };
+        }
       }
+      awarded = awardPots(settled, winners.winnersA, { winnersB: winners.winnersB, winnersC: winners.winnersC, holeCards: holes });
     }
-    const awarded = awardPots(settled, winners.winnersA, { winnersB: winners.winnersB, winnersC: winners.winnersC, holeCards: holes });
+    awarded.isCashMode = isCash;
     // Keep the shown pot size at the committed total when everyone folds to a
     // bet so it never drops/switches after uncalled-bet settlement.
     if (nonFolded.length === 1) {
       awarded.displayPot = potBeforeRefund;
     }
+
+    // --- Side Games: 7-2 bounty & Nit penalty (Cash Mode) ---
+    const sideNotes = [];
+    const stacks = { ...g.stacks };
+    awarded.players.forEach((p) => { stacks[p.seat] = p.stack; });
+    const winnerIdSet = new Set((awarded.winners || []).map((w) => w.playerId));
+    const winnerSeats = [...winnerIdSet]
+      .map((pid) => awarded.players.find((p) => p.id === pid)?.seat)
+      .filter((s) => s != null);
+
+    // 7-2 Game: winner holding 7-2 collects configured payout from every other dealt player.
+    if (isCash && g.sideGames?.sevenTwo && (awarded.variant === 'nlh' || !awarded.variant)) {
+      const bounty = Math.max(0, Number(g.sideGames.sevenTwoAmount) || 0);
+      if (bounty > 0) {
+        for (const wid of winnerIdSet) {
+          if (!isSevenTwo(holes[wid])) continue;
+          const wPlayer = awarded.players.find((p) => p.id === wid);
+          if (!wPlayer) continue;
+          let collected = 0;
+          awarded.players.forEach((other) => {
+            if (other.id === wid) return;
+            const avail = Math.max(0, stacks[other.seat] || 0);
+            const pay = Math.min(avail, bounty);
+            if (pay > 0) {
+              stacks[other.seat] = avail - pay;
+              other.stack = stacks[other.seat];
+              collected += pay;
+            }
+          });
+          if (collected > 0) {
+            stacks[wPlayer.seat] = (stacks[wPlayer.seat] || 0) + collected;
+            wPlayer.stack = stacks[wPlayer.seat];
+            sideNotes.push(`${wPlayer.name} wins 7-2 game (+${collected.toLocaleString('en-US')})`);
+          }
+        }
+      }
+    }
+
+    // Nit Game: everyone who hasn't won a hand yet holds a NIT badge. When 1 remains, they pay everyone else.
+    let nextNitPending = Array.isArray(g.nitPending) ? [...g.nitPending] : [];
+    if (isCash && g.sideGames?.nit) {
+      const activeSeatIds = g.seats.filter((s) => !s.eliminated).map((s) => s.seat);
+      if (nextNitPending.length === 0) nextNitPending = [...activeSeatIds];
+      nextNitPending = nextNitPending.filter((sn) => activeSeatIds.includes(sn) && !winnerSeats.includes(sn));
+      if (nextNitPending.length === 1 && activeSeatIds.length >= 2) {
+        const nitSeatNo = nextNitPending[0];
+        const nitSeatObj = g.seats.find((s) => s.seat === nitSeatNo);
+        const penalty = Math.max(0, Number(g.sideGames.nitAmount) || 0);
+        const others = activeSeatIds.filter((sn) => sn !== nitSeatNo);
+        if (penalty > 0 && others.length > 0) {
+          let nitAvail = Math.max(0, stacks[nitSeatNo] || 0);
+          let paidTotal = 0;
+          others.forEach((oSeat) => {
+            const pay = Math.min(nitAvail, penalty);
+            if (pay > 0) {
+              nitAvail -= pay;
+              stacks[oSeat] = (stacks[oSeat] || 0) + pay;
+              const oPlayer = awarded.players.find((p) => p.seat === oSeat);
+              if (oPlayer) oPlayer.stack = stacks[oSeat];
+              paidTotal += pay;
+            }
+          });
+          stacks[nitSeatNo] = nitAvail;
+          const nitPlayer = awarded.players.find((p) => p.seat === nitSeatNo);
+          if (nitPlayer) nitPlayer.stack = nitAvail;
+          if (paidTotal > 0) {
+            sideNotes.push(`${nitSeatObj?.name || 'Player'} is the NIT (-${paidTotal.toLocaleString('en-US')})`);
+          }
+        }
+        nextNitPending = [...activeSeatIds];
+      } else if (nextNitPending.length === 0) {
+        nextNitPending = [...activeSeatIds];
+      }
+    }
+    if (sideNotes.length > 0) {
+      awarded.sideGameNote = sideNotes.join(' · ');
+      showNotice(awarded.sideGameNote, 4500);
+    }
+
     setHand(awarded);
     setLiveCue(null);
 
-    const levelLabel = formatBlindLevel(blindLevelsForSpeed(g.speed), g.levelIndex);
+    const levelLabel = isCash
+      ? `${g.cashSb || 1}/${g.cashBb || 2}`
+      : formatBlindLevel(blindLevelsForSpeed(g.speed), g.levelIndex);
     // Keep bot cards out of the saved record unless they were shown at showdown.
     const heroSeatNo = g.seats.find((s) => s.isHero)?.seat;
     const uncontested = nonFolded.length === 1;
@@ -632,30 +920,110 @@ export default function BotsMode() {
       setShowOffCards(null);
     }
 
-    // Engine ids are positional, so keep the persistent stacks keyed by seat.
-    const stacks = { ...g.stacks };
-    awarded.players.forEach((p) => { stacks[p.seat] = p.stack; });
-    const seats = g.seats.map((s) => {
+    // Engine ids are positional, so keep the persistent stacks keyed by seat
+    // (already synced with side game payouts above).
+    let seats = g.seats.map((s) => {
       const idx = awarded.players.findIndex((p) => p.seat === s.seat);
-      return idx === -1 ? s : { ...s, eliminated: awarded.players[idx].stack <= 0 };
+      return idx === -1 ? s : { ...s, eliminated: (stacks[s.seat] || 0) <= 0 };
     });
-    const live = seats.filter((s) => !s.eliminated);
     const potTotal = pots.reduce((sum, p) => sum + p.amount, 0);
     const winnerNames = [...new Set(awarded.winners.map((w) => awarded.players.find((p) => p.id === w.playerId)?.name).filter(Boolean))];
     setHistory((h) => [
       {
         handNumber: awarded.handNumber,
-        level: formatBlindLevel(blindLevelsForSpeed(g.speed), g.levelIndex),
+        level: levelLabel,
         pot: potTotal,
         board: (awarded.communityCards || []).filter((c) => c && !c.hidden).map(cardText).join(' '),
         winners: winnerNames,
         maxWon: Math.max(0, ...awarded.winners.map((w) => w.amount || 0)),
+        runItCount: awarded.runItCount || undefined,
       },
       ...h,
     ]);
 
+    // --- Dynamic Cash Table: bot rebuys, leaves, joins (anti-rathole) ---
+    const dynamicNotices = [];
+    if (isCash) {
+      const bb = Number(g.cashBb) || 2;
+      const maxTableSeats = Math.max(2, Number(setup?.seats || g.seats.length || 6));
+      const heroSeat = seats.find((s) => s.isHero);
+
+      // 1. Handle busted bots: 75% rebuy immediately (200-1000 BB, no ratholing), else leave seat open.
+      seats = seats.map((s) => {
+        if (s.isHero || !s.eliminated) return s;
+        if (Math.random() < 0.75) {
+          const prevExit = botExitStacksRef.current[s.profileId] || 0;
+          const buyIn = randomCashBotBuyIn(bb, prevExit);
+          stacks[s.seat] = buyIn;
+          dynamicNotices.push(`${s.name} rebought for ${buyIn.toLocaleString('en-US')}`);
+          if (g.sideGames?.nit && !nextNitPending.includes(s.seat)) nextNitPending.push(s.seat);
+          return { ...s, eliminated: false };
+        }
+        return s;
+      });
+
+      // 2. Small chance (~6% per hand) an active bot leaves (records exit stack to prevent ratholing).
+      const activeBots = seats.filter((s) => !s.isHero && !s.eliminated);
+      if (activeBots.length >= 2 && Math.random() < 0.06) {
+        const leaver = activeBots[Math.floor(Math.random() * activeBots.length)];
+        const leftStack = Math.max(0, stacks[leaver.seat] || 0);
+        if (leaver.profileId && leftStack > 0) {
+          botExitStacksRef.current[leaver.profileId] = Math.max(
+            botExitStacksRef.current[leaver.profileId] || 0,
+            leftStack,
+          );
+        }
+        stacks[leaver.seat] = 0;
+        seats = seats.map((s) => (s.seat === leaver.seat ? { ...s, eliminated: true } : s));
+        nextNitPending = nextNitPending.filter((sn) => sn !== leaver.seat);
+        dynamicNotices.push(`${leaver.name} left (${leftStack.toLocaleString('en-US')})`);
+      }
+
+      // 3. Chance (~22% per hand, or guaranteed if table < 2) a new bot joins an open seat.
+      const liveCountNow = seats.filter((s) => !s.eliminated).length;
+      const openSeat = seats.find((s) => !s.isHero && s.eliminated);
+      const needsImmediate = liveCountNow < 2 && heroSeat && !heroSeat.eliminated;
+      if ((openSeat || seats.length < maxTableSeats) && (needsImmediate || Math.random() < 0.22)) {
+        const currentlySeatedIds = new Set(seats.filter((s) => !s.eliminated && s.profileId).map((s) => s.profileId));
+        const { profile, difficulty } = pickNewCashBot(currentlySeatedIds, g.difficulty, g.gameType);
+        const minBuy = profile?.id ? (botExitStacksRef.current[profile.id] || 0) : 0;
+        const buyIn = randomCashBotBuyIn(bb, minBuy);
+        const targetSeatNo = openSeat ? openSeat.seat : seats.length;
+        const newSeatObj = {
+          seat: targetSeatNo,
+          playerId: targetSeatNo,
+          name: profile?.name || `Bot ${targetSeatNo}`,
+          isHero: false,
+          styleId: profile?.styleId || 'tag',
+          profileId: profile?.id || null,
+          difficulty,
+          eliminated: false,
+        };
+        if (openSeat) {
+          seats = seats.map((s) => (s.seat === targetSeatNo ? newSeatObj : s));
+        } else {
+          seats = [...seats, newSeatObj];
+        }
+        stacks[targetSeatNo] = buyIn;
+        if (g.sideGames?.nit && !nextNitPending.includes(targetSeatNo)) nextNitPending.push(targetSeatNo);
+        dynamicNotices.push(`${newSeatObj.name} joined (${buyIn.toLocaleString('en-US')})`);
+      }
+      if (dynamicNotices.length && sideNotes.length === 0) {
+        showNotice(dynamicNotices[0], 3000);
+      }
+    }
+
+    const live = seats.filter((s) => !s.eliminated);
     const heroOut = seats.find((s) => s.isHero)?.eliminated;
-    if (live.length <= 1 || heroOut) {
+
+    if (isCash && heroOut) {
+      // Offer Hero a Cash Rebuy or Cash-Out instead of Tournament bust screen.
+      setCashRebuyOpen(true);
+      setGame({ ...g, seats, stacks, nitPending: nextNitPending });
+      return;
+    }
+
+    if (!isCash && (live.length <= 1 || heroOut)) {
       const winnerSeat = live.length <= 1 ? live[0] || null : null;
       heroRankRef.current = winnerSeat?.isHero ? 1 : (heroOut ? live.length + 1 : null);
       setChampion(winnerSeat);
@@ -665,18 +1033,22 @@ export default function BotsMode() {
       return;
     }
 
-    let handsThisLevel = g.handsThisLevel + 1;
+    let handsThisLevel = g.handsThisLevel;
     let levelIndex = g.levelIndex;
     let handsTarget = g.handsTarget;
-    const levelCount = blindLevelsForSpeed(g.speed).length;
-    if (handsThisLevel >= g.handsTarget && levelIndex < levelCount - 1) {
-      levelIndex += 1;
-      handsThisLevel = 0;
-      handsTarget = handsPerLevel(g.speed, live.length);
-      setLevelSeconds(0);
+    if (!isCash) {
+      handsThisLevel = g.handsThisLevel + 1;
+      const levelCount = blindLevelsForSpeed(g.speed).length;
+      if (handsThisLevel >= g.handsTarget && levelIndex < levelCount - 1) {
+        levelIndex += 1;
+        handsThisLevel = 0;
+        handsTarget = handsPerLevel(g.speed, live.length);
+        setLevelSeconds(0);
+      }
     }
+    const nextRing = [...new Set([...g.ring, ...seats.map((s) => s.seat)])];
     const rotated = nextBlindSeats({
-      ring: g.ring,
+      ring: nextRing,
       activeSeats: live.map((s) => s.seat),
       buttonSeat: g.buttonSeat,
       sbSeat: g.sbSeat,
@@ -685,7 +1057,9 @@ export default function BotsMode() {
     const nextGame = {
       ...g,
       seats,
+      ring: nextRing,
       stacks,
+      nitPending: nextNitPending,
       levelIndex,
       handsThisLevel,
       handsTarget,
@@ -698,15 +1072,21 @@ export default function BotsMode() {
     setTimeout(() => {
       setHoles({});
       setHand(null);
+      setRunItChoice(null);
       dealHand(gameRef.current || nextGame);
-    }, showdown ? 2800 : 2200);
+    }, showdown ? (awarded.runItCount > 1 ? 3800 : 2800) : 2200);
     setGame(nextGame);
-  }, [holes, dealHand]);
+  }, [holes, dealHand, showNotice, setup?.seats]);
 
   // Board dealing and hand completion. applyAction opens the next street with
   // hidden placeholders, so the board is filled from the deck here.
   useEffect(() => {
     if (!hand || !game || hand.phase === 'awarded') return undefined;
+    // Wait until a Run It 2x/3x multi-board hand finishes its award pause.
+    if (Array.isArray(hand.runItBoards) && hand.runItBoards.length > 1) {
+      const t = setTimeout(() => finishHand(hand, hand.runItBoards.length), 650);
+      return () => clearTimeout(t);
+    }
     const nonFolded = hand.players.filter((p) => p.status !== 'folded');
     if (nonFolded.length <= 1) {
       const t = setTimeout(() => finishHand(hand), 700);
@@ -728,6 +1108,17 @@ export default function BotsMode() {
     // long enough to read before the next hand (or the session end) starts.
     const showdown = nonFolded.length >= 2
       && hand.players.some((p) => p.status === 'allin' || p.stack <= 0 || p.lastAction?.type === 'allin');
+    const heroSeatNoLocal = game.seats.find((s) => s.isHero)?.seat;
+    const heroStillIn = nonFolded.some((p) => p.seat === heroSeatNoLocal);
+    const canOfferRunIt = game.gameFormat === 'cash'
+      && Boolean(game.allowRunItTwice)
+      && showdown
+      && heroStillIn
+      && hand.street !== 'river'
+      && runItChoice == null;
+    if (canOfferRunIt) {
+      return undefined; // Pause until Hero picks Run it 1x / 2x / 3x.
+    }
     if (hand.street !== 'river') {
       const cardsNeeded = hand.street === 'preflop' ? 3 : 1;
       const t = setTimeout(() => {
@@ -741,7 +1132,7 @@ export default function BotsMode() {
     // result on screen longer for an all-in (finishHand waits longer too).
     const t = setTimeout(() => finishHand(hand), showdown ? 900 : 800);
     return () => clearTimeout(t);
-  }, [hand, game, finishHand]);
+  }, [hand, game, finishHand, runItChoice]);
 
   // Bot turns.
   useEffect(() => {
@@ -800,6 +1191,30 @@ export default function BotsMode() {
     });
     setLiveCue(cueText ? { seat: seat.seat, text: cueText } : null);
     const t = setTimeout(() => {
+      const actOpts = { live: isLiveTable, hideAmounts: false, enforcePotLimit: isBotPLO };
+      // Occasional voluntary straddle / re-straddle in Cash mode when legal.
+      const nextStradTarget = (hand.bigBlind || 2) * Math.pow(2, (hand.straddleLevel || 0) + 1);
+      const botCanStraddle = game.gameFormat === 'cash'
+        && Boolean(game.allowStraddle)
+        && hand.street === 'preflop'
+        && Boolean(hand.straddleOpen)
+        && (hand.straddleLevel || 0) < (hand.maxStraddles || 0)
+        && active.stack >= nextStradTarget
+        && (hand.straddleLevel === 0 || Boolean(game.allowRestraddle));
+      if (botCanStraddle) {
+        const styleId = seat.styleId || 'tag';
+        const wild = styleId === 'maniac' || styleId === 'lag' || styleId === 'donkey';
+        const chance = hand.straddleLevel === 0 ? (wild ? 0.14 : 0.04) : (wild ? 0.09 : 0.02);
+        if (Math.random() < chance) {
+          const sRes = applyAction(hand, hand.currentPlayer, 'straddle', undefined, actOpts);
+          if (sRes && !sRes.error) {
+            setLiveCue(null);
+            showNotice(`${active.name} ${hand.straddleLevel > 0 ? 're-straddled' : 'straddled'} to ${nextStradTarget}`, 2200);
+            setHand(sRes);
+            return;
+          }
+        }
+      }
       let amount = action.amount;
       const chip = minChipForBlinds(hand.bigBlind);
       const rawBotPotCap = isBotPLO ? potLimitMaxRaiseTo(hand, hand.currentPlayer) : Infinity;
@@ -818,7 +1233,6 @@ export default function BotsMode() {
           amount = Math.min(maxTo, Math.round(amount));
         }
       }
-      const actOpts = { live: isLiveTable, hideAmounts: false, enforcePotLimit: isBotPLO };
       let res = applyAction(hand, hand.currentPlayer, action.type, amount, actOpts);
       if (res && res.error) res = applyAction(hand, hand.currentPlayer, action.type === 'raise' ? 'call' : 'check', undefined, actOpts);
       if (res && res.error) res = applyAction(hand, hand.currentPlayer, 'fold', undefined, actOpts);
@@ -826,7 +1240,7 @@ export default function BotsMode() {
       if (res && !res.error) setHand(res);
     }, delay);
     return () => clearTimeout(t);
-  }, [hand, game, holes]);
+  }, [hand, game, holes, showNotice]);
 
   const heroIndex = hand ? hand.players.findIndex((p) => (game?.seats.find((s) => s.isHero)?.seat === p.seat)) : -1;
   const hero = heroIndex >= 0 ? hand.players[heroIndex] : null;
@@ -1195,12 +1609,91 @@ export default function BotsMode() {
     }
   }, [handRecords, exporting, setup?.seats, setup?.sessionName, game?.seats, game?.sessionName, isLive]);
 
-  const levelLabel = formatBlindLevel(levels, game?.levelIndex || 0);
+  const isCashMode = (game?.gameFormat || setup?.gameFormat) === 'cash';
+  const levelLabel = isCashMode
+    ? `${game?.cashSb ?? setup?.cashSb ?? 1}/${game?.cashBb ?? setup?.cashBb ?? 2}`
+    : formatBlindLevel(levels, game?.levelIndex || 0);
+
+  const heroSeatObjNow = game?.seats?.find((s) => s.isHero);
+  const heroStackTotal = heroSeatObjNow ? Number(game?.stacks?.[heroSeatObjNow.seat] ?? hero?.stack ?? 0) : 0;
+  const heroNetCash = isCashMode ? Math.round(heroStackTotal - Number(game?.heroBuyInTotal || 0)) : 0;
+
+  // Run It 1x / 2x / 3x handler for Cash all-ins before the river.
+  const handleChooseRunIt = useCallback((times) => {
+    if (!hand || !game) return;
+    const t = Math.max(1, Math.min(3, Number(times) || 1));
+    setRunItChoice(t);
+    if (t === 1) return;
+    const existing = (hand.communityCards || []).filter((c) => c && !c.hidden);
+    const need = Math.max(0, 5 - existing.length);
+    if (need === 0) return;
+    const maxRuns = Math.floor(deckRef.current.length / need);
+    const runs = Math.min(t, maxRuns);
+    if (runs < 2) {
+      showNotice('Not enough cards left in deck — running it once.');
+      return;
+    }
+    const boards = [];
+    for (let i = 0; i < runs; i++) {
+      const extra = deckRef.current.splice(0, need);
+      boards.push([...existing, ...extra]);
+    }
+    showNotice(`Running it ${runs}×!`, 2400);
+    setHand((prev) => (prev ? { ...prev, communityCards: boards[0], runItBoards: boards, runItCount: runs } : prev));
+  }, [hand, game, showNotice]);
+
+  // Hero rebuy handler in Cash mode.
+  const handleConfirmCashRebuy = useCallback(() => {
+    const g = gameRef.current;
+    if (!g) return;
+    const bb = Math.max(1, Number(g.cashBb) || 2);
+    const clampedBb = Math.min(1000, Math.max(100, Math.round(Number(cashRebuyBb) || 200)));
+    const amount = Math.round(clampedBb * bb);
+    const heroSeatObj = g.seats.find((s) => s.isHero);
+    if (!heroSeatObj) return;
+    const nextStacks = { ...g.stacks, [heroSeatObj.seat]: amount };
+    const nextSeats = g.seats.map((s) => (s.isHero ? { ...s, eliminated: false } : s));
+    const nextBuyInTotal = Number(g.heroBuyInTotal || 0) + amount;
+    const nextNit = g.sideGames?.nit ? [...new Set([...(g.nitPending || []), heroSeatObj.seat])] : (g.nitPending || []);
+    const nextRing = [...new Set([...g.ring, ...nextSeats.map((s) => s.seat)])];
+    const rotated = nextBlindSeats({
+      ring: nextRing,
+      activeSeats: nextSeats.filter((s) => !s.eliminated).map((s) => s.seat),
+      buttonSeat: g.buttonSeat,
+      sbSeat: g.sbSeat,
+      bbSeat: g.bbSeat,
+    });
+    const nextGame = {
+      ...g,
+      seats: nextSeats,
+      ring: nextRing,
+      stacks: nextStacks,
+      heroBuyInTotal: nextBuyInTotal,
+      nitPending: nextNit,
+      buttonSeat: rotated.buttonSeat,
+      sbSeat: rotated.sbSeat,
+      bbSeat: rotated.bbSeat,
+    };
+    setCashRebuyOpen(false);
+    setHoles({});
+    setHand(null);
+    setRunItChoice(null);
+    setGame(nextGame);
+    showNotice(`Rebought for ${amount.toLocaleString('en-US')} (${clampedBb} bb)`, 2800);
+    setTimeout(() => dealHand(nextGame), 400);
+  }, [cashRebuyBb, dealHand, showNotice]);
 
   // One line for the award banner, with the amount each player actually took
   // across all side pots and correct grammar for the hero.
   const winSummary = useMemo(() => {
     if (!hand || hand.phase !== 'awarded') return null;
+    if (Array.isArray(hand.runItSummaries) && hand.runItSummaries.length > 1) {
+      return {
+        text: hand.runItSummaries
+          .map((s) => `Board ${s.boardIndex + 1}: ${s.winners.map((w) => `${w.name} ${betLabel(w.amount)}`).join(', ')}`)
+          .join(' · '),
+      };
+    }
     const byPlayer = new Map();
     for (const w of hand.winners || []) {
       const p = hand.players.find((x) => x.id === w.playerId);
@@ -1236,6 +1729,7 @@ export default function BotsMode() {
   }, [setupDraft.styleSpecs]);
 
   if (!setup) {
+    const isCashDraft = setupDraft.gameFormat === 'cash';
     const botCount = Math.max(1, Number(setupDraft.seats) - 1);
     const allExcluded = styleFill !== 'blank' && styleFill !== 'invalid'
       && styleFill.excludedCount >= STYLE_CHOICES.length && styleFill.max < botCount;
@@ -1249,13 +1743,23 @@ export default function BotsMode() {
             ? `Needs at least ${styleFill.min} bots, but the table has ${botCount}.`
             : `${styleFill.min}-${styleFill.max} picked · ${botCount - styleFill.max > 0 ? `${botCount - styleFill.max} random` : 'rest filled by ranges'}.`;
     const fillOk = styleFill === 'blank' || (styleFill !== 'invalid' && !allExcluded && styleFill.min <= botCount);
+    const payoutList = Array.isArray(setupDraft.payoutStructure) && setupDraft.payoutStructure.length
+      ? setupDraft.payoutStructure
+      : defaultTournamentPayouts(setupDraft.seats);
+    const payoutSum = Math.round(payoutList.reduce((s, v) => s + (Number(v) || 0), 0) * 100) / 100;
+    const sideDraft = setupDraft.sideGames || {};
+    const updateSide = (patch) => setSetupDraft((s) => ({ ...s, sideGames: { ...(s.sideGames || {}), ...patch } }));
     return (
       <div className="min-h-screen bg-[#121417] text-white p-4 sm:p-6">
         <div className="w-full max-w-xl lg:max-w-4xl xl:max-w-6xl mx-auto space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h1 className="text-2xl font-black tracking-tight text-white">Play Bots</h1>
-              <p className="text-xs text-slate-400 mt-1">Solo practice against AI opponents. Blind levels use a big-blind ante.</p>
+              <p className="text-xs text-slate-400 mt-1">
+                {isCashDraft
+                  ? 'Cash game against AI opponents. Flat blinds, dynamic seating, optional side games & straddles.'
+                  : 'Solo practice against AI opponents. Blind levels use a big-blind ante.'}
+              </p>
             </div>
             <button type="button" onClick={() => navigate('/')} className="px-3 py-2 rounded-xl bg-[#222834] hover:bg-[#2d3545] border border-slate-700/60 text-xs font-medium cursor-pointer">
               Back to Home
@@ -1263,15 +1767,48 @@ export default function BotsMode() {
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="bg-[#151921] border border-slate-800 rounded-2xl p-4 shadow-xl sm:col-span-2">
-              <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400 mb-2">Session name (optional)</div>
-              <input
-                type="text"
-                value={setupDraft.sessionName || ''}
-                onChange={(e) => setSetupDraft((s) => ({ ...s, sessionName: e.target.value }))}
-                placeholder="e.g. Saturday Practice, Heads-up Drills..."
-                className="w-full bg-[#0e1219] border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
-              />
+            <div className="bg-[#151921] border border-slate-800 rounded-2xl p-4 shadow-xl sm:col-span-2 grid gap-4 sm:grid-cols-2">
+              <div>
+                <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400 mb-2">Session name (optional)</div>
+                <input
+                  type="text"
+                  value={setupDraft.sessionName || ''}
+                  onChange={(e) => setSetupDraft((s) => ({ ...s, sessionName: e.target.value }))}
+                  placeholder="e.g. Saturday Practice, Heads-up Drills..."
+                  className="w-full bg-[#0e1219] border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400 mb-2">Format</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { id: 'tournament', label: 'Tournament', sub: 'Rising blinds · payouts' },
+                    { id: 'cash', label: 'Cash Game', sub: 'Flat blinds · rebuys & side games' },
+                  ].map((fmt) => (
+                    <button
+                      key={fmt.id}
+                      type="button"
+                      onClick={() => {
+                        setSetupDraft((s) => {
+                          if (fmt.id === 'cash') {
+                            return { ...s, gameFormat: 'cash', stackBb: Math.min(1000, Math.max(100, s.stackBb < 100 ? 200 : s.stackBb)) };
+                          }
+                          return {
+                            ...s,
+                            gameFormat: 'tournament',
+                            stackBb: Math.min(300, Math.max(10, s.stackBb > 300 ? 100 : s.stackBb)),
+                            payoutStructure: s.payoutsCustomized ? s.payoutStructure : defaultTournamentPayouts(s.seats),
+                          };
+                        });
+                      }}
+                      className={`px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer text-left ${setupDraft.gameFormat === fmt.id ? 'bg-emerald-600/20 border-emerald-500 text-emerald-200' : 'bg-[#1d2430] border-slate-700/60 text-slate-200 hover:bg-[#283244]'}`}
+                    >
+                      {fmt.label}
+                      <div className="text-[10px] font-normal text-slate-400 mt-0.5">{fmt.sub}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="bg-[#151921] border border-slate-800 rounded-2xl p-4 shadow-xl">
@@ -1333,7 +1870,7 @@ export default function BotsMode() {
             </div>
 
             <div className="bg-[#151921] border border-slate-800 rounded-2xl p-4 shadow-xl sm:col-span-2">
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className={`grid gap-4 ${isCashDraft ? 'sm:grid-cols-2 lg:grid-cols-3' : 'sm:grid-cols-3'}`}>
                 <div>
                   <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400 mb-2">Seats ({setupDraft.seats === 2 ? 'Heads-up' : `${setupDraft.seats}-max`})</div>
                   <input
@@ -1341,27 +1878,43 @@ export default function BotsMode() {
                     min={2}
                     max={10}
                     value={setupDraft.seats}
-                    onChange={(e) => setSetupDraft((s) => ({ ...s, seats: Number(e.target.value) }))}
+                    onChange={(e) => {
+                      const nextSeats = Number(e.target.value);
+                      setSetupDraft((s) => ({
+                        ...s,
+                        seats: nextSeats,
+                        payoutStructure: s.payoutsCustomized ? s.payoutStructure : defaultTournamentPayouts(nextSeats),
+                      }));
+                    }}
                     className="w-full accent-emerald-500"
                   />
                   <div className="flex justify-between text-[10px] text-slate-500 mt-1">
                     <span>Heads-up</span><span>10-max</span>
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-2">
-                    {handsPerLevel(setupDraft.speed, setupDraft.seats)} hands per level ({BOT_SPEEDS.find((s) => s.id === setupDraft.speed)?.handsPerPlayer} × {setupDraft.seats} players)
-                  </p>
+                  {!isCashDraft && (
+                    <p className="text-[11px] text-slate-500 mt-2">
+                      {handsPerLevel(setupDraft.speed, setupDraft.seats)} hands per level ({BOT_SPEEDS.find((s) => s.id === setupDraft.speed)?.handsPerPlayer} × {setupDraft.seats} players)
+                    </p>
+                  )}
+                  {isCashDraft && (
+                    <p className="text-[11px] text-slate-500 mt-2">
+                      Bots join, leave, and rebuy dynamically (no ratholing).
+                    </p>
+                  )}
                 </div>
 
                 <div>
                   <div className="flex items-baseline justify-between mb-2">
-                    <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400">Starting stack</div>
+                    <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400">
+                      {isCashDraft ? 'Your starting stack' : 'Starting stack'}
+                    </div>
                     <div className="text-[11px] font-mono text-emerald-300">{setupDraft.stackBb} bb</div>
                   </div>
                   <input
                     type="range"
-                    min={10}
-                    max={300}
-                    step={5}
+                    min={isCashDraft ? 100 : 10}
+                    max={isCashDraft ? 1000 : 300}
+                    step={isCashDraft ? 10 : 5}
                     value={setupDraft.stackBb}
                     onChange={(e) => setSetupDraft((s) => ({ ...s, stackBb: Number(e.target.value) }))}
                     className="w-full accent-emerald-500"
@@ -1369,17 +1922,19 @@ export default function BotsMode() {
                   <div className="flex flex-wrap items-center gap-1.5 mt-3">
                     <input
                       type="number"
-                      min={10}
-                      max={300}
+                      min={isCashDraft ? 100 : 10}
+                      max={isCashDraft ? 1000 : 300}
                       value={setupDraft.stackBb}
                       onChange={(e) => {
                         const v = Number(e.target.value);
-                        setSetupDraft((s) => ({ ...s, stackBb: Number.isFinite(v) ? Math.min(300, Math.max(10, Math.round(v))) : 10 }));
+                        const lo = isCashDraft ? 100 : 10;
+                        const hi = isCashDraft ? 1000 : 300;
+                        setSetupDraft((s) => ({ ...s, stackBb: Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : lo }));
                       }}
-                      className="w-16 bg-[#0e1219] border border-slate-700 rounded-xl px-2 py-1.5 text-xs font-mono text-slate-100"
+                      className="w-20 bg-[#0e1219] border border-slate-700 rounded-xl px-2 py-1.5 text-xs font-mono text-slate-100"
                     />
                     <span className="text-[11px] text-slate-500">bb</span>
-                    {STACK_PRESETS.map((v) => (
+                    {(isCashDraft ? CASH_STACK_PRESETS : STACK_PRESETS).map((v) => (
                       <button
                         key={v}
                         type="button"
@@ -1390,25 +1945,267 @@ export default function BotsMode() {
                       </button>
                     ))}
                   </div>
+                  {isCashDraft && (
+                    <p className="text-[11px] text-slate-500 mt-2">
+                      Bots buy in randomly between 200 and 1,000 bb.
+                    </p>
+                  )}
                 </div>
 
-                <div>
-                  <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400 mb-2">Speed</div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {BOT_SPEEDS.map((sp) => (
-                      <button
-                        key={sp.id}
-                        type="button"
-                        onClick={() => setSetupDraft((s) => ({ ...s, speed: sp.id }))}
-                        className={`px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${setupDraft.speed === sp.id ? 'bg-emerald-600/20 border-emerald-500 text-emerald-200' : 'bg-[#1d2430] border-slate-700/60 text-slate-200 hover:bg-[#283244]'}`}
-                      >
-                        {sp.label}
-                      </button>
-                    ))}
+                {!isCashDraft ? (
+                  <div>
+                    <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400 mb-2">Speed</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {BOT_SPEEDS.map((sp) => (
+                        <button
+                          key={sp.id}
+                          type="button"
+                          onClick={() => setSetupDraft((s) => ({ ...s, speed: sp.id }))}
+                          className={`px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${setupDraft.speed === sp.id ? 'bg-emerald-600/20 border-emerald-500 text-emerald-200' : 'bg-[#1d2430] border-slate-700/60 text-slate-200 hover:bg-[#283244]'}`}
+                        >
+                          {sp.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div>
+                    <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400 mb-2">Blinds (flat)</div>
+                    <div className="flex items-center gap-2">
+                      <label className="flex-1">
+                        <span className="block text-[10px] text-slate-500 mb-1">SB</span>
+                        <input
+                          type="number"
+                          min={0.5}
+                          step="any"
+                          value={setupDraft.cashSb ?? 1}
+                          onChange={(e) => setSetupDraft((s) => ({ ...s, cashSb: Math.max(0.5, Number(e.target.value) || 1) }))}
+                          className="w-full bg-[#0e1219] border border-slate-700 rounded-xl px-2.5 py-2 text-sm font-mono text-slate-100"
+                        />
+                      </label>
+                      <span className="text-slate-500 font-bold mt-4">/</span>
+                      <label className="flex-1">
+                        <span className="block text-[10px] text-slate-500 mb-1">BB</span>
+                        <input
+                          type="number"
+                          min={1}
+                          step="any"
+                          value={setupDraft.cashBb ?? 2}
+                          onChange={(e) => setSetupDraft((s) => ({ ...s, cashBb: Math.max(1, Number(e.target.value) || 2) }))}
+                          className="w-full bg-[#0e1219] border border-slate-700 rounded-xl px-2.5 py-2 text-sm font-mono text-slate-100"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
+
+            {isCashDraft ? (
+              <>
+                <div className="bg-[#151921] border border-slate-800 rounded-2xl p-4 shadow-xl space-y-3">
+                  <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400">Straddles &amp; Run It</div>
+                  <label className="flex items-center justify-between gap-2 text-xs text-slate-200 cursor-pointer">
+                    <span>Allow straddle</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(setupDraft.allowStraddle)}
+                      onChange={(e) => setSetupDraft((s) => ({ ...s, allowStraddle: e.target.checked, allowRestraddle: e.target.checked ? s.allowRestraddle : false }))}
+                      className="w-4 h-4 accent-emerald-500"
+                    />
+                  </label>
+                  <label className={`flex items-center justify-between gap-2 text-xs cursor-pointer ${setupDraft.allowStraddle ? 'text-slate-200' : 'text-slate-500 opacity-50 pointer-events-none'}`}>
+                    <span className="pl-3">Allow re-straddle</span>
+                    <input
+                      type="checkbox"
+                      disabled={!setupDraft.allowStraddle}
+                      checked={Boolean(setupDraft.allowStraddle && setupDraft.allowRestraddle)}
+                      onChange={(e) => setSetupDraft((s) => ({ ...s, allowRestraddle: e.target.checked }))}
+                      className="w-4 h-4 accent-emerald-500"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-xs text-slate-200 cursor-pointer pt-1 border-t border-slate-800/80">
+                    <span>Allow Run it 2× / 3× (all-ins)</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(setupDraft.allowRunItTwice)}
+                      onChange={(e) => setSetupDraft((s) => ({ ...s, allowRunItTwice: e.target.checked }))}
+                      className="w-4 h-4 accent-emerald-500"
+                    />
+                  </label>
+                </div>
+
+                <div className="bg-[#151921] border border-slate-800 rounded-2xl p-4 shadow-xl space-y-3">
+                  <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400">Side games</div>
+                  <div className="space-y-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-2 cursor-pointer text-slate-200">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(sideDraft.sevenTwo)}
+                          onChange={(e) => updateSide({ sevenTwo: e.target.checked })}
+                          className="w-4 h-4 accent-emerald-500"
+                        />
+                        7-2 game
+                      </label>
+                      {sideDraft.sevenTwo && (
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
+                          Payout/player
+                          <input
+                            type="number"
+                            min={1}
+                            value={sideDraft.sevenTwoAmount ?? 10}
+                            onChange={(e) => updateSide({ sevenTwoAmount: Math.max(0, Number(e.target.value) || 0) })}
+                            className="w-16 bg-[#0e1219] border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-slate-100"
+                          />
+                        </label>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-2 cursor-pointer text-slate-200">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(sideDraft.nit)}
+                          onChange={(e) => updateSide({ nit: e.target.checked })}
+                          className="w-4 h-4 accent-emerald-500"
+                        />
+                        Nit game
+                      </label>
+                      {sideDraft.nit && (
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
+                          Cost/player
+                          <input
+                            type="number"
+                            min={1}
+                            value={sideDraft.nitAmount ?? 10}
+                            onChange={(e) => updateSide({ nitAmount: Math.max(0, Number(e.target.value) || 0) })}
+                            className="w-16 bg-[#0e1219] border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-slate-100"
+                          />
+                        </label>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="inline-flex items-center gap-2 cursor-pointer text-slate-200">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(sideDraft.bombPot)}
+                          onChange={(e) => updateSide({ bombPot: e.target.checked })}
+                          className="w-4 h-4 accent-emerald-500"
+                        />
+                        Bomb pot
+                      </label>
+                      {sideDraft.bombPot && (
+                        <div className="flex flex-wrap items-center gap-3 pl-6 text-[11px] text-slate-400">
+                          <label className="inline-flex items-center gap-1.5">
+                            Cost
+                            <input
+                              type="number"
+                              min={1}
+                              value={sideDraft.bombPotCost ?? 10}
+                              onChange={(e) => updateSide({ bombPotCost: Math.max(1, Number(e.target.value) || 1) })}
+                              className="w-16 bg-[#0e1219] border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-slate-100"
+                            />
+                          </label>
+                          <label className="inline-flex items-center gap-1.5">
+                            Every
+                            <input
+                              type="number"
+                              min={1}
+                              value={sideDraft.bombPotEvery ?? 10}
+                              onChange={(e) => updateSide({ bombPotEvery: Math.max(1, Math.round(Number(e.target.value) || 1)) })}
+                              className="w-14 bg-[#0e1219] border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-slate-100"
+                            />
+                            hands
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="bg-[#151921] border border-slate-800 rounded-2xl p-4 shadow-xl sm:col-span-2 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] uppercase tracking-widest font-bold text-slate-400">Payout structure</span>
+                    <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded-lg border ${Math.abs(payoutSum - 100) < 0.01 ? 'bg-emerald-950/50 border-emerald-700/60 text-emerald-300' : 'bg-amber-950/50 border-amber-700/60 text-amber-300'}`}>
+                      Total: {payoutSum}%
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSetupDraft((s) => ({
+                        ...s,
+                        payoutsCustomized: false,
+                        payoutStructure: defaultTournamentPayouts(s.seats),
+                      }))}
+                      className="px-2.5 py-1 rounded-lg bg-[#1d2430] hover:bg-[#283244] border border-slate-700/70 text-[11px] font-semibold text-slate-300 cursor-pointer"
+                    >
+                      Reset default
+                    </button>
+                    {payoutList.length < Number(setupDraft.seats) && (
+                      <button
+                        type="button"
+                        onClick={() => setSetupDraft((s) => ({
+                          ...s,
+                          payoutsCustomized: true,
+                          payoutStructure: [...payoutList, 0],
+                        }))}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-700/30 hover:bg-emerald-700/50 border border-emerald-600/50 text-[11px] font-semibold text-emerald-200 cursor-pointer"
+                      >
+                        + Add spot
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                  {payoutList.map((pct, i) => (
+                    <div key={i} className="flex items-center justify-between gap-1.5 rounded-xl bg-[#19202b] border border-slate-700/70 px-2.5 py-1.5">
+                      <span className="text-[11px] font-bold text-amber-200 w-7">{payoutOrdinal(i + 1)}</span>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="any"
+                          value={pct}
+                          onChange={(e) => {
+                            const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                            setSetupDraft((s) => {
+                              const next = [...payoutList];
+                              next[i] = val;
+                              return { ...s, payoutsCustomized: true, payoutStructure: next };
+                            });
+                          }}
+                          className="w-14 bg-[#0e1219] border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] font-mono text-right text-slate-100"
+                        />
+                        <span className="text-[10px] text-slate-400">%</span>
+                      </div>
+                      {payoutList.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setSetupDraft((s) => ({
+                            ...s,
+                            payoutsCustomized: true,
+                            payoutStructure: payoutList.filter((_, idx) => idx !== i),
+                          }))}
+                          className="text-slate-500 hover:text-rose-400 text-xs px-1 cursor-pointer"
+                          title="Remove paid spot"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {Math.abs(payoutSum - 100) >= 0.01 && (
+                  <p className="text-[11px] text-amber-300">Payout percentages currently sum to {payoutSum}% (recommended: 100%).</p>
+                )}
+              </div>
+            )}
 
             <div className="bg-[#151921] border border-slate-800 rounded-2xl p-4 shadow-xl sm:col-span-2">
               <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400 mb-2">Bot playstyles</div>
@@ -1455,15 +2252,29 @@ export default function BotsMode() {
     <div className="h-[100dvh] min-h-[560px] bg-[#121417] text-white flex flex-col overflow-hidden">
       <div className="w-full max-w-6xl mx-auto flex-1 min-h-0 flex flex-col gap-2 p-2 sm:p-3 lg:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 bg-[#151921] border border-slate-800 rounded-2xl px-3.5 py-2.5 shadow-xl">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs font-black uppercase tracking-widest text-emerald-400">
               {setup.sessionName ? `${setup.sessionName} · ` : ''}Play Bots · {BOT_DIFFICULTIES.find((d) => d.id === setup.difficulty)?.label}
             </span>
             <span data-testid="game-type" className="text-[10px] font-bold uppercase tracking-widest text-slate-500">{isLive ? 'Live' : 'Online'}</span>
-            <span className="text-xs text-slate-400">Level {game.levelIndex + 1}</span>
-            <span className="text-xs font-mono text-slate-300">{levelLabel}</span>
-            <span className="text-xs text-slate-500">Hand {game.handsThisLevel}/{game.handsTarget}</span>
-            <span className="text-xs font-mono text-slate-500">{Math.floor(levelSeconds / 60)}:{String(levelSeconds % 60).padStart(2, '0')}</span>
+            {isCashMode ? (
+              <>
+                <span className="text-xs font-semibold text-amber-300">Cash {levelLabel}</span>
+                <span className={`text-xs font-mono font-bold ${heroNetCash >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                  P/L: {heroNetCash >= 0 ? '+' : '-'}{Math.abs(heroNetCash).toLocaleString('en-US')}
+                </span>
+                {game?.sideGames?.sevenTwo && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-950/60 border border-purple-700/50 text-purple-200 font-semibold">7-2</span>}
+                {game?.sideGames?.nit && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-700/50 text-amber-200 font-semibold">Nit</span>}
+                {game?.sideGames?.bombPot && <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-950/60 border border-rose-700/50 text-rose-200 font-semibold">Bomb/{game.sideGames.bombPotEvery}h</span>}
+              </>
+            ) : (
+              <>
+                <span className="text-xs text-slate-400">Level {game.levelIndex + 1}</span>
+                <span className="text-xs font-mono text-slate-300">{levelLabel}</span>
+                <span className="text-xs text-slate-500">Hand {game.handsThisLevel}/{game.handsTarget}</span>
+                <span className="text-xs font-mono text-slate-500">{Math.floor(levelSeconds / 60)}:{String(levelSeconds % 60).padStart(2, '0')}</span>
+              </>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-1">
             <button type="button" onClick={() => setShowSettings(true)} title="Settings" className="p-2 rounded-lg bg-[#222834] hover:bg-[#2d3545] text-slate-300 border border-slate-700/60 cursor-pointer"><Settings size={14} /></button>
@@ -1472,13 +2283,18 @@ export default function BotsMode() {
             )}
             <button type="button" onClick={() => setShowHistory(true)} title="Hand history" className="p-2 rounded-lg bg-[#222834] hover:bg-[#2d3545] text-slate-300 border border-slate-700/60 cursor-pointer"><History size={14} /></button>
             <button type="button" onClick={() => setShowStructure(true)} title="Structure setup" className="p-2 rounded-lg bg-[#222834] hover:bg-[#2d3545] text-slate-300 border border-slate-700/60 cursor-pointer"><Layers size={14} /></button>
-            <button type="button" onClick={() => setShowLevels(true)} title="Set level" className="p-2 rounded-lg bg-[#222834] hover:bg-[#2d3545] text-slate-300 border border-slate-700/60 cursor-pointer"><ListTree size={14} /></button>
-            <button type="button" onClick={() => { setGame((g) => ({ ...g, levelIndex: Math.min(levels.length - 1, g.levelIndex + 1), handsThisLevel: 0, handsTarget: handsPerLevel(g.speed, g.seats.filter((s) => !s.eliminated).length) })); setLevelSeconds(0); }} title="Next level" className="p-2 rounded-lg bg-[#222834] hover:bg-[#2d3545] text-slate-300 border border-slate-700/60 cursor-pointer"><SkipForward size={14} /></button>
+            {!isCashMode && (
+              <>
+                <button type="button" onClick={() => setShowLevels(true)} title="Set level" className="p-2 rounded-lg bg-[#222834] hover:bg-[#2d3545] text-slate-300 border border-slate-700/60 cursor-pointer"><ListTree size={14} /></button>
+                <button type="button" onClick={() => { setGame((g) => ({ ...g, levelIndex: Math.min(levels.length - 1, g.levelIndex + 1), handsThisLevel: 0, handsTarget: handsPerLevel(g.speed, g.seats.filter((s) => !s.eliminated).length) })); setLevelSeconds(0); }} title="Next level" className="p-2 rounded-lg bg-[#222834] hover:bg-[#2d3545] text-slate-300 border border-slate-700/60 cursor-pointer"><SkipForward size={14} /></button>
+              </>
+            )}
             <button type="button" onClick={() => setShowEnd(true)} title="End session" className="p-2 rounded-lg bg-rose-900/50 hover:bg-rose-800/60 cursor-pointer"><LogOut size={14} /></button>
           </div>
         </div>
 
         {flash && <div className="text-xs px-3 py-2 rounded-xl bg-rose-950/60 border border-rose-700 text-rose-200">{flash}</div>}
+        {tableNotice && <div className="text-xs px-3 py-1.5 rounded-xl bg-amber-950/60 border border-amber-700/60 text-amber-200 text-center font-semibold">{tableNotice}</div>}
 
         {champion || heroBusted ? (
           <div data-testid="session-complete" className="bg-[#151921] border border-emerald-700/60 rounded-2xl p-8 text-center space-y-3 shadow-xl">
@@ -1486,6 +2302,16 @@ export default function BotsMode() {
             <h2 className="text-xl font-black text-white">
               {champion ? (champion.isHero ? 'You win it all!' : `${champion.name} wins it all`) : 'You busted'}
             </h2>
+            {!isCashMode && (() => {
+              const rank = heroRankRef.current || (champion?.isHero ? 1 : null);
+              const payouts = game?.payoutStructure || setup?.payoutStructure || defaultTournamentPayouts(game?.seats?.length || 6);
+              const pct = rank && rank >= 1 && rank <= payouts.length ? Number(payouts[rank - 1]) || 0 : 0;
+              return rank ? (
+                <p className="text-sm font-bold text-emerald-300">
+                  Finished {payoutOrdinal(rank)} of {game?.seats?.length || 0} · Payout: {pct > 0 ? `${pct}% of prize pool` : '0% (outside the money)'}
+                </p>
+              ) : null;
+            })()}
             <p className="text-xs text-slate-400">
               {history.length} hands played · saved to Completed sessions with your stats and every hand.
             </p>
@@ -1574,33 +2400,50 @@ export default function BotsMode() {
                     )}
                   </div>
                 )}
-                <div data-testid="board" className="flex justify-center gap-1 sm:gap-1.5 mt-1 min-h-[44px] items-center">
-                  {(() => {
-                    const sdContenders = hand?.players?.filter((x) => x.status !== 'folded') || [];
-                    const isRealShowdown = hand?.phase === 'awarded' && sdContenders.length >= 2 && boardCards.length >= 5 && (hand.winners || []).length > 0;
-                    const winCardKeys = new Set();
-                    if (isRealShowdown) {
-                      for (const w of hand.winners) {
-                        const best5 = winningHandCards(holes[w.playerId] || [], boardCards, hand.variant || 'nlh');
-                        if (Array.isArray(best5)) {
-                          for (const c of best5) {
-                            if (c?.rank && c?.suit) winCardKeys.add(`${c.rank}${c.suit}`);
+                <div data-testid="board" className="flex flex-col items-center gap-1 mt-1 min-h-[44px] justify-center">
+                  {Array.isArray(hand?.runItBoards) && hand.runItBoards.length > 1 ? (
+                    hand.runItBoards.map((rb, bIdx) => (
+                      <div key={bIdx} className="flex items-center gap-1">
+                        <span className="text-[9px] font-bold uppercase text-amber-300/80 w-4">B{bIdx + 1}</span>
+                        {rb.map((card, slot) => (
+                          <span key={slot} className="inline-flex items-center justify-center w-6 h-8 sm:w-7 sm:h-9">
+                            {card && <CardChip card={card} fourColor={fourColor} delay={slot * 40} />}
+                          </span>
+                        ))}
+                      </div>
+                    ))
+                  ) : (
+                    <div className="flex justify-center gap-1 sm:gap-1.5 items-center">
+                      {(() => {
+                        const sdContenders = hand?.players?.filter((x) => x.status !== 'folded') || [];
+                        const isRealShowdown = hand?.phase === 'awarded' && sdContenders.length >= 2 && boardCards.length >= 5 && (hand.winners || []).length > 0;
+                        const winCardKeys = new Set();
+                        if (isRealShowdown) {
+                          for (const w of hand.winners) {
+                            const best5 = winningHandCards(holes[w.playerId] || [], boardCards, hand.variant || 'nlh');
+                            if (Array.isArray(best5)) {
+                              for (const c of best5) {
+                                if (c?.rank && c?.suit) winCardKeys.add(`${c.rank}${c.suit}`);
+                              }
+                            }
                           }
                         }
-                      }
-                    }
-                    return [0, 1, 2, 3, 4].map((slot) => {
-                      const card = boardCards[slot];
-                      const hi = Boolean(card && winCardKeys.has(`${card.rank}${card.suit}`));
-                      return (
-                        <span key={slot} className="inline-flex items-center justify-center w-7 h-10 sm:w-8 sm:h-11">
-                          {card && <CardChip card={card} fourColor={fourColor} delay={Math.min(slot, 4) * 55} highlighted={hi} />}
-                        </span>
-                      );
-                    });
-                  })()}
+                        return [0, 1, 2, 3, 4].map((slot) => {
+                          const card = boardCards[slot];
+                          const hi = Boolean(card && winCardKeys.has(`${card.rank}${card.suit}`));
+                          return (
+                            <span key={slot} className="inline-flex items-center justify-center w-7 h-10 sm:w-8 sm:h-11">
+                              {card && <CardChip card={card} fourColor={fourColor} delay={Math.min(slot, 4) * 55} highlighted={hi} />}
+                            </span>
+                          );
+                        });
+                      })()}
+                    </div>
+                  )}
                 </div>
-                <div className="text-[9px] text-slate-500 font-mono">Hand #{hand?.handNumber || 0}</div>
+                <div className="text-[9px] text-slate-500 font-mono">
+                  Hand #{hand?.handNumber || 0}{hand?.bombPotHand ? ' · BOMB POT' : ''}{hand?.runItCount > 1 ? ` · Run ${hand.runItCount}×` : ''}
+                </div>
               </div>
 
               {orderedPlayers.map((p) => {
@@ -1649,10 +2492,14 @@ export default function BotsMode() {
                           : !folded ? <span className="text-[10px] text-slate-600">—</span> : null}
                       </div>
                       <div className={`w-[80px] sm:w-[98px] lg:w-[110px] rounded-xl border px-1 pt-2.5 pb-1 text-center shadow-lg ${isTurn ? 'border-amber-400 bg-amber-500/15 ring-2 ring-amber-400/40' : 'border-slate-700/80 bg-[#19202b]/95'}`}>
-                        <div className="flex items-center justify-center gap-0.5">
+                        <div className="flex items-center justify-center gap-0.5 flex-wrap">
                           {p.seat === hand.buttonSeat && <span className="text-[8px] px-0.5 rounded bg-white text-black font-black leading-tight">D</span>}
                           {p.seat === hand.sbSeat && p.seat !== hand.bbSeat && <span className="text-[8px] px-0.5 rounded bg-sky-500/30 text-sky-200 font-bold leading-tight">SB</span>}
                           {p.seat === hand.bbSeat && <span className="text-[8px] px-0.5 rounded bg-rose-500/30 text-rose-200 font-bold leading-tight">BB</span>}
+                          {p.lastAction?.type === 'straddle' && <span className="text-[8px] px-0.5 rounded bg-purple-500/40 text-purple-200 font-bold leading-tight">STR</span>}
+                          {isCashMode && game?.sideGames?.nit && (game.nitPending || []).includes(p.seat) && (
+                            <span className="text-[8px] px-0.5 rounded bg-amber-500/30 text-amber-200 font-bold leading-tight">NIT</span>
+                          )}
                           <span className="text-[10px] font-bold text-white truncate">{p.name}</span>
                         </div>
                         {showStyle && seat?.styleId && (
@@ -1697,7 +2544,36 @@ export default function BotsMode() {
                   <div data-testid="winner-banner" className="text-center text-sm font-bold text-amber-300">
                     {winSummary?.text || 'Hand complete'}
                   </div>
-                ) : (isHeroTurn && !checkFold) ? (
+                ) : (() => {
+                  const nf = hand ? hand.players.filter((p) => p.status !== 'folded') : [];
+                  const heroIn = nf.some((p) => p.seat === heroSeatNo);
+                  const needRunIt = isCashMode
+                    && Boolean(game?.allowRunItTwice)
+                    && bettingClosed
+                    && allInSpot
+                    && nf.length >= 2
+                    && heroIn
+                    && hand?.street !== 'river'
+                    && runItChoice == null;
+                  if (!needRunIt) return null;
+                  return (
+                    <div className="flex flex-col items-center justify-center gap-2 py-1">
+                      <div className="text-xs font-bold text-amber-300">All in! How many times do you want to run it?</div>
+                      <div className="flex gap-2 w-full max-w-sm">
+                        {[1, 2, 3].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => handleChooseRunIt(n)}
+                            className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/50 text-white font-black text-sm cursor-pointer"
+                          >
+                            Run it {n}×
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })() || ((isHeroTurn && !checkFold) ? (
                   <>
                     <div className="flex gap-2">
                       {toCall > 0 && (
@@ -1711,6 +2587,22 @@ export default function BotsMode() {
                         )
                       ) : (
                         <button type="button" data-action="check" onClick={() => act('check')} title="Check (C)" className="flex-1 py-3 rounded-xl bg-[#222834] hover:bg-[#2d3545] border border-slate-700/60 text-emerald-300 font-medium text-sm cursor-pointer">Check</button>
+                      )}
+                      {isCashMode
+                        && Boolean(game?.allowStraddle)
+                        && hand?.street === 'preflop'
+                        && Boolean(hand?.straddleOpen)
+                        && (hand.straddleLevel || 0) < (hand.maxStraddles || 0)
+                        && ((hand.straddleLevel || 0) === 0 || Boolean(game?.allowRestraddle))
+                        && hero
+                        && hero.stack >= (hand.bigBlind || 2) * Math.pow(2, (hand.straddleLevel || 0) + 1) && (
+                          <button
+                            type="button"
+                            onClick={() => act('straddle')}
+                            className="flex-1 py-3 rounded-xl bg-purple-700 hover:bg-purple-600 border border-purple-400/50 text-white font-bold text-sm cursor-pointer"
+                          >
+                            {(hand.straddleLevel || 0) > 0 ? 'Re-straddle' : 'Straddle'} {betLabel((hand.bigBlind || 2) * Math.pow(2, (hand.straddleLevel || 0) + 1))}
+                          </button>
                       )}
                       <button
                         type="button"
@@ -1773,6 +2665,7 @@ export default function BotsMode() {
                         {showKeypad && (
                           <BetKeypad
                             value={raiseTo}
+                            maxAmount={maxStackRaiseTo}
                             onChange={setRaiseTo}
                             onDone={() => setShowKeypad(false)}
                             label={toCall > 0 ? 'Raise to' : 'Bet amount'}
@@ -1815,7 +2708,7 @@ export default function BotsMode() {
                       )}
                     </div>
                   );
-                })()}
+                })())}
               </div>
             </div>
             </div>
@@ -1841,10 +2734,26 @@ export default function BotsMode() {
                 )}
               </div>
               <div className="bg-[#151921] border border-slate-800 rounded-2xl p-3 shadow-xl text-[11px] text-slate-400 space-y-1">
-                <div className="flex justify-between"><span>Level</span><span className="font-mono text-slate-200">{levelLabel}</span></div>
-                <div className="flex justify-between"><span>Hands this level</span><span className="font-mono text-slate-200">{game.handsThisLevel}/{game.handsTarget}</span></div>
-                <div className="flex justify-between"><span>Players left</span><span className="font-mono text-slate-200">{game.seats.filter((x) => !x.eliminated).length}</span></div>
-                <div className="flex justify-between"><span>Big blind ante</span><span className="font-mono text-slate-200">{formatChips(hand?.anteAmount || 0, unit, hand?.bigBlind)}</span></div>
+                {isCashMode ? (
+                  <>
+                    <div className="flex justify-between"><span>Blinds</span><span className="font-mono text-slate-200">{levelLabel}</span></div>
+                    <div className="flex justify-between"><span>Players seated</span><span className="font-mono text-slate-200">{game.seats.filter((x) => !x.eliminated).length}</span></div>
+                    <div className="flex justify-between"><span>Total buy-in</span><span className="font-mono text-slate-200">{Number(game.heroBuyInTotal || 0).toLocaleString('en-US')}</span></div>
+                    <div className="flex justify-between">
+                      <span>Net P/L</span>
+                      <span className={`font-mono font-bold ${heroNetCash >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                        {heroNetCash >= 0 ? '+' : '-'}{Math.abs(heroNetCash).toLocaleString('en-US')}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex justify-between"><span>Level</span><span className="font-mono text-slate-200">{levelLabel}</span></div>
+                    <div className="flex justify-between"><span>Hands this level</span><span className="font-mono text-slate-200">{game.handsThisLevel}/{game.handsTarget}</span></div>
+                    <div className="flex justify-between"><span>Players left</span><span className="font-mono text-slate-200">{game.seats.filter((x) => !x.eliminated).length}</span></div>
+                    <div className="flex justify-between"><span>Big blind ante</span><span className="font-mono text-slate-200">{formatChips(hand?.anteAmount || 0, unit, hand?.bigBlind)}</span></div>
+                  </>
+                )}
               </div>
             </aside>
           </div>
@@ -2050,32 +2959,55 @@ export default function BotsMode() {
       {showStructure && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowStructure(false)}>
           <div className="bg-[#141922] border border-slate-800 rounded-2xl w-full max-w-md max-h-[80vh] overflow-y-auto p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-sm font-bold text-white">Structure setup</h3>
-            <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400">Speed</div>
-            <div className="grid grid-cols-2 gap-2">
-              {BOT_SPEEDS.map((sp) => (
-                <button
-                  key={sp.id}
-                  type="button"
-                  onClick={() => {
-                    setSetup((s) => ({ ...s, speed: sp.id }));
-                    setGame((g) => (g ? { ...g, speed: sp.id, handsTarget: handsPerLevel(sp.id, g.seats.filter((s) => !s.eliminated).length) } : g));
-                  }}
-                  className={`px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${setup?.speed === sp.id ? 'bg-emerald-600/20 border-emerald-500 text-emerald-200' : 'bg-[#19202b] border-slate-700 text-slate-300'}`}
-                >
-                  {sp.label}
-                </button>
-              ))}
-            </div>
-            <p className="text-[11px] text-slate-500">Every level antes one big blind (BBA). Hands per level are recalculated when a level changes.</p>
-            <div className="space-y-1">
-              {levels.map((l, i) => (
-                <div key={i} className={`flex items-center justify-between text-[11px] px-2 py-1 rounded ${game?.levelIndex === i ? 'bg-emerald-900/40 text-emerald-200' : 'text-slate-400'}`}>
-                  <span>Level {i + 1}</span>
-                  <span className="font-mono">{l.sb.toLocaleString('en-US')}/{l.bb.toLocaleString('en-US')} ({l.ante.toLocaleString('en-US')})</span>
+            <h3 className="text-sm font-bold text-white">{isCashMode ? 'Cash game rules' : 'Structure setup'}</h3>
+            {isCashMode ? (
+              <div className="space-y-2 text-xs text-slate-300">
+                <div className="flex justify-between"><span>Blinds (flat)</span><span className="font-mono text-amber-300">{levelLabel}</span></div>
+                <div className="flex justify-between"><span>Straddle</span><span className="text-slate-100">{game?.allowStraddle ? (game?.allowRestraddle ? 'On (re-straddles allowed)' : 'On (single)') : 'Off'}</span></div>
+                <div className="flex justify-between"><span>Run it 2× / 3×</span><span className="text-slate-100">{game?.allowRunItTwice ? 'Allowed' : 'Off'}</span></div>
+                <div className="flex justify-between"><span>7-2 game</span><span className="text-slate-100">{game?.sideGames?.sevenTwo ? `On (${game.sideGames.sevenTwoAmount}/player)` : 'Off'}</span></div>
+                <div className="flex justify-between"><span>Nit game</span><span className="text-slate-100">{game?.sideGames?.nit ? `On (${game.sideGames.nitAmount}/player)` : 'Off'}</span></div>
+                <div className="flex justify-between"><span>Bomb pot</span><span className="text-slate-100">{game?.sideGames?.bombPot ? `On (${game.sideGames.bombPotCost} every ${game.sideGames.bombPotEvery} hands)` : 'Off'}</span></div>
+                <p className="text-[11px] text-slate-500 pt-1">Bots buy in between 200–1,000 bb and cannot rathole if they return after leaving.</p>
+              </div>
+            ) : (
+              <>
+                <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400">Speed</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {BOT_SPEEDS.map((sp) => (
+                    <button
+                      key={sp.id}
+                      type="button"
+                      onClick={() => {
+                        setSetup((s) => ({ ...s, speed: sp.id }));
+                        setGame((g) => (g ? { ...g, speed: sp.id, handsTarget: handsPerLevel(sp.id, g.seats.filter((s) => !s.eliminated).length) } : g));
+                      }}
+                      className={`px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${setup?.speed === sp.id ? 'bg-emerald-600/20 border-emerald-500 text-emerald-200' : 'bg-[#19202b] border-slate-700 text-slate-300'}`}
+                    >
+                      {sp.label}
+                    </button>
+                  ))}
                 </div>
-              ))}
-            </div>
+                <p className="text-[11px] text-slate-500">Every level antes one big blind (BBA). Hands per level are recalculated when a level changes.</p>
+                <div className="space-y-1">
+                  {levels.map((l, i) => (
+                    <div key={i} className={`flex items-center justify-between text-[11px] px-2 py-1 rounded ${game?.levelIndex === i ? 'bg-emerald-900/40 text-emerald-200' : 'text-slate-400'}`}>
+                      <span>Level {i + 1}</span>
+                      <span className="font-mono">{l.sb.toLocaleString('en-US')}/{l.bb.toLocaleString('en-US')} ({l.ante.toLocaleString('en-US')})</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="pt-2 border-t border-slate-800 space-y-1">
+                  <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400">Payouts</div>
+                  {(game?.payoutStructure || setup?.payoutStructure || defaultTournamentPayouts(game?.seats?.length || 6)).map((pct, i) => (
+                    <div key={i} className="flex justify-between text-[11px] px-2 py-0.5 text-slate-300">
+                      <span>{payoutOrdinal(i + 1)}</span>
+                      <span className="font-mono text-amber-300">{pct}%</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
             <button type="button" onClick={() => setShowStructure(false)} className="w-full py-2 rounded-xl bg-[#222834] hover:bg-[#2d3545] text-xs font-semibold cursor-pointer">Done</button>
           </div>
         </div>
@@ -2132,6 +3064,59 @@ export default function BotsMode() {
                 className="w-full py-2 rounded-xl bg-[#222834] hover:bg-[#2d3545] text-xs font-semibold text-slate-200 cursor-pointer"
               >
                 Keep playing
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {cashRebuyOpen && isCashMode && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#141922] border border-slate-800 rounded-2xl w-full max-w-sm p-5 space-y-4 text-center">
+            <h3 className="text-base font-black text-white">Out of chips</h3>
+            <p className="text-xs text-slate-400">
+              Rebuy to keep playing at {levelLabel} or cash out and end the session.
+            </p>
+            <div className="space-y-2 text-left">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-400 font-semibold">Rebuy amount</span>
+                <span className="font-mono text-emerald-300">{cashRebuyBb} bb ({Math.round(cashRebuyBb * (Number(game?.cashBb) || 2)).toLocaleString('en-US')})</span>
+              </div>
+              <input
+                type="range"
+                min={100}
+                max={1000}
+                step={10}
+                value={cashRebuyBb}
+                onChange={(e) => setCashRebuyBb(Number(e.target.value))}
+                className="w-full accent-emerald-500"
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {CASH_STACK_PRESETS.map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => setCashRebuyBb(v)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${cashRebuyBb === v ? 'bg-emerald-600/20 border-emerald-500 text-emerald-200' : 'bg-[#1d2430] border-slate-700/60 text-slate-300'}`}
+                  >
+                    {v}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={handleConfirmCashRebuy}
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-black text-white cursor-pointer"
+              >
+                Rebuy {cashRebuyBb} bb
+              </button>
+              <button
+                type="button"
+                onClick={() => { setCashRebuyOpen(false); persistSession('ended'); navigate('/'); }}
+                className="w-full py-2.5 rounded-xl bg-rose-700 hover:bg-rose-600 text-xs font-black text-white cursor-pointer"
+              >
+                Cash out &amp; end session
               </button>
             </div>
           </div>

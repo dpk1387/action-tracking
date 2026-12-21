@@ -1,5 +1,7 @@
 import React from 'react';
-import { Settings, X, ShieldCheck } from 'lucide-react';
+import { Settings, X, ShieldCheck, Sparkles } from 'lucide-react';
+import { TABLE_THEMES, DECK_STYLES, deckSuitColorClass } from '@/lib/tableAppearance';
+import { ThemeToggleButton } from '@/lib/ThemeContext';
 
 const shell = 'fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4';
 const card = 'bg-[#181d24] border border-slate-700/80 rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl animate-fade-in';
@@ -114,11 +116,17 @@ export default function SettingsModal({
 
   const isBB = settings.displayUnit === 'bb';
   const is4Color = settings.suitColors === 4;
-  const isLastAction = settings.actionDisplayMode === 'last_action' || settings.actionDisplayMode === 'last_only';
+  const currentActionMode =
+    settings.actionDisplayMode === 'last_only'
+      ? 'last_action'
+      : settings.actionDisplayMode || 'all';
+  const activeTheme = settings.tableTheme || 'midnight';
+  const activeDeck = settings.deckStyle || 'classic';
+  const animsSmooth = (settings.tableAnimations || 'smooth') !== 'minimal';
 
   return (
-    <ModalFrame title="Display Settings" onClose={onClose}>
-      <div className="p-4 space-y-3.5 text-xs">
+    <ModalFrame title="Display & Table Settings" onClose={onClose}>
+      <div className="p-4 space-y-3.5 text-xs max-h-[72dvh] overflow-y-auto">
         {/* Custom Session Name */}
         <div className="space-y-1 pb-1">
           <div className="font-bold text-white">Session Name (Optional)</div>
@@ -216,18 +224,140 @@ export default function SettingsModal({
 
         <div className={rowBorder}>
           <div>
-            <div className="font-bold text-white">Action Display</div>
-            <div className="text-[11px] text-slate-400">Show all actions or last action only</div>
+            <div className="font-bold text-white">Appearance</div>
+            <div className="text-[11px] text-slate-400">Switch between Dark and Light mode across all views</div>
+          </div>
+          <ThemeToggleButton showLabel />
+        </div>
+
+        {/* Table Felt Theme Picker */}
+        <div className={`${rowBorder} flex-col items-stretch gap-2`}>
+          <div>
+            <div className="font-bold text-white">Table Theme</div>
+            <div className="text-[11px] text-slate-400">Pick a felt &amp; rail finish for the live table</div>
+          </div>
+          <div className="grid grid-cols-5 gap-1.5">
+            {TABLE_THEMES.map((t) => {
+              const selected = activeTheme === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => onUpdateSettings({ tableTheme: t.id })}
+                  className={`flex flex-col items-center gap-1 rounded-xl p-1.5 border cursor-pointer transition-all ${
+                    selected
+                      ? 'border-amber-400 bg-amber-500/10 ring-1 ring-amber-400/50'
+                      : 'border-slate-700/80 bg-[#12161c] hover:border-slate-500'
+                  }`}
+                >
+                  <span
+                    className="w-full h-6 rounded-md border"
+                    style={{ background: t.swatch, borderColor: t.railBorder }}
+                  />
+                  <span className={`text-[9px] font-semibold truncate w-full text-center ${selected ? 'text-amber-300' : 'text-slate-400'}`}>
+                    {t.label.replace('Royal ', '')}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Card Deck Style Picker with Live Mini Preview */}
+        <div className={`${rowBorder} flex-col items-stretch gap-2`}>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="font-bold text-white">Card Deck Style</div>
+              <div className="text-[11px] text-slate-400">Classic, Jumbo phone index, or Dark Matte</div>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              {[
+                { rank: 'A', suit: 's' },
+                { rank: 'K', suit: 'h' },
+              ].map((c) => {
+                const face = activeDeck === 'dark'
+                  ? 'deck-dark-card bg-gradient-to-b from-[#232730] to-[#15181e] border border-slate-600'
+                  : 'bg-gradient-to-b from-white to-slate-100 border border-slate-300';
+                const col = deckSuitColorClass(c.suit, settings.suitColors || 2, activeDeck);
+                return (
+                  <span
+                    key={c.rank}
+                    className={`w-6 h-8 rounded flex ${activeDeck === 'jumbo' ? 'flex-col leading-none text-[10px]' : 'text-[10px]'} items-center justify-center font-black shadow ${face} ${col}`}
+                  >
+                    <span>{c.rank}</span>
+                    <span className="suit-glyph">{c.suit === 's' ? '♠' : '♥'}</span>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {DECK_STYLES.map((d) => {
+              const selected = activeDeck === d.id;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => onUpdateSettings({ deckStyle: d.id })}
+                  className={`py-2 px-1.5 rounded-xl border text-center cursor-pointer transition-all ${
+                    selected
+                      ? 'bg-amber-500/20 border-amber-400 text-amber-200 font-bold'
+                      : 'bg-[#12161c] border-slate-700/80 text-slate-300 hover:border-slate-500 font-semibold'
+                  }`}
+                >
+                  {d.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Table Animations */}
+        <div className={rowBorder}>
+          <div>
+            <div className="font-bold text-white flex items-center gap-1.5">
+              <Sparkles size={13} className="text-amber-400" />
+              <span>Table Animations</span>
+            </div>
+            <div className="text-[11px] text-slate-400">Card deals, chip pops &amp; active seat glow</div>
           </div>
           <button
             type="button"
-            onClick={() => onUpdateSettings({ actionDisplayMode: isLastAction ? 'all' : 'last_action' })}
-            className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer border ${
-              isLastAction ? 'bg-amber-500/20 text-amber-300 border-amber-500/50' : 'bg-slate-800 text-slate-300 border-slate-700'
-            }`}
+            onClick={() => onUpdateSettings({ tableAnimations: animsSmooth ? 'minimal' : 'smooth' })}
+            className={toggleClass(animsSmooth)}
           >
-            {isLastAction ? 'Last Action Only' : 'All Action'}
+            {animsSmooth ? 'Smooth' : 'Minimal'}
           </button>
+        </div>
+
+        <div className={`${rowBorder} flex-col items-stretch gap-2`}>
+          <div>
+            <div className="font-bold text-white">Action Display</div>
+            <div className="text-[11px] text-slate-400">Show all actions, last action, or last bet/raise on current street</div>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {[
+              { id: 'all', label: 'All Action' },
+              { id: 'last_action', label: 'Last Action' },
+              { id: 'last_aggressive', label: 'Last Aggressive' },
+            ].map((opt) => {
+              const selected = currentActionMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onUpdateSettings({ actionDisplayMode: opt.id })}
+                  className={`py-2 px-1.5 rounded-xl border text-center cursor-pointer transition-all text-[11px] leading-tight ${
+                    selected
+                      ? 'bg-amber-500/20 border-amber-400 text-amber-200 font-bold'
+                      : 'bg-[#12161c] border-slate-700/80 text-slate-300 hover:border-slate-500 font-semibold'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </ModalFrame>

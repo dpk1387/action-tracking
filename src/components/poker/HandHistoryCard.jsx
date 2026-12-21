@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { Play } from 'lucide-react';
 import { money, SUIT_SYMBOL, SUIT_RED, rankDisplay } from '@/lib/poker';
 import { sortGoHoleCards } from '@/lib/goMode';
 import { shouldResolveEffectiveActions, resolveEffectiveOnlineActions } from '@/lib/googleSheetsExport';
+import HandReplayerModal from '@/components/poker/HandReplayerModal';
 
 const STREETS = ['preflop', 'flop', 'turn', 'river'];
 
@@ -18,7 +20,8 @@ function MiniCard({ card }) {
   );
 }
 
-export default function HandHistoryCard({ h, displayUnit = 'chips', isLive = false, hideAmounts = false }) {
+export default function HandHistoryCard({ h, displayUnit = 'chips', isLive = false, hideAmounts = false, onReplay = null }) {
+  const [localReplayOpen, setLocalReplayOpen] = useState(false);
   const isBB = displayUnit === 'bb';
   const bb = Number(h.bigBlind) || 1;
   const fmtVal = (val) => {
@@ -79,7 +82,17 @@ export default function HandHistoryCard({ h, displayUnit = 'chips', isLive = fal
   return (
     <div className="rounded-xl border border-[#2a2f37] bg-[#1e2227] p-4 shadow-md">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div className="font-semibold text-white">Hand #{h.handNumber}</div>
+        <div className="flex items-center gap-2.5">
+          <div className="font-semibold text-white">Hand #{h.handNumber}</div>
+          <button
+            type="button"
+            onClick={() => (onReplay ? onReplay(h) : setLocalReplayOpen(true))}
+            className="px-2 py-0.5 rounded-md bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-[11px] font-semibold text-emerald-300 inline-flex items-center gap-1 cursor-pointer transition-colors"
+            title="Replay hand street by street"
+          >
+            <Play size={10} /> Replay
+          </button>
+        </div>
         <div className="text-xs text-slate-400">
           {isPermBombPot ? (
             <>
@@ -204,6 +217,9 @@ export default function HandHistoryCard({ h, displayUnit = 'chips', isLive = fal
           </tbody>
         </table>
       </div>
+      {localReplayOpen && (
+        <HandReplayerModal hand={h} onClose={() => setLocalReplayOpen(false)} />
+      )}
     </div>
   );
 }

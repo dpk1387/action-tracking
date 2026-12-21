@@ -417,7 +417,7 @@ export function estimateVillainRange({ hand, line, villainHud, diff, isPLO }) {
 }
 
 /** Fast NLH postflop strength bucket score (higher = stronger made/draw hand) for range filtering. */
-function fastNlhRangeScore(hole, board) {
+function fastNlhRangeScore(hole, board, isShortDeck = false) {
   const bVals = board.map((c) => RANK_VAL[c.rank] || 2);
   const bMax = Math.max(...bVals);
   const bCounts = {};
@@ -451,7 +451,8 @@ function fastNlhRangeScore(hole, board) {
   else if (holeMatchesFlush && boardFlush >= 3) {
     const fSuit = Object.entries(bSuits).find(([, cnt]) => cnt >= 3)[0];
     const fHigh = Math.max(hole[0].suit === fSuit ? va : 0, hole[1].suit === fSuit ? vb : 0);
-    score = 0.88 + fHigh * 0.006;
+    // In Short Deck, flush beats full house so rank it higher.
+    score = (isShortDeck ? 0.93 : 0.88) + fHigh * 0.004;
   } else if (hitA >= 2 || hitB >= 2) score = 0.86; // trips
   else if (hitA >= 1 && hitB >= 1 && va !== vb) score = 0.80; // two pair
   else if (isPair && va > bMax) score = 0.72 + va * 0.004; // overpair
@@ -471,6 +472,7 @@ function fastNlhRangeScore(hole, board) {
   if (!isRiver) {
     if (hasFlushDraw) score = Math.max(score, 0.54 + (hi === 14 ? 0.08 : 0));
     const uniq = new Set([...bVals, va, vb]);
+    if (uniq.has(14)) uniq.add(isShortDeck ? 5 : 1);
     const sorted = [...uniq].sort((x, y) => x - y);
     let maxRun = 1;
     let cur = 1;
@@ -483,7 +485,7 @@ function fastNlhRangeScore(hole, board) {
   } else {
     // River straight check
     const uniq = new Set([...bVals, va, vb]);
-    if (uniq.has(14)) uniq.add(1);
+    if (uniq.has(14)) uniq.add(isShortDeck ? 5 : 1);
     const sorted = [...uniq].sort((x, y) => x - y);
     let maxRun = 1;
     let cur = 1;
@@ -607,7 +609,7 @@ export function calcRangeAdjustedEquity({
       if (!allowBluff) {
         const tries = isPLO ? 7 : 10;
         let bestHand = oppHand;
-        let bestBucket = isPLO ? fastPloRangeScore(oppHand, board) : fastNlhRangeScore(oppHand, board);
+        let bestBucket = isPLO ? fastPloRangeScore(oppHand, board) : fastNlhRangeScore(oppHand, board, isShortDeck);
         for (let t = 1; t < tries && bestBucket < targetTight; t++) {
           if (ptr + holeSize >= deck.length) break;
           // Temporarily peek-swap from remaining deck
@@ -619,7 +621,7 @@ export function calcRangeAdjustedEquity({
             cand.push(deck[ptr + k]);
             idxs.push(ptr + k);
           }
-          const bScore = isPLO ? fastPloRangeScore(cand, board) : fastNlhRangeScore(cand, board);
+          const bScore = isPLO ? fastPloRangeScore(cand, board) : fastNlhRangeScore(cand, board, isShortDeck);
           if (bScore >= targetTight) {
             bestHand = cand;
             bestBucket = bScore;

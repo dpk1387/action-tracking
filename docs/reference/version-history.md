@@ -1,10 +1,77 @@
 # Version History
 
+## 1.17.0 — 2026-12-21 — Advanced Side Pot Logic, Light Mode Redesign, & Club All-In Runout Polish
+- **Precision Side Pot & Dead Ante Engine**:
+  - Completely overhauled `computePots` and Club Multiplayer side-pot calculations. Dead antes (traditional ante, BBA, short-deck ante, bomb ante) are now tracked and placed directly into the Main Pot without creating phantom layers.
+  - Side pots now slice strictly at non-folded all-in players' live chip caps (ignoring active partial blinds/limps from non-all-in players). Uncontested 1-player top slices are excluded from live display while still conserving chips at showdown.
+- **Deepest-Stack All-In Raise Tag Colors**:
+  - All-in raises now appear yellow/amber **if and only if** the shover is the sole deepest stack still in the hand (ignoring folded players). If a covered or tied stack goes all-in over a raise, it correctly displays as red/rose.
+- **Warm Stone & Charcoal Ink Light Mode**:
+  - Added a complete Light Mode theme (`.light` DOM sync, `#dad6cc` theme color) with warm matte table themes, high-contrast text, dark inverted `<kbd>` keyboard shortcut keycaps, and an Appearance toggle in Settings.
+- **Private Club Multiplayer Polish**:
+  - **Custom All-In Runout Timing**: Host can configure all-in runout speed between **2 seconds and 15 seconds** per street.
+  - **Felt Pot Breakdown & Pre-Action Rules**: Live Main and Side 1/2 pot counts on the felt; strict pre-action rules (`Check/Fold` preflop on BB only, `Call` only when facing a bet and clears on raise, `Check` postflop when not facing a bet).
+  - **Cash & Bomb Pot Defaults**: 50 BB min / 250 BB max cash buy-in scaling and manual PLO6 Double Board bomb pot defaults.
+  - **Priority Mississippi Straddle**: 3-second preflop window awarded by position priority (`BTN → CO → HJ → … → UTG → BB → SB`).
+  - **Multiplayer Hotkeys**: Full live-table hotkeys (`F`, `C`, `M`, `S`, `R`, `+`/`-`, `P`, `Shift+A`).
+
+## 1.16.1 — 2026-12-21 — Private Club Cash Defaults, Priority Mississippi Straddle, & Multiplayer Hotkeys
+- **Cash Buy-In & Bomb Pot Defaults**:
+  - Cash tables now default minimum buy-in to **50 BB** and maximum buy-in to **250 BB** (automatically scaling as you edit the Big Blind before manually overriding).
+  - Cash Bomb Pots now default to **By Choice (Manual)** timing and **PLO6 Double Board** without locking a forced variant—the **Run Bomb Pot** dialog lets the host choose the variant, **Single / Double Board**, and ante every time.
+- **Priority Mississippi Straddle (3s Window)**:
+  - Any position can request a Mississippi straddle during the **3-second** preflop window, awarded automatically to the highest-priority requester (**BTN → CO → HJ → … → UTG → BB → SB**).
+- **Multiplayer Keyboard Shortcuts**:
+  - Added full live-table hotkeys: `F` (Fold), `C` (Check/Call), `M` (Min), `S` (Straddle), `R` (Raise chips box amount), `+`/`-` (`±1 BB` in chips box), `P` (Pot in Pot-Limit games), and `Shift+A` (All-In, disabled in Pot-Limit when max Pot is less than All-In).
+
+## 1.16.0 — 2026-12-21 — Home & GTO Navigation, Replayer Polish, Nit Start Game, & Expanded Club Formats
+- **Home Screen & Navigation**:
+  - Renamed the primary session launcher from **Start Poker** to **Action Tracking** with a refreshed high-contrast card design, and promoted **Multiplayer** and **Play Bots** directly onto the home screen.
+  - Moved **Side Pots** back into **Calculators**, and promoted **GTO Range Trainer** and **Push/Fold Nash** into their own **GTO** section in **Calculators & Tools**.
+- **Hand Replayer & Nit Game Lifecycle**:
+  - **Hand Replayer** sorts hole cards in descending rank (`A..2`) then suit priority (`♠, ♥, ♦, ♣`), and suppresses `$` signs in tournament and non-cash replays.
+  - **Stand Up (Nit Game)** across both Action Tracking and Private Club Tables now uses a **Start Nit Game** action button and automatically resets back to `Not Running` after settling so it can be restarted on demand.
+- **Private Club Tables — Cash Upgrades**:
+  - **Bomb Pot Variants & Manual Runs**: Choose any bomb pot variant (`PLO6`, `PLO5`, `PLO4`, `NLH`, `PLO8`, `Pineapple`, `Crazy Pineapple`), pick scheduled interval or **By Choice (Manual)** timing, and trigger bomb pots anytime via the live **Run Bomb Pot** modal.
+  - **Straddles & Side Games**: Matched Action Tracking's straddle setup (**No straddle**, **Straddle (UTG)**, **Mississippi** + re-straddles & auto-straddle toggles) and added a live **Side Games** setup modal (**Kill / Half-Kill**, **7-2 Standard / Mixed**, and **Stand Up / Nit Game**).
+- **Private Club Tables — Tournament Upgrades**:
+  - **Tournament Types & Late Registration**: Support for **Freezeout**, **Re-entry** (cost, chips gained, max re-entries), **Re-buy** (cost, chips gained), **Bounty (KO)**, and **Mystery Bounty**, plus configurable **Late Registration** (defaults to ON through Level 4).
+  - **Pacing, Split Clocks & Call Clock**: Advance levels by **Minutes**, **Hands**, or **Orbits**; toggle **Fixed** (`30s`) or **Preflop / Postflop Split** (`20s` / `40s`) turn clocks; and when both turn clock and timebank are disabled, seated players can click **Call Clock** for **Host (Floor)** confirmation.
+
+## 1.15.0 — 2026-12-20 — Persistent Club Tables & Bomb Pots, Hand Replayer & Leak Finder, GTO Postflop Lab
+- **Private Club Tables**:
+  - **Persistent rooms & Lobby browser**: Active cash and tournament rooms persist across server restarts (`data/club-rooms.json`) and appear in the live Lobby room list (`GET /api/club/rooms`).
+  - **Variants & Bomb Pots**: Added **Cash Bomb Pots** (configurable every *N* hands, custom bomb ante, and **Single / Double Board Bomb Pot**) alongside **PLO4**, **PLO5**, and **Short Deck (6+)** (36-card deck with Ante + Button Ante).
+  - **Audio, Emotes & Hand Export**: Added synthesized Web Audio table sound effects with a mute toggle, floating live seat emotes over WebSockets, and an in-room **Hands** tab (with opponent unshown card redaction) supporting **PokerStars `.txt`**, **CSV**, **Excel (`.xlsx`)**, animated **Replay**, and **Leak Finder**.
+- **Hand History Replayer & Automated Leak Analytics**:
+  - **Animated Hand Replayer**: Street-by-street table replayer supporting Action Tracking, Bots, Completed Sessions, and Private Club Tables (including Run It 2×/3× and Double Board Bomb Pots), with Play/Pause, `0.75×`–`2×` speed, street jumps, timeline scrubber, Chips/BB toggle, and keyboard shortcuts (`Space`, `←`, `→`).
+  - **Automated Leak Finder**: Evaluates `VPIP`, `PFR`, `3-Bet`, `Fold to 3-Bet`, `ATS`, `Flop C-Bet`, `Fold to C-Bet`, and `WTSD` against GTO benchmarks, displays positional `Net BB` and `BB/100` tables, surfaces biggest winning/losing hands with one-click Replay, and is accessible inside every Hand History modal as well as **Calculators & Tools → Tools → Leak Finder & Replay**.
+- **Expanded GTO Range Trainer**:
+  - Added **MTT / ICM stack-depth charts** (`40bb LJ`, `20bb FT ICM`, `15bb BB vs BTN Shove`, `Stone Bubble BTN`), **Short Deck (6+)** charts on a masked `9×9` 630-combo grid, and a **PLO4 Starting Hand Tier Guide** & interactive 4-card quiz.
+  - Added **Postflop & Board Lab** featuring a **Range vs Range Board Texture** analyzer (Monte Carlo equity, range edge, nut advantage, 12-bucket hand distribution, solver C-Bet frequency/sizing guidance) and a **Flop / Turn / River C-Bet & Defense** quiz with MDF and pot-odds explanations.
+
+## 1.14.0 — 2026-12-20 — Private Club Tables (Cash & Tournament), Multiplayer Menu, Calculators & Tools, GTO Range Trainer
+- **Multiplayer menu**:
+  - Grouped **GO Mode (Deckless Pass & Play)** and **Private Club Tables** under **Start Poker → Multiplayer**.
+  - Restored the clean 3-button home layout: **Start Poker**, **Tournament Director**, and **Calculators & Tools**.
+- **Private Club Tables**:
+  - Choose between **Cash Game** and **Tournament** rooms when creating a table, shared via a 6-character code or invite link over real-time WebSockets.
+  - **Big Blind Ante (BBA)** is now fixed at **1 BB** across both modes.
+  - **Cash Game**: customizable currency symbol (with quick presets `$`, `€`, `£`, `¥`, `₱`, `CA$`), ante selector (**No Ante** default, **Traditional Ante**, **Big Blind Ante**), optional straddles/re-straddles and **Run It 2× / 3×**, and no turn clocks or timebanks.
+  - **Tournament**: removed straddle and Run It Multiple Times options, defaulted ante to **Big Blind Ante (1 BB)**, made **Turn Clock** and **Timebank** opt-in toggles before configuring durations, and added Action Tracking-style blind structure setup (base chip, **Balanced** / **Turbo** / **Deep** pace, default level length, editable levels, breaks, and color-ups). Server pauses/resumes the level clock cleanly and supports host **Next Level** / **End Break Early** controls.
+  - Fixed numeric step validation so blinds like `1/2`, `0.25/0.50`, and `2/5` submit without errors.
+- **Calculators & Tools + GTO Range Trainer**:
+  - Moved **GTO Range Trainer** into **Calculators & Tools → Tools** alongside **Hand Equity**, **Push/Fold Nash**, **Rake & Tip**, **Starting Stack**, **Side Pots**, **Settlement**, **Payouts**, and **Blind Structure**.
+  - **Calculators** tab holds **Pot Odds**, **ICM**, **EV & MDF**, **SPR & Sizing**, and **Bankroll & RoR**.
+- **Action Tracking & Home Screen**:
+  - Small-screen betting keypad moved `7` to the bottom row, removed `B`, renamed `K` to `×1,000`, and disables `0–9`, `.`, and `×1,000` when pressing them would put more than the player's stack at risk.
+  - Home greeting displays the signed-in user's first name and fixes a hook-ordering error on the start screen.
+
 ## 1.13.0 — 2026-12-19 — Bots Realism & Variants, Run It 2x/3x in GO Mode, Verify Total & Receipts
 - **Play Bots**:
-  - Added **Pot-Limit Omaha 5 (PLO5)** (5 hole cards, pot-limit) and **Short Deck (6+)** (36-card deck, Ante + BTN ante, flush over full house) alongside NLH and PLO4.
+  - Added **Pot-Limit Omaha 5 (PLO5)** (5 hole cards, pot-limit, dedicated 5-card preflop hand ranking) and **Short Deck (6+)** (36-card deck, Ante + BTN ante, flush over full house, limp-heavy preflop strategy with trap-limps and selective iso-raises) alongside NLH and PLO4.
   - Real **Pot Limit** enforcement in PLO/PLO5 (**Pot** button raises exact pot and only shows **All in** when stack is smaller than pot).
-  - Wider Easy → Medium → Hard → Pro skill separation, preflop charts and postflop range narrowing (NLH & PLO), exploitative Pro adjustments, and stack-commitment shove snapping (eliminating awkward 45–80% stack bets that leave a tiny sliver behind).
+  - Wider Easy → Medium → Hard → Pro skill separation, preflop charts and postflop range narrowing (NLH, PLO, & Short Deck), exploitative Pro adjustments, and stack-commitment shove snapping (eliminating awkward 45–80% stack bets that leave a tiny sliver behind).
   - **Live Mode** realism: timing tells and tanking, archetype-appropriate tilt and table cues, occasional uncontested card flashes, and bounded per-seat difficulty mixes.
   - Highlights the exact **5 cards** forming the winning hand at showdown; keeps the full pot displayed on uncontested fold wins instead of switching to profit.
   - **End session** offers **Save as in-progress & exit** to resume later alongside completing the session; default session titles format as `{Variant} {Table Size} {Difficulty} - {Rank}` (e.g. `NLH 6-max Medium - 1st/6`).
@@ -21,6 +88,9 @@
   - Fixed Pineapple all-in card entry (`2` hole cards requested before preflop discard, starting grid shown for NLH, Short Deck, Pineapple, and Crazy Pineapple post-preflop).
 - **Short Deck & Blind Structures**:
   - Structure setup replaces Small Blind / Big Blind with **Ante** and **Button Ante** (removing the ante-structure selector and top ante box); table tags show **Ante** / **BTN** while SB acts first preflop; fixed `A-6-7-8-9` low straight evaluation and exact 12/16/20-level default schedules.
+- **Tournament Director**:
+  - Starting a new tournament shows a pure black background instead of rendering the clock view behind the setup dialog.
+  - Replaced the 5-stop payout steepness slider with a continuous linear 0–100% slider spanning equal payouts at 0%, standard WSOP-style presets at 50%, and winner-heavy payouts (nearly everything to 1st) at 100%, with clean whole-unit cash rounding for standard prize pools and automatic cents when needed for super low or fractional prize pools.
 
 ## 1.12.0 — 2026-12-15 — AoF, Mississippi Straddle, Voice & Card Entry, Exports, Saved Cash Structures
 - **All-In or Fold**: NLH AoF and PLO AoF degen variants (cash only; Fold/All-In only, `F` / `Shift+A` / `Ctrl+Z`, post-hand rebuy/rathole modal, **All busts rebuy**); Bomb Pot is now the only degen temp game.

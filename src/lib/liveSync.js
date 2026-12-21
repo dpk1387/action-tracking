@@ -80,12 +80,21 @@ function setSaveStatus(patch) {
 
 function buildPayload(state) {
   return {
+    _ts: Date.now(),
     sessionToken: getSessionToken(),
     config: state.config || null,
     hand: state.hand || null,
     gameOver: state.gameOver || null,
     equity: state.equity || null,
     hideAmounts: !!state.hideAmounts,
+    showStacksRow: state.showStacksRow !== undefined ? !!state.showStacksRow : true,
+    showPosition: state.showPosition !== undefined ? !!state.showPosition : true,
+    suitColors: state.suitColors || 2,
+    actionDisplayMode: state.actionDisplayMode || 'all',
+    displayUnit: state.displayUnit || 'chips',
+    tableTheme: state.tableTheme || 'midnight',
+    deckStyle: state.deckStyle || 'classic',
+    tableAnimations: state.tableAnimations || 'smooth',
     holeCards: state.holeCards || null,
     director: state.director || null,
     history: state.history || [],
@@ -205,29 +214,96 @@ export function readLive() {
   }
 }
 
-export function subscribeLive(cb) {
+function isFresherSnapshot(candidate, current) {
+  if (!candidate) return false;
+  if (!current) return true;
+  if (candidate.sessionToken && current.sessionToken && candidate.sessionToken !== current.sessionToken) {
+    return (candidate._ts || 0) >= (current._ts || 0);
+  }
+  const cTs = Number(candidate._ts) || 0;
+  const curTs = Number(current._ts) || 0;
+  if (cTs > 0 && curTs > 0 && cTs < curTs) return false;
+  const cHand = Number(candidate.hand?.handNumber) || 0;
+  const curHand = Number(current.hand?.handNumber) || 0;
+  if (cHand < curHand) return false;
+  if (cHand === curHand) {
+    const cActs = Array.isArray(candidate.hand?.actionHistory) ? candidate.hand.actionHistory.length : 0;
+    const curActs = Array.isArray(current.hand?.actionHistory) ? current.hand.actionHistory.length : 0;
+    if (cActs < curActs) return false;
+  }
+  return true;
+}
+
+export function subscribeLive(cb, remoteShareCode = null) {
+  let lastLocalAt = 0;
+  let latestSnapshot = null;
+  const emit = (next, source = 'local') => {
+    if (!next) return;
+    if (source === 'remote' && !isFresherSnapshot(next, latestSnapshot)) return;
+    latestSnapshot = next;
+    if (source === 'local') lastLocalAt = Date.now();
+    cb(next);
+  };
+
   try {
     const v = localStorage.getItem(storageKey);
-    if (v) cb(JSON.parse(v));
+    if (v) {
+      const parsed = JSON.parse(v);
+      // If an explicit remoteShareCode is requested and we don't have a matching local share code,
+      // prefer remote sync unless local storage matches.
+      const localCode = getShareCode();
+      if (!remoteShareCode || !localCode || localCode === remoteShareCode) {
+        emit(parsed, 'local');
+      }
+    }
   } catch (e) {}
+
+  let unsubTransport = () => {};
   if (bc) {
     const handler = (e) => {
-      if (e.data) cb(e.data);
+      if (e.data) {
+        emit(e.data, 'local');
+      }
     };
     bc.addEventListener('message', handler);
-    return () => {
+    unsubTransport = () => {
       try {
         bc.removeEventListener('message', handler);
       } catch (er) {}
     };
+  } else {
+    const handler = (e) => {
+      if (e.key === storageKey && e.newValue) {
+        try {
+          emit(JSON.parse(e.newValue), 'local');
+        } catch (er) {}
+      }
+    };
+    window.addEventListener('storage', handler);
+    unsubTransport = () => window.removeEventListener('storage', handler);
   }
-  const handler = (e) => {
-    if (e.key === storageKey && e.newValue) {
+
+  let pollTimer = null;
+  let cancelled = false;
+  if (remoteShareCode) {
+    const fetchRemote = async () => {
+      if (cancelled) return;
+      // Skip polling if local BroadcastChannel just delivered live updates within 10s
+      if (Date.now() - lastLocalAt < 10000) return;
       try {
-        cb(JSON.parse(e.newValue));
-      } catch (er) {}
-    }
+        const res = await loadSavedSession(remoteShareCode);
+        if (!cancelled && res?.saved) {
+          emit(res.saved, 'remote');
+        }
+      } catch (e) {}
+    };
+    fetchRemote();
+    pollTimer = setInterval(fetchRemote, 2500);
+  }
+
+  return () => {
+    cancelled = true;
+    unsubTransport();
+    if (pollTimer) clearInterval(pollTimer);
   };
-  window.addEventListener('storage', handler);
-  return () => window.removeEventListener('storage', handler);
 }

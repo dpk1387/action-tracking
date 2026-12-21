@@ -22,6 +22,7 @@ import {
   evaluateWinners,
   effectiveHoleSize,
   getLastActionPlayerName,
+  getLastAggressivePlayerName,
   getDisplayLastAction,
   potTotal as getContestedPotTotal,
 } from '@/lib/poker';
@@ -724,6 +725,16 @@ export default function AllInView({
       hand?.winners?.some?.((w) => w.playerId === p.id)
     );
     const isSoleDeepest = hand ? hasSoleDeepestStack(hand, p.id) : false;
+    const pLaAgg = Boolean(
+      p.lastAction && !['call', 'fold', 'check'].includes(p.lastAction.type) && (
+        p.lastAction.didIncrease
+        || p.lastAction.rawType === 'raise'
+        || p.lastAction.rawType === 'bet'
+        || p.lastAction.type === 'raise'
+        || p.lastAction.type === 'bet'
+      )
+    );
+    const isAllInRaisePlayer = pLaAgg && (p.status === 'allin' || p.stack <= 0 || p.lastAction?.type === 'allin' || isAtRisk);
 
     const toCall = isCurrentActor ? Math.max(0, (hand.currentBet || 0) - (p.currentBet || 0)) : 0;
     const rawAction = isFadingFold ? 'Fold' : getPlayerLastActionText(p, cur, hand, hideAmounts, activeUnit);
@@ -744,14 +755,20 @@ export default function AllInView({
     const playerProfit = wonTotal - (p.totalBet || 0);
 
     const isLastActionOnly = actionDisplayMode === 'last_action' || actionDisplayMode === 'last_only';
-    const lastActionPlayerName = getLastActionPlayerName(hand);
+    const isLastAggressiveOnly = actionDisplayMode === 'last_aggressive';
+    const targetActionPlayerName = isLastAggressiveOnly
+      ? getLastAggressivePlayerName(hand)
+      : isLastActionOnly
+      ? getLastActionPlayerName(hand)
+      : null;
+    const restrictToTargetPlayer = isLastActionOnly || isLastAggressiveOnly;
 
     const baseActionText = isCurrentActor && toCall > 0
       ? `${money(toCall, cur)} TO CALL`
       : rawAction;
 
-    const displayActionText = winText || (isLastActionOnly
-      ? (p.name === lastActionPlayerName ? baseActionText : '')
+    const displayActionText = winText || (restrictToTargetPlayer
+      ? (targetActionPlayerName && p.name === targetActionPlayerName ? baseActionText : '')
       : baseActionText);
 
     const otherContestants = contestants.filter((c) => c.player.status !== 'folded' && c.player.id !== p.id);
@@ -791,7 +808,9 @@ export default function AllInView({
             ? 'border-amber-400 ring-2 ring-amber-400/80 shadow-[0_0_14px_rgba(245,158,11,0.4)]'
             : isFolded
             ? 'border-slate-800 bg-[#14171d]/60 opacity-40'
-            : isAtRisk
+            : isAllInRaisePlayer && isSoleDeepest
+            ? 'border-amber-400/90 bg-amber-950/75 shadow-[0_0_10px_rgba(245,158,11,0.28)]'
+            : isAllInRaisePlayer || isAtRisk
             ? 'border-rose-500/80 bg-[#281c1c] shadow-[0_0_10px_rgba(244,63,94,0.25)]'
             : 'border-slate-800 bg-black'
         }`}
@@ -863,6 +882,8 @@ export default function AllInView({
                 className={`tabular-nums font-black text-[10px] uppercase tracking-wide truncate ${
                   hasWonBoard
                     ? 'text-emerald-300 font-extrabold'
+                    : (displayActionText.startsWith('All in') || displayActionText.startsWith('All-in') || displayActionText === 'ALL-IN') && isAllInRaisePlayer && isSoleDeepest
+                    ? 'text-amber-300'
                     : displayActionText.startsWith('All in') || displayActionText.startsWith('All-in') || displayActionText === 'ALL-IN'
                     ? 'text-rose-400'
                     : displayActionText.includes('TO CALL')

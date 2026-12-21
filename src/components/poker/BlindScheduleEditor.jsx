@@ -296,11 +296,11 @@ export default function BlindScheduleEditor({ schedule, onChange, anteType, chip
                               : isSBHalfAnte
                               ? formatKM(Math.max(1, Math.round((parseAmount(item.bigBlind) ?? Number(item.bigBlind)) * 0.5)))
                               : isTraditional
-                              ? (item.ante != null && item.ante !== '' ? item.ante : suggestAnte(parseAmount(item.bigBlind) ?? Number(item.bigBlind)))
+                              ? (item.ante === 0 || item.ante === '0' ? '0' : (item.ante ?? ''))
                               : (item.ante || 0)
                           }
                           disabled={!isBombPot && (isBBA || isBtnAnte || isSBHalfAnte || isNone)}
-                          placeholder={isBombPot ? 'Ante' : undefined}
+                          placeholder={isBombPot || isTraditional ? 'Ante' : undefined}
                           onChange={(e) => updateRow(i, 'ante', e.target.value)}
                           onBlur={(e) => {
                             const p = parseAmount(e.target.value);

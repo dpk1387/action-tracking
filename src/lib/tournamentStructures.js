@@ -29,13 +29,27 @@ export function firstBreakLevelNum(schedule = []) {
   return 4;
 }
 
-const lvl = (sb, bb, min = '') => ({
+const lvl = (sb, bb, min = '', explicitAnte = undefined) => ({
   type: 'level',
   smallBlind: formatKM(sb),
   bigBlind: formatKM(bb),
-  ante: formatKM(bb),
+  ante: explicitAnte !== undefined ? (explicitAnte === '' || explicitAnte === null ? '' : formatKM(explicitAnte)) : formatKM(bb),
   minutes: min,
 });
+
+export function traditionalAnteForBlinds(lowest = 25, sb = 0, bb = 0, structure = 'balanced') {
+  const base = sheetBaseFor(lowest);
+  const sheet = STRUCTURE_SHEETS[structure] || STRUCTURE_SHEETS.balanced;
+  const sCol = sheet[base];
+  if (sCol) {
+    const sIdx = sCol.levels.findIndex(([s, b]) => s === Number(sb) && b === Number(bb));
+    if (sIdx >= 0 && sCol.antes?.[sIdx] != null) return sCol.antes[sIdx];
+  }
+  const bCol = STRUCTURE_SHEETS.balanced[base];
+  if (!bCol) return null;
+  const idx = bCol.levels.findIndex(([s, b]) => s === Number(sb) && b === Number(bb));
+  return idx >= 0 ? (bCol.antes?.[idx] ?? null) : null;
+}
 
 const bombLvl = (ante, min = '') => ({
   type: 'level',
@@ -76,20 +90,117 @@ export function sheetBaseFor(lowest = 25) {
 /**
  * Standard structure for Balanced (16 levels), Turbo (12) or Deep (20):
  * the matching sheet, in the column for the smallest chip in play.
+ * When anteType === 'traditional', uses the exact sheet traditional antes
+ * (0 stays 0; unmatched Turbo/Deep levels stay '' until defined).
  */
-export function defaultScheduleFor(lowest = 25, structure = 'balanced') {
+export function defaultScheduleFor(lowest = 25, structure = 'balanced', anteType = 'bba') {
   const sheet = STRUCTURE_SHEETS[structure] || STRUCTURE_SHEETS.balanced;
   const base = sheetBaseFor(lowest);
   const column = sheet[base] || sheet[Object.keys(sheet)[0]];
+  const breaksList = anteType === 'traditional' ? (column.traditionalBreaks || column.breaks) : column.breaks;
   const out = [];
   column.levels.forEach(([sb, bb], i) => {
-    out.push(lvl(sb, bb));
+    const rawTradAnte = column.antes?.[i];
+    const rowAnte = anteType === 'traditional'
+      ? (rawTradAnte !== null && rawTradAnte !== undefined ? rawTradAnte : '')
+      : anteType === 'none'
+      ? 0
+      : anteType === 'sb_half_ante'
+      ? Math.max(base, Math.round((bb * 0.5) / base) * base)
+      : bb;
+    out.push({
+      ...lvl(sb, bb, '', rowAnte),
+      traditionalAnte: rawTradAnte !== null && rawTradAnte !== undefined ? rawTradAnte : null,
+    });
     if ((i + 1) % 4 === 0) {
-      const colorUp = column.breaks[(i + 1) / 4 - 1];
+      const colorUp = breaksList[(i + 1) / 4 - 1];
       out.push(colorUp ? brk(10, { retired: colorUp, replacement: colorUpReplacement(base, colorUp) }) : brk(10));
     }
   });
   return out;
+}
+
+/**
+ * Re-applies ante values and matching color-up break races when switching
+ * between traditional ante and BBA / no ante / other ante modes, while
+ * preserving custom level blinds and durations.
+ */
+export function applyAnteTypeToSchedule(schedule = [], lowest = 25, structure = 'balanced', anteType = 'bba', scaleFactor = 1) {
+  const sheet = STRUCTURE_SHEETS[structure] || STRUCTURE_SHEETS.balanced;
+  const base = sheetBaseFor(lowest);
+  const column = sheet[base] || sheet[Object.keys(sheet)[0]];
+  const breaksList = anteType === 'traditional' ? (column.traditionalBreaks || column.breaks) : column.breaks;
+  const scale = Number(scaleFactor) > 0 ? Number(scaleFactor) : 1;
+
+  // First pass: update level antes
+  const updated = (schedule || []).map((row) => {
+    if (!row || row.type === 'break' || row.type === 'color_up') return row;
+    const rawSb = parseAmount(row.smallBlind) ?? Number(row.smallBlind);
+    const rawBb = parseAmount(row.bigBlind) ?? Number(row.bigBlind);
+    const baseSb = scale !== 1 ? rawSb / scale : rawSb;
+    const baseBb = scale !== 1 ? rawBb / scale : rawBb;
+    if (anteType === 'traditional') {
+      const mapped = row.traditionalAnte !== undefined && row.traditionalAnte !== null
+        ? row.traditionalAnte
+        : traditionalAnteForBlinds(base, baseSb, baseBb, structure);
+      const anteVal = mapped == null ? '' : formatKM(mapped * scale);
+      return { ...row, ante: anteVal };
+    }
+    if (anteType === 'none') return { ...row, ante: formatKM(0) };
+    if (anteType === 'sb_half_ante') {
+      return { ...row, ante: formatKM(Math.max(base, Math.round((baseBb * 0.5) / base) * base) * scale) };
+    }
+    return { ...row, ante: row.bigBlind };
+  });
+
+  // Second pass: update break color-up races using the standard sheet when the break matches
+  // or by ensuring no upcoming traditional ante is invalidated by a retired chip.
+  let breakIdx = 0;
+  let levelsSeen = 0;
+  const isSheetAligned = updated.filter((r) => r && r.type !== 'break' && r.type !== 'color_up').length === column.levels.length &&
+    updated
+      .filter((r) => r && r.type !== 'break' && r.type !== 'color_up')
+      .every((r, idx) => {
+        const sb = (parseAmount(r.smallBlind) ?? Number(r.smallBlind)) / scale;
+        const bb = (parseAmount(r.bigBlind) ?? Number(r.bigBlind)) / scale;
+        return Math.abs(sb - column.levels[idx][0]) < 0.001 && Math.abs(bb - column.levels[idx][1]) < 0.001;
+      });
+
+  return updated.map((row, rowIdx) => {
+    if (!row) return row;
+    if (row.type !== 'break' && row.type !== 'color_up') {
+      levelsSeen++;
+      return row;
+    }
+    if (row.type === 'break') {
+      if (isSheetAligned && levelsSeen === (breakIdx + 1) * 4 && breakIdx < breaksList.length) {
+        const colorUp = breaksList[breakIdx];
+        breakIdx++;
+        return {
+          ...row,
+          race: colorUp
+            ? {
+                retired: formatKM(colorUp * scale),
+                replacement: formatKM(colorUpReplacement(base, colorUp) * scale),
+              }
+            : null,
+        };
+      }
+      breakIdx++;
+      if (anteType === 'traditional' && row.race?.replacement != null) {
+        const repl = parseAmount(row.race.replacement) ?? Number(row.race.replacement);
+        if (repl > 0) {
+          const conflicts = updated.slice(rowIdx + 1).some((later) => {
+            if (!later || later.type === 'break' || later.type === 'color_up') return false;
+            const a = parseAmount(later.ante) ?? Number(later.ante);
+            return Number.isFinite(a) && a > 0 && a % repl !== 0;
+          });
+          if (conflicts) return { ...row, race: null };
+        }
+      }
+    }
+    return row;
+  });
 }
 
 /**
@@ -567,10 +678,20 @@ export function generateBlindSchedule({
       const retired = activeDenoms[0];
       const replacement = activeDenoms[1];
       const nextRaw = levelPairs[idx + 1];
+      const nextAnteOk = anteType !== 'traditional' || !nextRaw || (() => {
+        const trad = Math.max(retired, Math.round((nextRaw[1] * 0.25) / retired) * retired);
+        return trad === 0 || (trad >= replacement && trad % replacement === 0);
+      })();
+      const remainingAntesOk = anteType !== 'traditional' || levelPairs.slice(idx + 1).every(([, laterBb]) => {
+        const trad = Math.max(retired, Math.round((laterBb * 0.25) / retired) * retired);
+        return trad === 0 || (trad >= replacement && trad % replacement === 0);
+      });
       const nextFitsReplacement = nextRaw
-        ? (bombPot ? (nextRaw[0] >= replacement && nextRaw[0] % replacement === 0) : (nextRaw[0] >= replacement && nextRaw[0] % replacement === 0 && nextRaw[1] % replacement === 0))
+        ? (bombPot
+            ? (nextRaw[0] >= replacement && nextRaw[0] % replacement === 0)
+            : (nextRaw[0] >= replacement && nextRaw[0] % replacement === 0 && nextRaw[1] % replacement === 0 && nextAnteOk && remainingAntesOk))
         : false;
-      if (sb >= retired * 8 || (nextFitsReplacement && sb >= retired * 4)) {
+      if (remainingAntesOk && ((anteType !== 'traditional' && sb >= retired * 8) || (nextFitsReplacement && sb >= retired * 4))) {
         colorUpRace = { retired, replacement };
       }
     }

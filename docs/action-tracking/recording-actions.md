@@ -26,7 +26,7 @@ Rules the tracker enforces:
 - Invalid amounts (for example 37 at 25/50 blinds, below the minimum raise, over the stack, or over the pot in pot-limit games) are rejected with no action.
 
 ## Layout
-- **Phone / narrow screens**: table on top and betting controls below, with the level clock and blinds in the betting header and an on-screen numeric keypad (including `.` and `K` scaling). **Full screen** hides the rest of the browser UI.
+- **Phone / narrow screens**: table on top and betting controls below, with the level clock and blinds in the betting header and an on-screen numeric keypad (`7` on the bottom row, `B` removed, and `×1,000` replacing `K`). Any keypad button (`0–9`, `.`, or `×1,000`) is disabled when pressing it would put more than your stack at risk. **Full screen** hides the rest of the browser UI.
 - **Large screens**: betting actions, presets, chips input, and **Straddle** / **Min** / **Pot** / **All-in** sit together in a compact action deck. When calling puts a player all-in, **Call** is hidden and only **Fold** and **All-in** are shown.
 - **All-In or Fold (preflop)**: only **Fold** and **All-in** are shown; raise controls, chips box, Min, and Straddle are hidden and disabled, and shortcuts are limited to `F`, `Shift+A`, and `Ctrl+Z`.
 

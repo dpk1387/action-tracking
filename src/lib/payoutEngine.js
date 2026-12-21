@@ -104,55 +104,21 @@ export function buildTournamentBrackets(targetPlaces, totalPlayers = 10) {
   return brackets;
 }
 
-/**
- * Generate a condensed tournament payout structure for a given number of ITM places (or % of field).
- * Preserves existing defaults for 3-8 places when standard steepness (3) is chosen.
- * Allows steepness slider (1 = Balanced, 3 = Standard, 5 = Top-Heavy) where higher steepness
- * concentrates more money into the top spots while maintaining strictly higher pay for top ranks.
- */
-export function generatePayoutStructure({
-  places,
-  percent,
-  totalPlayers = 10,
-  totalPool = null,
-  buyIn = 100,
-  steepness = 3,
-} = {}) {
-  const field = Math.max(1, Math.round(Number(totalPlayers) || 10));
-  let targetPlaces;
-  if (percent != null && percent !== '') {
-    const pct = Math.max(0.1, Math.min(100, Number(percent) || 15));
-    targetPlaces = Math.max(1, Math.min(field, Math.round((pct / 100) * field)));
-  } else {
-    targetPlaces = Math.max(1, Math.min(field, Math.round(Number(places) || 1)));
+function buildStandardSpotPcts(targetPlaces, field) {
+  if (PRESET_PAYOUT_PERCENTAGES[targetPlaces]) {
+    return [...PRESET_PAYOUT_PERCENTAGES[targetPlaces]];
   }
-
-  const sVal = Math.max(1, Math.min(5, Number(steepness) || 3));
-
-  // If standard steepness (3) and targetPlaces is 1-8, retain standard preset
-  if (sVal === 3 && PRESET_PAYOUT_PERCENTAGES[targetPlaces]) {
-    return PRESET_PAYOUT_PERCENTAGES[targetPlaces].map((val, idx) => ({
-      rank: idx + 1,
-      payout: { type: 'percent', value: val },
-    }));
-  }
-
-  const brackets = buildTournamentBrackets(targetPlaces, field);
-
-  // Final Table (top 9):
-  // Smoothly scales final table share from 100% (for 9 places) down to ~45-55% for massive fields
   const ftBase = [0.35, 0.22, 0.15, 0.10, 0.07, 0.05, 0.035, 0.025, 0.02];
-  const alpha = 0.70 + (sVal - 1) * 0.25;
+  const alpha = 1.2;
   const ftCount = Math.min(9, targetPlaces);
   const ftRawWeights = ftBase.slice(0, ftCount).map((w) => Math.pow(w, alpha));
   const ftSum = ftRawWeights.reduce((s, x) => s + x, 0);
 
-  let baseFtShare = targetPlaces <= 9 ? 1.0 : Math.max(0.42, 1.0 - 0.36 * Math.pow(Math.log10(targetPlaces / 9), 0.85));
-  const ftMultiplier = 0.75 + (sVal - 1) * 0.125;
-  let ftShare = targetPlaces <= 9 ? 1.0 : Math.min(0.85, Math.max(0.30, baseFtShare * ftMultiplier));
+  let ftShare = targetPlaces <= 9
+    ? 1.0
+    : Math.min(0.85, Math.max(0.42, 1.0 - 0.36 * Math.pow(Math.log10(targetPlaces / 9), 0.85)));
 
-  // Minimum cash floor target (higher min-cash when balanced, lower min-cash when top-heavy)
-  const minCashMult = 2.0 - (sVal - 1) * 0.225;
+  const minCashMult = 1.55;
   const targetMinCashPct = Math.min((minCashMult / field) * 100, (100 / targetPlaces) * 0.65);
   const minOutsideNeeded = targetPlaces > 9 ? (targetPlaces - 9) * targetMinCashPct : 0;
   if (minOutsideNeeded + ftShare * 100 > 98) {
@@ -165,24 +131,109 @@ export function generatePayoutStructure({
   if (targetPlaces > 9) {
     const p9 = ftPcts[ftPcts.length - 1];
     const targetRem = (1 - ftShare) * 100;
-    let low = 0.0, high = 6.0, bestGamma = 1.0;
+    let low = 0.0;
+    let high = 6.0;
+    let bestGamma = 1.0;
     for (let iter = 0; iter < 40; iter++) {
       const mid = (low + high) / 2;
       let sumMid = 0;
       for (let r = 10; r <= targetPlaces; r++) {
         sumMid += Math.max(targetMinCashPct, p9 * Math.pow(10 / r, mid));
       }
-      if (sumMid > targetRem) {
-        low = mid;
-      } else {
-        high = mid;
-      }
+      if (sumMid > targetRem) low = mid;
+      else high = mid;
       bestGamma = mid;
     }
-
     for (let r = 10; r <= targetPlaces; r++) {
       spotPcts.push(Math.max(targetMinCashPct, p9 * Math.pow(10 / r, bestGamma)));
     }
+  }
+
+  const sum = spotPcts.reduce((s, x) => s + x, 0) || 100;
+  return spotPcts.map((x) => (x / sum) * 100);
+}
+
+function buildTopHeavySpotPcts(targetPlaces) {
+  if (targetPlaces <= 1) return [100];
+  // Almost all of the prize pool goes to 1st place (~92% for 2 places, ~90% for 3, ~82-87% for deep fields)
+  const remTotal = targetPlaces === 2
+    ? 8
+    : targetPlaces === 3
+      ? 10
+      : Math.min(22, 6.8 + 2 * Math.log2(targetPlaces));
+  const firstPct = 100 - remTotal;
+  const tailWeights = [];
+  for (let r = 2; r <= targetPlaces; r++) {
+    tailWeights.push(Math.pow(1 / (r - 1), 0.8));
+  }
+  const tailSum = tailWeights.reduce((s, w) => s + w, 0) || 1;
+  return [firstPct, ...tailWeights.map((w) => (w / tailSum) * remTotal)];
+}
+
+/**
+ * Generate a condensed tournament payout structure for a given number of ITM places (or % of field).
+ * Continuous linear steepness scale [0..100]:
+ * - 0   = Flat / Equal (all paid places receive the same share)
+ * - 50  = Standard WSOP-style (retains exact 1-8 presets)
+ * - 100 = Winner-Heavy (almost all of the pool goes to 1st place)
+ */
+export function generatePayoutStructure({
+  places,
+  percent,
+  totalPlayers = 10,
+  totalPool = null,
+  buyIn = 100,
+  steepness = 50,
+} = {}) {
+  const field = Math.max(1, Math.round(Number(totalPlayers) || 10));
+  let targetPlaces;
+  if (percent != null && percent !== '') {
+    const pct = Math.max(0.1, Math.min(100, Number(percent) || 15));
+    targetPlaces = Math.max(1, Math.min(field, Math.round((pct / 100) * field)));
+  } else {
+    targetPlaces = Math.max(1, Math.min(field, Math.round(Number(places) || 1)));
+  }
+
+  if (targetPlaces === 1) {
+    return [{ rank: 1, payout: { type: 'percent', value: 100 } }];
+  }
+
+  const rawS = Number(steepness);
+  const sVal = Math.max(0, Math.min(100, Number.isFinite(rawS) ? rawS : 50));
+
+  // Exact WSOP presets at Standard (50) for 1-8 places
+  if (Math.abs(sVal - 50) < 0.001 && PRESET_PAYOUT_PERCENTAGES[targetPlaces]) {
+    return PRESET_PAYOUT_PERCENTAGES[targetPlaces].map((val, idx) => ({
+      rank: idx + 1,
+      payout: { type: 'percent', value: val },
+    }));
+  }
+
+  const brackets = buildTournamentBrackets(targetPlaces, field);
+
+  // Exact Equal / Flat payouts at 0
+  if (sVal === 0) {
+    const equalSpotPct = Math.round((100 / targetPlaces) * 100) / 100;
+    return brackets.map((b) => ({
+      rank: b.start === b.end ? b.start : `${b.start}-${b.end}`,
+      payout: {
+        type: 'percent',
+        value: Math.round(equalSpotPct * b.count * 100) / 100,
+      },
+    }));
+  }
+
+  const flat = Array.from({ length: targetPlaces }, () => 100 / targetPlaces);
+  const std = buildStandardSpotPcts(targetPlaces, field);
+  const top = buildTopHeavySpotPcts(targetPlaces);
+
+  let spotPcts;
+  if (sVal <= 50) {
+    const t = sVal / 50;
+    spotPcts = flat.map((f, i) => (1 - t) * f + t * std[i]);
+  } else {
+    const t = (sVal - 50) / 50;
+    spotPcts = std.map((m, i) => (1 - t) * m + t * top[i]);
   }
 
   // Bracket rows: sum individual spot percentages within each bracket
@@ -201,14 +252,10 @@ export function generatePayoutStructure({
     };
   });
 
-  // Use whole integer per-spot percentages unless ITM count is large (> 30 places)
-  const useWholePercents = targetPlaces <= 30;
-  let rows;
-
-  if (useWholePercents) {
+  // For <= 30 paid places, use clean whole integer percentages per spot
+  if (targetPlaces <= 30) {
     const perSpot = rawRows.map((r) => Math.max(1, Math.round(r.rawPct / r.count)));
 
-    // Enforce non-increasing per-spot payout from bottom to top
     for (let i = perSpot.length - 2; i >= 0; i--) {
       if (perSpot[i] < perSpot[i + 1]) {
         perSpot[i] = perSpot[i + 1];
@@ -237,7 +284,6 @@ export function generatePayoutStructure({
         }
       } else {
         let reduced = false;
-        // Prefer reducing from bottom brackets/ranks down without breaking monotonicity
         for (let i = perSpot.length - 1; i >= 0; i--) {
           const nextFloor = i + 1 < perSpot.length ? perSpot[i + 1] : 1;
           const cnt = rawRows[i].count;
@@ -250,7 +296,6 @@ export function generatePayoutStructure({
           }
         }
         if (!reduced) {
-          // Reduce any multi-spot bracket that is still > 1 and strictly >= nextFloor, then let diff > 0 loop redistribute integer remainder to top spots
           for (let i = perSpot.length - 1; i >= 0; i--) {
             const nextFloor = i + 1 < perSpot.length ? perSpot[i + 1] : 1;
             if (perSpot[i] > 1 && perSpot[i] - 1 >= nextFloor) {
@@ -268,50 +313,38 @@ export function generatePayoutStructure({
       }
     }
 
-    rows = rawRows.map((r, idx) => ({
+    return rawRows.map((r, idx) => ({
       rank: r.rank,
-      start: r.start,
-      end: r.end,
-      count: r.count,
       payout: {
         type: 'percent',
         value: perSpot[idx] * r.count,
       },
     }));
-  } else {
-    // Big fields (> 30 ITM spots): 2 decimal places so min-cash < 1% works accurately
-    rows = rawRows.map((r) => ({
-      rank: r.rank,
-      start: r.start,
-      end: r.end,
-      count: r.count,
-      payout: {
-        type: 'percent',
-        value: Math.max(0.01, Math.round(r.rawPct * 100) / 100),
-      },
-    }));
+  }
 
-    // Enforce monotonic non-increasing per-player payout:
-    for (let i = rows.length - 2; i >= 0; i--) {
-      const perPlayerCurr = rows[i].payout.value / rows[i].count;
-      const perPlayerNext = rows[i + 1].payout.value / rows[i + 1].count;
-      if (perPlayerCurr < perPlayerNext) {
-        rows[i].payout.value = Math.round(perPlayerNext * rows[i].count * 100) / 100;
-      }
-    }
-
-    // Balance sum to exactly 100.00:
-    let sum = Math.round(rows.reduce((s, r) => s + r.payout.value, 0) * 100) / 100;
-    let diff = Math.round((100 - sum) * 100) / 100;
-    if (diff !== 0) {
-      rows[0].payout.value = Math.round((rows[0].payout.value + diff) * 100) / 100;
+  // Deep fields (> 30 ITM spots): 2 decimal places so min-cash < 1% works accurately
+  const perSpot = rawRows.map((r) => Math.max(0.01, Math.round((r.rawPct / r.count) * 100) / 100));
+  for (let i = perSpot.length - 2; i >= 0; i--) {
+    if (perSpot[i] < perSpot[i + 1]) {
+      perSpot[i] = perSpot[i + 1];
     }
   }
 
-  return rows.map((r) => ({
+  const rows = rawRows.map((r, idx) => ({
     rank: r.rank,
-    payout: r.payout,
+    payout: {
+      type: 'percent',
+      value: Math.round(perSpot[idx] * r.count * 100) / 100,
+    },
   }));
+
+  const sum = Math.round(rows.reduce((s, r) => s + r.payout.value, 0) * 100) / 100;
+  const diff = Math.round((100 - sum) * 100) / 100;
+  if (diff !== 0) {
+    rows[0].payout.value = Math.max(0.01, Math.round((rows[0].payout.value + diff) * 100) / 100);
+  }
+
+  return rows;
 }
 
 export function getOrdinalSuffix(i) {
@@ -427,6 +460,16 @@ function parsePayoutSpec(payoutSpec) {
  * @param {boolean} [options.splitSimultaneousTies=false]
  * @returns {Array<{ place: number, label: string, percent: number, amount: number, isBracket?: boolean, bracketLabel?: string, bracketTotalPercent?: number, bracketTotalAmount?: number }>}
  */
+/** Format a prize amount with 2 decimal places when fractional, or clean whole units otherwise. */
+export function formatPrizeAmount(val) {
+  const num = Number(val) || 0;
+  const rounded = Math.round(num * 100) / 100;
+  if (Math.abs(rounded - Math.round(rounded)) < 0.005) {
+    return Math.round(rounded).toLocaleString();
+  }
+  return rounded.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 export function calculateTournamentPayouts({
   totalPlayers = 10,
   buyIn = 100,
@@ -477,9 +520,11 @@ export function calculateTournamentPayouts({
           bracketStart: rankInfo.start,
           bracketEnd: rankInfo.end,
           percent: perPlayerPct,
+          rawAmount: perPlayerCash,
           amount: Math.round(perPlayerCash),
           bracketTotalPercent: payoutInfo.value,
           bracketTotalAmount: Math.round(bracketTotalCash),
+          payoutType: payoutInfo.type,
         });
       }
     } else {
@@ -517,9 +562,11 @@ export function calculateTournamentPayouts({
           bracketStart: rankInfo.start,
           bracketEnd: rankInfo.end,
           percent: perPlayerPct,
+          rawAmount: perPlayerCash,
           amount: Math.round(perPlayerCash),
           bracketTotalPercent: totalPct,
           bracketTotalAmount: Math.round(bracketTotalCash),
+          payoutType: payoutInfo.type,
         });
       }
     }
@@ -527,18 +574,249 @@ export function calculateTournamentPayouts({
 
   individualRanks.sort((a, b) => a.place - b.place);
 
-  // Balance any small integer dollar/cent rounding discrepancy to 1st place
-  if (pool > 0 && individualRanks.length > 0) {
-    const totalAllocated = individualRanks.reduce((s, r) => s + r.amount, 0);
-    const diff = pool - totalAllocated;
-    if (Math.abs(diff) > 0 && Math.abs(diff) <= Math.max(50, pool * 0.02)) {
-      individualRanks[0].amount += diff;
-      individualRanks[0].percent = (individualRanks[0].amount / pool) * 100;
+  const poolCents = Math.round(pool * 100);
+  const poolRounded = poolCents / 100;
+  const poolInt = Math.round(pool);
+  const allPercent = individualRanks.length > 0 && individualRanks.every((r) => r.payoutType === 'percent');
+  const totalPctConfigured = individualRanks.reduce((s, r) => s + (Number(r.percent) || 0), 0);
+  const coversFullPool = Math.abs(totalPctConfigured - 100) <= 1.5;
+  const useCents = poolRounded > 0 && individualRanks.length > 0 && (
+    Math.abs(poolRounded - Math.round(poolRounded)) >= 0.005
+    || poolRounded < individualRanks.length * 3
+    || poolRounded < 15
+  );
+  const roundMoney = (v) => (useCents ? Math.round((Number(v) || 0) * 100) / 100 : Math.round(Number(v) || 0));
+
+  if (useCents) {
+    // Group by ruleId so multi-spot brackets stay identical per player
+    const groups = [];
+    const byRule = new Map();
+    individualRanks.forEach((r) => {
+      if (!byRule.has(r.ruleId)) {
+        const g = { ruleId: r.ruleId, ranks: [], rawAmount: r.rawAmount };
+        byRule.set(r.ruleId, g);
+        groups.push(g);
+      }
+      byRule.get(r.ruleId).ranks.push(r);
+    });
+
+    const isEqualSplit = groups.length > 1
+      && (Math.max(...groups.map((g) => g.rawAmount)) - Math.min(...groups.map((g) => g.rawAmount))) < 0.01;
+
+    if (allPercent && coversFullPool && isEqualSplit) {
+      const totalSpots = individualRanks.length;
+      const baseCents = Math.floor(poolCents / totalSpots);
+      let rem = poolCents - baseCents * totalSpots;
+      individualRanks.forEach((r) => {
+        const extra = rem > 0 ? 1 : 0;
+        if (rem > 0) rem -= 1;
+        r.amount = (baseCents + extra) / 100;
+      });
+      groups.forEach((g) => {
+        const total = Math.round(g.ranks.reduce((s, r) => s + Math.round(r.amount * 100), 0)) / 100;
+        g.ranks.forEach((r) => { r.bracketTotalAmount = total; });
+      });
+    } else if (allPercent && coversFullPool && groups.length >= 2) {
+      // Round per-player amounts to nearest cent (using nickels/dimes when clean? keep exact cents summing cleanly)
+      const centsPerPlayer = groups.map((g) => Math.max(0, Math.round(g.rawAmount * 100)));
+      for (let i = centsPerPlayer.length - 2; i >= 0; i--) {
+        if (centsPerPlayer[i] < centsPerPlayer[i + 1]) centsPerPlayer[i] = centsPerPlayer[i + 1];
+      }
+      const sumCents = () => centsPerPlayer.reduce((s, c, i) => s + c * groups[i].ranks.length, 0);
+      let diff = poolCents - sumCents();
+      if (diff !== 0) {
+        if (groups[0].ranks.length === 1) {
+          centsPerPlayer[0] = Math.max(0, centsPerPlayer[0] + diff);
+        } else {
+          // Distribute cent remainder across individual spots from top down
+          let rem = diff;
+          individualRanks.forEach((r) => { r.amount = Math.round(r.rawAmount * 100) / 100; });
+          let idx = 0;
+          while (rem !== 0 && idx < 500) {
+            const target = individualRanks[idx % individualRanks.length];
+            const step = rem > 0 ? 1 : -1;
+            const cur = Math.round(target.amount * 100);
+            if (cur + step >= 0) {
+              target.amount = (cur + step) / 100;
+              rem -= step;
+            }
+            idx += 1;
+          }
+          groups.forEach((g) => {
+            const total = Math.round(g.ranks.reduce((s, r) => s + Math.round(r.amount * 100), 0)) / 100;
+            g.ranks.forEach((r) => { r.bracketTotalAmount = total; });
+          });
+          individualRanks.forEach((r) => {
+            r.amount = roundMoney(r.amount);
+            if (r.bracketTotalAmount != null) r.bracketTotalAmount = roundMoney(r.bracketTotalAmount);
+            delete r.rawAmount;
+            delete r.payoutType;
+          });
+          return individualRanks;
+        }
+      }
+      groups.forEach((g, idx) => {
+        const amt = centsPerPlayer[idx] / 100;
+        const total = (centsPerPlayer[idx] * g.ranks.length) / 100;
+        g.ranks.forEach((r) => {
+          r.amount = amt;
+          r.bracketTotalAmount = total;
+        });
+      });
+    } else {
+      individualRanks.forEach((r) => {
+        r.amount = roundMoney(r.rawAmount);
+        if (r.bracketTotalAmount != null) r.bracketTotalAmount = roundMoney(r.bracketTotalAmount);
+      });
+    }
+
+    individualRanks.forEach((r) => {
+      r.amount = roundMoney(r.amount);
+      if (r.bracketTotalAmount != null) r.bracketTotalAmount = roundMoney(r.bracketTotalAmount);
+      delete r.rawAmount;
+      delete r.payoutType;
+    });
+    const totalAllocatedCents = individualRanks.reduce((s, r) => s + Math.round(r.amount * 100), 0);
+    const diffCents = poolCents - totalAllocatedCents;
+    if (allPercent && coversFullPool && Math.abs(diffCents) > 0 && Math.abs(diffCents) <= Math.max(50, poolCents * 0.02)) {
+      individualRanks[0].amount = Math.max(0, Math.round(individualRanks[0].amount * 100 + diffCents)) / 100;
       if (individualRanks[0].bracketTotalAmount != null) {
-        individualRanks[0].bracketTotalAmount += diff;
-        individualRanks[0].bracketTotalPercent = (individualRanks[0].bracketTotalAmount / pool) * 100;
+        individualRanks[0].bracketTotalAmount = Math.max(0, Math.round(individualRanks[0].bracketTotalAmount * 100 + diffCents)) / 100;
       }
     }
+  } else if (poolInt > 0 && individualRanks.length > 0) {
+    // Group by ruleId so multi-spot brackets stay identical per player
+    const groups = [];
+    const byRule = new Map();
+    individualRanks.forEach((r) => {
+      if (!byRule.has(r.ruleId)) {
+        const g = { ruleId: r.ruleId, ranks: [], rawAmount: r.rawAmount };
+        byRule.set(r.ruleId, g);
+        groups.push(g);
+      }
+      byRule.get(r.ruleId).ranks.push(r);
+    });
+
+    const isEqualSplit = groups.length > 1
+      && (Math.max(...groups.map((g) => g.rawAmount)) - Math.min(...groups.map((g) => g.rawAmount))) < 0.05;
+
+    if (allPercent && coversFullPool && isEqualSplit) {
+      // Equal payouts across N spots: keep as whole units, spreading any +-1 remainder evenly from 1st down
+      const totalSpots = individualRanks.length;
+      const baseUnit = Math.floor(poolInt / totalSpots);
+      let rem = poolInt - baseUnit * totalSpots;
+      individualRanks.forEach((r) => {
+        const extra = rem > 0 ? 1 : 0;
+        if (rem > 0) rem -= 1;
+        r.amount = baseUnit + extra;
+      });
+      groups.forEach((g) => {
+        const total = g.ranks.reduce((s, r) => s + r.amount, 0);
+        g.ranks.forEach((r) => { r.bracketTotalAmount = total; });
+      });
+    } else if (allPercent && coversFullPool && groups.length >= 2) {
+      const minRaw = Math.min(...groups.map((g) => g.rawAmount));
+      const allExactTens = poolInt % 10 === 0
+        && groups.every((g) => Math.abs(g.rawAmount - Math.round(g.rawAmount / 10) * 10) < 0.01);
+      let step = 1;
+      for (const candidate of [100, 50, 25, 10, 5]) {
+        if (allExactTens && candidate === 25) continue;
+        if (poolInt % candidate === 0 && minRaw >= candidate * 10) {
+          step = candidate;
+          break;
+        }
+      }
+      // Allow step=5 when minRaw >= 25 unless already exact multiples of 10
+      if (step === 1 && !allExactTens && poolInt % 5 === 0 && minRaw >= 25) step = 5;
+      if (step === 1 && allExactTens) step = 10;
+
+      if (step > 1) {
+        const perPlayer = groups.map((g) => Math.max(step, Math.round(g.rawAmount / step) * step));
+        for (let i = perPlayer.length - 2; i >= 0; i--) {
+          if (perPlayer[i] < perPlayer[i + 1]) perPlayer[i] = perPlayer[i + 1];
+        }
+        const sumGroups = () => perPlayer.reduce((s, amt, i) => s + amt * groups[i].ranks.length, 0);
+        let diff = poolInt - sumGroups();
+        let guard = 0;
+        while (diff !== 0 && guard++ < 300) {
+          if (diff > 0) {
+            let changed = false;
+            for (let i = 0; i < perPlayer.length && diff >= step; i++) {
+              if (groups[i].ranks.length !== 1) continue;
+              if (i === 0 || perPlayer[i] + step <= perPlayer[i - 1]) {
+                perPlayer[i] += step;
+                diff -= step;
+                changed = true;
+                break;
+              }
+            }
+            if (!changed) {
+              perPlayer[0] += diff;
+              diff = 0;
+            }
+          } else {
+            let changed = false;
+            for (let i = perPlayer.length - 1; i >= 0; i--) {
+              const cnt = groups[i].ranks.length;
+              const nextFloor = i + 1 < perPlayer.length ? perPlayer[i + 1] : step;
+              const keepsFirstTop = !(i === 0 && perPlayer.length > 1 && perPlayer[0] - step < perPlayer[1]);
+              if (perPlayer[i] - step >= nextFloor && cnt * step <= -diff && keepsFirstTop) {
+                perPlayer[i] -= step;
+                diff += cnt * step;
+                changed = true;
+                break;
+              }
+            }
+            if (!changed) {
+              for (let i = perPlayer.length - 1; i >= 0; i--) {
+                const nextFloor = i + 1 < perPlayer.length ? perPlayer[i + 1] : step;
+                if (perPlayer[i] - step >= nextFloor) {
+                  perPlayer[i] -= step;
+                  diff += groups[i].ranks.length * step;
+                  changed = true;
+                  break;
+                }
+              }
+            }
+            if (!changed) {
+              perPlayer[0] = Math.max(1, perPlayer[0] + diff);
+              diff = 0;
+            }
+          }
+        }
+        groups.forEach((g, idx) => {
+          const amt = Math.round(perPlayer[idx]);
+          const bracketTotal = amt * g.ranks.length;
+          g.ranks.forEach((r) => {
+            r.amount = amt;
+            r.bracketTotalAmount = bracketTotal;
+          });
+        });
+      }
+    }
+
+    // Final safety guarantee: whole integer units and exact pool match if rounding left small drift
+    individualRanks.forEach((r) => {
+      r.amount = Math.round(r.amount);
+      if (r.bracketTotalAmount != null) r.bracketTotalAmount = Math.round(r.bracketTotalAmount);
+      delete r.rawAmount;
+      delete r.payoutType;
+    });
+    const totalAllocated = individualRanks.reduce((s, r) => s + r.amount, 0);
+    const diff = poolInt - totalAllocated;
+    if (allPercent && coversFullPool && Math.abs(diff) > 0 && Math.abs(diff) <= Math.max(50, poolInt * 0.02)) {
+      individualRanks[0].amount = Math.max(0, Math.round(individualRanks[0].amount + diff));
+      if (individualRanks[0].bracketTotalAmount != null) {
+        individualRanks[0].bracketTotalAmount = Math.max(0, Math.round(individualRanks[0].bracketTotalAmount + diff));
+      }
+    }
+  } else {
+    individualRanks.forEach((r) => {
+      r.amount = Math.round(r.amount);
+      if (r.bracketTotalAmount != null) r.bracketTotalAmount = Math.round(r.bracketTotalAmount);
+      delete r.rawAmount;
+      delete r.payoutType;
+    });
   }
 
   return individualRanks;
@@ -610,13 +888,15 @@ export function resolveSimultaneousEliminations({
 
   const count = eliminatedPlayers.length;
   const places = Array.from({ length: count }, (_, i) => finishPlacesStart + i);
+  const useCents = payouts.some((p) => p && Math.abs((Number(p.amount) || 0) - Math.round(Number(p.amount) || 0)) >= 0.005);
+  const roundSplit = (val) => (useCents ? Math.round(val * 100) / 100 : Math.round(val));
 
   if (splitTies) {
     const pooledCash = places.reduce((sum, place) => {
       const p = payouts.find((item) => item.place === place);
       return sum + (p ? p.amount : 0);
     }, 0);
-    const splitAmount = Math.round(pooledCash / count);
+    const splitAmount = roundSplit(pooledCash / count);
     const placeRangeLabel =
       count > 1 ? `T-${places[0]}${getOrdinalSuffix(places[0])}` : `${places[0]}${getOrdinalSuffix(places[0])}`;
 
@@ -649,7 +929,7 @@ export function resolveSimultaneousEliminations({
       const p = payouts.find((item) => item.place === place);
       return sum + (p ? p.amount : 0);
     }, 0);
-    const perPlayerCash = Math.round(pooledCash / groupSize);
+    const perPlayerCash = roundSplit(pooledCash / groupSize);
     const placeLabel =
       groupSize > 1
         ? `T-${assignedPlace}${getOrdinalSuffix(assignedPlace)}`

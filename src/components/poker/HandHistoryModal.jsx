@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, FileSpreadsheet, Download, Loader2, ExternalLink } from 'lucide-react';
 import { useSession } from '@/lib/sessionStore';
 import HandHistoryCard from '@/components/poker/HandHistoryCard';
+import HandReplayerModal from '@/components/poker/HandReplayerModal';
 import { exportHandsToGoogleSheet, exportHandsToCSV, exportHandsToXlsx } from '@/lib/googleSheetsExport';
 import { downloadPokerStarsTxt } from '@/lib/pokerStarsExport';
 
@@ -12,6 +13,7 @@ export default function HandHistoryModal({ onClose }) {
   const [exporting, setExporting] = useState(false);
   const [exportUrl, setExportUrl] = useState(null);
   const [error, setError] = useState('');
+  const [replayState, setReplayState] = useState(null);
 
   const handleExport = async () => {
     if (!hands.length || exporting) return;
@@ -168,12 +170,25 @@ export default function HandHistoryModal({ onClose }) {
               No hands played yet in this session.
             </div>
           ) : (
-            [...hands].reverse().map((h) => (
-              <HandHistoryCard key={h.handNumber} h={h} displayUnit={unit} hideAmounts={Boolean(session.hideAmounts)} />
+            [...hands].reverse().map((h, idx, revList) => (
+              <HandHistoryCard
+                key={h.handNumber}
+                h={h}
+                displayUnit={unit}
+                hideAmounts={Boolean(session.hideAmounts)}
+                onReplay={() => setReplayState({ hands: revList, initialIndex: idx })}
+              />
             ))
           )}
         </div>
       </div>
+      {replayState && (
+        <HandReplayerModal
+          hands={replayState.hands}
+          initialIndex={replayState.initialIndex}
+          onClose={() => setReplayState(null)}
+        />
+      )}
     </div>
   );
 }

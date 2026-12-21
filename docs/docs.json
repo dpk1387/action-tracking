@@ -30,8 +30,10 @@
         ]
       },
       {
-        "group": "GO Mode",
+        "group": "Multiplayer",
         "pages": [
+          "multiplayer/overview",
+          "multiplayer/club-tables",
           "go-mode/overview",
           "go-mode/playing-a-hand",
           "go-mode/settings"
@@ -59,6 +61,12 @@
           "tournament-director/tournament-setup",
           "tournament-director/tournament-controls",
           "tournament-director/managing-players"
+        ]
+      },
+      {
+        "group": "Calculators & Tools",
+        "pages": [
+          "calculators-tools/overview"
         ]
       },
       {

@@ -5,7 +5,7 @@ import ChipDenominationPicker from '@/components/poker/ChipDenominationPicker';
 import HelpHover from '@/components/HelpHover';
 import SavedStructuresDialog from '@/components/poker/SavedStructuresDialog';
 import { listProfiles, findProfile, upsertProfile } from '@/lib/playerProfilesStore';
-import { defaultScheduleFor, defaultDenomsFor, generateBlindSchedule, bombPotScheduleFor } from '@/lib/tournamentStructures';
+import { defaultScheduleFor, defaultDenomsFor, generateBlindSchedule, bombPotScheduleFor, applyAnteTypeToSchedule } from '@/lib/tournamentStructures';
 import { suggestAnte, parseAmount, formatKM, isBombPotVariant, isAllInOrFoldVariant, aofDefaultStackBB } from '@/lib/poker';
 import { ROUNDING_OPTIONS, isRoundingOptionDisabled, getDefaultStackRounding } from '@/lib/goMode';
 
@@ -154,7 +154,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
     if (initial?.blindSchedule?.length) return initial.blindSchedule;
     const denoms = initial?.chipDenominations || chipDenoms;
     const lowest = [...denoms].sort((a, b) => a - b)[0];
-    return initIsBomb ? bombPotScheduleFor(lowest) : defaultScheduleFor(lowest, initial?.defaultStructureType || 'balanced');
+    return initIsBomb ? bombPotScheduleFor(lowest) : defaultScheduleFor(lowest, initial?.defaultStructureType || 'balanced', initial?.anteType || 'bba');
   });
   const omahaVariants = ['plo', 'plo5', 'plo6', 'plo8', 'plo_aof'];
   const degenVariantLabels = {
@@ -241,7 +241,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
         setAnteAmount(CASH_DEFAULT.anteAmount);
       } else {
         setAnteType('bba');
-        const defSched = scaleSchedule(defaultScheduleFor(lowest, defaultStructureType));
+        const defSched = scaleSchedule(defaultScheduleFor(lowest, defaultStructureType, 'bba'));
         setSchedule(defSched);
         setAnteAmount((parseAmount(defSched[0]?.bigBlind) ?? Number(defSched[0]?.bigBlind)) || 50);
       }
@@ -874,7 +874,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
           type: 'level',
           smallBlind: parseAmount(l.smallBlind) ?? Number(l.smallBlind),
           bigBlind: parseAmount(l.bigBlind) ?? Number(l.bigBlind),
-          ante: isShortDeck ? (parseAmount(l.smallBlind) ?? Number(l.smallBlind)) : isBBA ? (parseAmount(l.bigBlind) ?? Number(l.bigBlind)) : anteType === 'none' ? 0 : anteType === 'traditional' ? (l.ante != null && l.ante !== '' ? (parseAmount(l.ante) ?? Number(l.ante)) : suggestAnte(l.bigBlind)) : (parseAmount(l.ante) ?? Number(l.ante || 0)),
+          ante: isShortDeck ? (parseAmount(l.smallBlind) ?? Number(l.smallBlind)) : isBBA ? (parseAmount(l.bigBlind) ?? Number(l.bigBlind)) : anteType === 'none' ? 0 : anteType === 'traditional' ? (l.ante != null && l.ante !== '' ? (parseAmount(l.ante) ?? Number(l.ante)) : '') : (parseAmount(l.ante) ?? Number(l.ante || 0)),
           minutes: l.minutes === '' || l.minutes == null ? '' : (Number(l.minutes) > 0 ? Number(l.minutes) : ''),
         };
       }),
@@ -1530,7 +1530,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
 
           const buildPresetSchedule = (lowest, presetType) => {
             if (isBombVariant) return scaleSchedule(bombPotScheduleFor(lowest));
-            return scaleSchedule(defaultScheduleFor(lowest, presetType));
+            return scaleSchedule(defaultScheduleFor(lowest, presetType, anteType));
           };
 
           const handleDenomsChange = (newDenoms) => {
@@ -1960,14 +1960,25 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                         onChange={(e) => {
                           const t = e.target.value;
                           setAnteType(t);
-                          if (t === 'traditional') setAnteAmount(suggestAnte(bigBlind));
-                          else if (t === 'bba' || t === 'btn_ante') setAnteAmount(Number(bigBlind));
-                          else if (t === 'sb_half_ante') setAnteAmount(Math.max(1, Math.round(Number(bigBlind) * 0.5)));
-                          else setAnteAmount(0);
+                          const validDenoms = chipDenoms.map(Number).filter((d) => d > 0);
+                          const lowest = validDenoms.length ? Math.min(...validDenoms) : 25;
+                          const updated = applyAnteTypeToSchedule(schedule || [], lowest, defaultStructureType, t, x1000 ? 1000 : 1);
+                          setSchedule(updated);
+                          if (t === 'traditional') {
+                            const firstLvl = updated.find((r) => r && r.type !== 'break' && r.type !== 'color_up');
+                            setAnteAmount(firstLvl && firstLvl.ante !== '' && firstLvl.ante != null ? (parseAmount(firstLvl.ante) ?? Number(firstLvl.ante)) : 0);
+                          } else if (t === 'bba' || t === 'btn_ante') {
+                            setAnteAmount(Number(bigBlind));
+                          } else if (t === 'sb_half_ante') {
+                            setAnteAmount(Math.max(1, Math.round(Number(bigBlind) * 0.5)));
+                          } else {
+                            setAnteAmount(0);
+                          }
                         }}
                         className="w-full rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm"
                       >
                         <option value="none">No ante</option>
+                        <option value="traditional">Traditional ante</option>
                         <option value="bba">Big blind ante (BBA)</option>
                         <option value="sb_half_ante">Big blind half ante (0.5 BB)</option>
                         <option value="btn_ante">Button ante (BTN 1 BB)</option>

@@ -4,6 +4,7 @@ import { queryClientInstance } from '@/lib/query-client';
 import { BrowserRouter as Router, Route, Routes } from 'react-router-dom';
 import PageNotFound from './lib/PageNotFound';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
+import { ThemeProvider, GlobalFloatingThemeToggle } from '@/lib/ThemeContext';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import ScrollToTop from './components/ScrollToTop';
 import Login from '@/pages/Login';
@@ -14,8 +15,12 @@ import PokerTracker from '@/pages/PokerTracker';
 import HandHistory from '@/pages/HandHistory';
 import VariantSetup from '@/pages/VariantSetup';
 import TVView from '@/pages/TVView';
+import SpectatorView from '@/pages/SpectatorView';
 import MTTDirector from '@/pages/MTTDirector';
 import BotsMode from '@/pages/BotsMode';
+import Calculators from '@/pages/Calculators';
+import ClubMultiplayer from '@/pages/ClubMultiplayer';
+import RangeTrainer from '@/pages/RangeTrainer';
 
 const AuthenticatedApp = () => {
   const auth = useAuth() as {
@@ -54,7 +59,11 @@ const AuthenticatedApp = () => {
       <Route path="/history" element={<HandHistory />} />
       <Route path="/variant" element={<VariantSetup />} />
       <Route path="/tv" element={<TVView />} />
+      <Route path="/spectator" element={<SpectatorView />} />
       <Route path="/bots" element={<BotsMode />} />
+      <Route path="/calculators" element={<Calculators />} />
+      <Route path="/club" element={<ClubMultiplayer />} />
+      <Route path="/trainer" element={<RangeTrainer />} />
       <Route path="*" element={<PageNotFound />} />
     </Routes>
   );
@@ -62,14 +71,17 @@ const AuthenticatedApp = () => {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <QueryClientProvider client={queryClientInstance}>
-        <Router>
-          <ScrollToTop />
-          <AuthenticatedApp />
-        </Router>
-        <Toaster />
-      </QueryClientProvider>
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <QueryClientProvider client={queryClientInstance}>
+          <Router>
+            <ScrollToTop />
+            <AuthenticatedApp />
+            <GlobalFloatingThemeToggle />
+          </Router>
+          <Toaster />
+        </QueryClientProvider>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }

@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Clock, Trophy, Users, AlertTriangle, Coffee, Sparkles, Check } from 'lucide-react';
-import { getConsolidatedPayoutLadder, getOrdinalSuffix } from '@/lib/payoutEngine';
+import { formatPrizeAmount, getConsolidatedPayoutLadder, getOrdinalSuffix } from '@/lib/payoutEngine';
 import { parseAmount } from '@/lib/poker';
 
 /**
@@ -547,11 +547,11 @@ export default function TournamentClockView({
                       </div>
                       <div className="text-right shrink-0">
                         <span className={`font-work-sans font-extrabold ${isClaimed ? 'text-emerald-300' : 'text-white'}`}>
-                          {mtt.currency || '$'}{formatChips(displayAmount)}
+                          {mtt.currency || '$'}{formatPrizeAmount(displayAmount)}
                         </span>
                         {item.isBracket && !isChopped && (
                           <span className="font-work-sans text-[10px] text-slate-400 block">
-                            each (${formatChips(item.totalAmount)} total)
+                            each ({mtt.currency || '$'}{formatPrizeAmount(item.totalAmount)} total)
                           </span>
                         )}
                         {isChopped && (

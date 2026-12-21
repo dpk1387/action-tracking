@@ -14,8 +14,11 @@ import {
   Sliders,
   ChevronDown,
   ChevronUp,
+  Calculator,
+  Users,
 } from 'lucide-react';
 import { getLevelNumber } from '@/components/poker/TournamentClockView';
+import { getBalanceStatus } from '@/lib/tdSeating';
 
 export default function DirectorControlDock({
   directorState,
@@ -31,6 +34,8 @@ export default function DirectorControlDock({
   onOpenRebuy,
   onAdjustPlayerCount,
   onOpenStructureSetup,
+  onOpenIcm,
+  onOpenSeating,
 }) {
   const [showAdvanced, setShowAdvanced] = useState(false);
 
@@ -64,6 +69,13 @@ export default function DirectorControlDock({
   const isReEntryOpen = tournamentType === 'reentry' && isLateRegOpen;
   const showReAction = isRebuyOpen || isReEntryOpen;
 
+  const seatingStatus = getBalanceStatus(
+    directorState?.players || [],
+    directorState?.seating?.assignments || {},
+    directorState?.seating?.seatsPerTable || 9
+  );
+  const seatingNeedsAttention = seatingStatus.hasSeating && seatingStatus.needsBalance;
+
   return (
     <div className="w-full bg-[#131720] border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl mt-6 space-y-4">
       {/* Top Header of Control Menu */}
@@ -88,6 +100,28 @@ export default function DirectorControlDock({
           >
             <AlertTriangle size={13} className={isHandForHand ? 'animate-bounce' : ''} />
             Hand for Hand {isHandForHand ? 'ON' : 'OFF'}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSeating}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+              seatingNeedsAttention
+                ? 'bg-amber-950/50 hover:bg-amber-900/60 text-amber-200 border-amber-600/60'
+                : 'bg-sky-950/40 hover:bg-sky-900/60 text-sky-200 border-sky-700/50'
+            }`}
+          >
+            <Users size={13} className={seatingNeedsAttention ? 'text-amber-400' : 'text-sky-400'} />
+            <span>{seatingNeedsAttention ? 'Seating · Rebalance' : 'Seating'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenIcm}
+            className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-950/50 hover:bg-emerald-900/60 text-emerald-200 border border-emerald-700/50 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Calculator size={13} className="text-emerald-400" />
+            ICM / Chop
           </button>
 
           <button

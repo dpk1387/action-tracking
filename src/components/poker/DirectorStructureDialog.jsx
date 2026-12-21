@@ -17,6 +17,7 @@ import {
   FolderOpen,
 } from 'lucide-react';
 import {
+  formatPrizeAmount,
   getDefaultPayoutConfig,
   calculateTournamentPayouts,
   getOrdinalSuffix,
@@ -24,7 +25,7 @@ import {
   getConsolidatedPayoutLadder,
   parseRankSpec,
 } from '@/lib/payoutEngine';
-import { defaultScheduleFor, defaultDenomsFor, ALL_DENOMINATIONS, generateBlindSchedule } from '@/lib/tournamentStructures';
+import { defaultScheduleFor, defaultDenomsFor, ALL_DENOMINATIONS, generateBlindSchedule, applyAnteTypeToSchedule } from '@/lib/tournamentStructures';
 import { parseAmount } from '@/lib/poker';
 import ChipDenominationPicker from '@/components/poker/ChipDenominationPicker';
 import BlindScheduleEditor from '@/components/poker/BlindScheduleEditor';
@@ -188,7 +189,7 @@ export default function DirectorStructureDialog({
       return initialData.clock.blindSchedule;
     }
     const lowest = chipDenominations.length ? Math.min(...chipDenominations) : 25;
-    return defaultScheduleFor(lowest, initialData.generatorSpeed || 'balanced');
+    return defaultScheduleFor(lowest, initialData.generatorSpeed || 'balanced', initialData.anteType || 'bba');
   });
   const [breakDurationMinutes, setBreakDurationMinutes] = useState(
     initialData.breakDurationMinutes != null ? initialData.breakDurationMinutes : 10
@@ -237,9 +238,20 @@ export default function DirectorStructureDialog({
     String(Math.max(1, Math.round((Number(initialData.totalPlayers || initialData.players?.length || 10)) * 0.15)))
   );
   const [itmTouched, setItmTouched] = useState(false);
-  const [payoutSteepness, setPayoutSteepness] = useState(
-    initialData.payoutSteepness != null ? initialData.payoutSteepness : 3
-  );
+  const normalizeSteepness = (data) => {
+    const raw = data?.payoutSteepness;
+    if (raw == null) return 50;
+    const num = Number(raw);
+    if (!Number.isFinite(num)) return 50;
+    if (data?.payoutSteepnessScale === 'linear100') {
+      return Math.max(0, Math.min(100, num));
+    }
+    if (num >= 1 && num <= 5) {
+      return (num - 1) * 25;
+    }
+    return Math.max(0, Math.min(100, num));
+  };
+  const [payoutSteepness, setPayoutSteepness] = useState(() => normalizeSteepness(initialData));
 
   // Table sizing recommendation logic
   const tableRecommendation = useMemo(() => {
@@ -283,7 +295,7 @@ export default function DirectorStructureDialog({
     }
   };
 
-  const buildPresetSchedule = (lowest, presetType) => defaultScheduleFor(lowest, presetType);
+  const buildPresetSchedule = (lowest, presetType) => defaultScheduleFor(lowest, presetType, anteType);
 
   // Handle Denominations Change
   const handleDenomsChange = (newDenoms) => {
@@ -324,6 +336,7 @@ export default function DirectorStructureDialog({
     tablesCount: Number(tablesCount) || 1,
     payoutConfig,
     payoutSteepness,
+    payoutSteepnessScale: 'linear100',
     lateRegEnabled,
     lateRegLevel: Number(lateRegLevel) || 4,
     rebuyCost: Number(rebuyCost) || Number(buyIn) || 100,
@@ -364,7 +377,7 @@ export default function DirectorStructureDialog({
     if (d.totalPlayers != null) setTotalPlayers(d.totalPlayers);
     if (d.tablesCount != null) setTablesCount(d.tablesCount);
     if (Array.isArray(d.payoutConfig)) setPayoutConfig(d.payoutConfig);
-    if (d.payoutSteepness != null) setPayoutSteepness(d.payoutSteepness);
+    if (d.payoutSteepness != null) setPayoutSteepness(normalizeSteepness(d));
     if (d.lateRegEnabled != null) setLateRegEnabled(d.lateRegEnabled);
     if (d.lateRegLevel != null) setLateRegLevel(d.lateRegLevel);
     if (d.maxReEntries != null) setMaxReEntries(d.maxReEntries);
@@ -663,6 +676,8 @@ export default function DirectorStructureDialog({
       playerNames: nameEntryMode === 'now' && hasTypedNames ? parsedPlayerNames : [],
       splitSimultaneousTies,
       payoutConfig,
+      payoutSteepness,
+      payoutSteepnessScale: 'linear100',
       bountyPercent: isBounty ? effectiveBountyPercent : undefined,
       bountyPool: isBounty ? bountyPoolAmount : undefined,
       rankPool: isBounty ? rankBasedPoolAmount : undefined,
@@ -678,7 +693,7 @@ export default function DirectorStructureDialog({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+    <div className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${initialData?.active ? 'bg-black/70' : 'bg-black'}`}>
       <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[#2a2f37] bg-[#1e2227] p-6 shadow-2xl">
         {/* Modal Header */}
         <div className="flex items-center justify-between mb-5">
@@ -1531,16 +1546,22 @@ export default function DirectorStructureDialog({
                 <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
                   Ante Structure
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                   {[
                     { id: 'bba', label: 'Big Blind Ante (BBA)', desc: 'BB posts ante for the entire table' },
+                    { id: 'traditional', label: 'Traditional Ante', desc: 'Every player posts the level ante' },
                     { id: 'none', label: 'No Ante', desc: 'Standard blinds only, no ante posted' },
                     { id: 'btn_ante', label: 'Button Ante', desc: 'Button posts the single ante for table' },
                   ].map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => setAnteType(opt.id)}
+                      onClick={() => {
+                        setAnteType(opt.id);
+                        const lowest = chipDenominations.length ? Math.min(...chipDenominations) : 25;
+                        const updated = applyAnteTypeToSchedule(schedule || [], lowest, defaultStructureType || generatorSpeed || 'balanced', opt.id, 1);
+                        handleScheduleChange(updated);
+                      }}
                       className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
                         anteType === opt.id
                           ? 'bg-[#4a5a4a] text-white border-transparent shadow'
@@ -1632,7 +1653,7 @@ export default function DirectorStructureDialog({
                     type="button"
                     onClick={() => {
                       const lowest = chipDenominations.length ? Math.min(...chipDenominations) : 25;
-                      handleScheduleChange(defaultScheduleFor(lowest, generatorSpeed));
+                      handleScheduleChange(defaultScheduleFor(lowest, generatorSpeed, anteType));
                     }}
                     className="text-xs px-2.5 py-1 rounded-md bg-[#2a2f37] hover:bg-[#363c45] text-slate-300 border border-[#2a2f37] cursor-pointer"
                   >
@@ -1876,27 +1897,31 @@ export default function DirectorStructureDialog({
                   </button>
                 </div>
 
-                {/* Steepness Slider */}
+                {/* Continuous Steepness Slider */}
                 <div className="pt-2 border-t border-[#2a2f37] space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-slate-300 font-semibold flex items-center gap-1.5">
                       Payout Steepness:
                       <span className="text-emerald-400 font-mono font-bold">
-                        {payoutSteepness === 1 && '1 (Balanced · Deeper Min-Cashes)'}
-                        {payoutSteepness === 2 && '2 (Semi-Balanced)'}
-                        {payoutSteepness === 3 && '3 (Standard · WSOP Style)'}
-                        {payoutSteepness === 4 && '4 (Top-Heavy)'}
-                        {payoutSteepness === 5 && '5 (Winner-Heavy · Max 1st Place)'}
+                        {payoutSteepness === 0
+                          ? 'Equal (All Pay Same)'
+                          : payoutSteepness < 35
+                            ? 'Balanced (Flatter Curve)'
+                            : payoutSteepness <= 65
+                              ? (payoutSteepness === 50 ? 'Standard (WSOP Style)' : 'Near Standard')
+                              : payoutSteepness < 100
+                                ? 'Top-Heavy'
+                                : 'Winner-Heavy (Almost All to 1st)'}
                       </span>
                     </span>
                     <span className="text-[11px] text-slate-400 font-mono">
-                      Level {payoutSteepness}/5
+                      {payoutSteepness}%
                     </span>
                   </div>
                   <input
                     type="range"
-                    min="1"
-                    max="5"
+                    min="0"
+                    max="100"
                     step="1"
                     value={payoutSteepness}
                     onChange={(e) => {
@@ -1907,9 +1932,27 @@ export default function DirectorStructureDialog({
                     className="w-full h-1.5 bg-[#2a2f37] rounded-lg appearance-none cursor-pointer accent-[#4a5a4a]"
                   />
                   <div className="flex items-center justify-between text-[10px] text-slate-500 font-sans">
-                    <span>Balanced (More $ to deeper spots)</span>
-                    <span>Standard</span>
-                    <span>Top-Heavy (More $ to 1st)</span>
+                    <button
+                      type="button"
+                      onClick={() => { setPayoutSteepness(0); handleGeneratePayouts(0); }}
+                      className="hover:text-slate-300 cursor-pointer"
+                    >
+                      Balanced (Equal)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setPayoutSteepness(50); handleGeneratePayouts(50); }}
+                      className="hover:text-slate-300 cursor-pointer"
+                    >
+                      Standard
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setPayoutSteepness(100); handleGeneratePayouts(100); }}
+                      className="hover:text-slate-300 cursor-pointer"
+                    >
+                      Top-Heavy (Max 1st)
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1988,7 +2031,7 @@ export default function DirectorStructureDialog({
                           <span className="text-[11px] text-slate-400 ml-1 font-sans">
                             ({payoutType === 'percent'
                               ? `${perPlayerPct % 1 === 0 ? perPlayerPct.toFixed(0) : perPlayerPct.toFixed(2).replace(/\.?0+$/, '')}% ea`
-                              : `${currency}${perPlayerFixed.toLocaleString()} ea`} · {rankParsed.count} spots)
+                              : `${currency}${formatPrizeAmount(perPlayerFixed)} ea`} · {rankParsed.count} spots)
                           </span>
                         )}
                       </div>
@@ -2008,11 +2051,11 @@ export default function DirectorStructureDialog({
               <div className="bg-[#15181d] p-3.5 rounded-xl border border-[#2a2f37]">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5 flex flex-wrap items-center justify-between gap-2">
                   <span>
-                    Calculated Prize Ladder Preview (Total Pool: {currency}{adjustedDisplayTotalPool.toLocaleString()})
+                    Calculated Prize Ladder Preview (Total Pool: {currency}{formatPrizeAmount(adjustedDisplayTotalPool)})
                   </span>
                   {isBounty && (
                     <span className="text-slate-400 font-normal text-[10px]">
-                      Rank Pool: <span className="text-emerald-400 font-mono font-bold">{currency}{ladderTotalAmount.toLocaleString()}</span> · Bounty Pool: <span className="text-amber-400 font-mono font-bold">{currency}{bountyPoolAmount.toLocaleString()}</span>
+                      Rank Pool: <span className="text-emerald-400 font-mono font-bold">{currency}{formatPrizeAmount(ladderTotalAmount)}</span> · Bounty Pool: <span className="text-amber-400 font-mono font-bold">{currency}{formatPrizeAmount(bountyPoolAmount)}</span>
                     </span>
                   )}
                 </div>
@@ -2031,7 +2074,7 @@ export default function DirectorStructureDialog({
                       >
                         <span className="text-slate-400 truncate">{labelStr}:</span>
                         <span className="text-emerald-400 font-bold truncate">
-                          {currency}{amtVal.toLocaleString()} ({pctStr}%)
+                          {currency}{formatPrizeAmount(amtVal)} ({pctStr}%)
                         </span>
                       </div>
                     );

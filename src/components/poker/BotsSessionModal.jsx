@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Download, ExternalLink, FileSpreadsheet, Loader2, X } from 'lucide-react';
 import HandHistoryCard from '@/components/poker/HandHistoryCard';
+import HandReplayerModal from '@/components/poker/HandReplayerModal';
 import { computePlayerStats } from '@/lib/botStats';
 import { STYLE_SHORT } from '@/lib/bots';
 import { formatBotsSessionTitle } from '@/lib/botsSessionsStore';
@@ -41,6 +42,7 @@ export default function BotsSessionModal({ session, onClose }) {
   const [exporting, setExporting] = useState(false);
   const [exportResult, setExportResult] = useState(null);
   const [exportError, setExportError] = useState('');
+  const [replayState, setReplayState] = useState(null);
 
   const heroName = session?.heroName || 'You';
   const records = useMemo(() => session?.handRecords || [], [session?.handRecords]);
@@ -299,14 +301,27 @@ export default function BotsSessionModal({ session, onClose }) {
               <p className="text-xs text-slate-500">No hands were completed.</p>
             ) : (
               <div className="space-y-3">
-                {records.map((h) => (
-                  <HandHistoryCard key={h.id || h.handNumber} h={h} displayUnit={unit} isLive={isLive} />
+                {records.map((h, idx) => (
+                  <HandHistoryCard
+                    key={h.id || h.handNumber}
+                    h={h}
+                    displayUnit={unit}
+                    isLive={isLive}
+                    onReplay={() => setReplayState({ hands: records, initialIndex: idx })}
+                  />
                 ))}
               </div>
             )}
           </div>
         </div>
       </div>
+      {replayState && (
+        <HandReplayerModal
+          hands={replayState.hands}
+          initialIndex={replayState.initialIndex}
+          onClose={() => setReplayState(null)}
+        />
+      )}
     </div>
   );
 }

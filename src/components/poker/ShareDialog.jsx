@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
-import { X, Copy, Check, Tv, ExternalLink } from 'lucide-react';
+import { X, Copy, Check, Tv, ExternalLink, Eye } from 'lucide-react';
 import { getShareCode } from '@/lib/liveSync';
 
 export default function ShareDialog({ onClose }) {
   const code = getShareCode();
   const [copiedTv, setCopiedTv] = useState(false);
+  const [copiedSpectator, setCopiedSpectator] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
   const tvUrl = `${window.location.origin}/tv?code=${code || ''}`;
+  const spectatorUrl = `${window.location.origin}/spectator?code=${code || ''}`;
 
   const copyToClipboard = async (text, setFn) => {
     try {
@@ -54,7 +56,7 @@ export default function ShareDialog({ onClose }) {
         </div>
 
         <p className="text-xs text-slate-400 mb-5 leading-relaxed">
-          Put the TV display on a projector or wall monitor, or share your session code.
+          Put the TV display on a wall monitor, open Spectator View for away players, or share your session code.
         </p>
 
         <div className="space-y-4">
@@ -62,7 +64,7 @@ export default function ShareDialog({ onClose }) {
           <div className="rounded-lg border border-[#2a2f37] bg-[#15181d] p-3.5">
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-xs font-semibold text-emerald-300 flex items-center gap-1.5">
-                <Tv size={14} /> TV Tournament Display
+                <Tv size={14} /> TV Tournament Display (16:9)
               </span>
               <a
                 href={tvUrl}
@@ -74,7 +76,7 @@ export default function ShareDialog({ onClose }) {
               </a>
             </div>
             <div className="text-[11px] text-slate-400 mb-2">
-              Full-screen high contrast display for projectors and wall monitors.
+              Widescreen 16:9 broadcast display for projectors and wall monitors.
             </div>
             <div className="flex gap-2">
               <input
@@ -88,6 +90,40 @@ export default function ShareDialog({ onClose }) {
               >
                 {copiedTv ? <Check size={14} /> : <Copy size={14} />}
                 {copiedTv ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+          </div>
+
+          {/* Spectator View Link */}
+          <div className="rounded-lg border border-[#2a2f37] bg-[#15181d] p-3.5">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-xs font-semibold text-sky-300 flex items-center gap-1.5">
+                <Eye size={14} /> Spectator Rail View
+              </span>
+              <a
+                href={spectatorUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[11px] text-slate-400 hover:text-white flex items-center gap-1"
+              >
+                Open <ExternalLink size={12} />
+              </a>
+            </div>
+            <div className="text-[11px] text-slate-400 mb-2">
+              Live stacks row, felt table mirror, and street action feed for players away from the table.
+            </div>
+            <div className="flex gap-2">
+              <input
+                readOnly
+                value={spectatorUrl}
+                className="flex-1 bg-[#1e2227] border border-[#2a2f37] text-slate-300 text-xs px-2.5 py-1.5 rounded truncate select-all"
+              />
+              <button
+                onClick={() => copyToClipboard(spectatorUrl, setCopiedSpectator)}
+                className="bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-xs px-3 py-1.5 rounded flex items-center gap-1 cursor-pointer"
+              >
+                {copiedSpectator ? <Check size={14} /> : <Copy size={14} />}
+                {copiedSpectator ? 'Copied' : 'Copy'}
               </button>
             </div>
           </div>

@@ -1458,7 +1458,7 @@ export default function GoModeView({
                 className="py-3 rounded-xl bg-slate-900 hover:bg-rose-950 border border-slate-700 hover:border-rose-600 text-slate-300 hover:text-rose-300 font-normal text-sm cursor-pointer transition-colors shadow"
                 title="Shortcut: F"
               >
-                Fold <span className="kbd-shortcut-hint hidden md:inline text-[10px] text-slate-500 font-mono font-normal">(F)</span>
+                Fold <span className="kbd-shortcut-hint hidden md:inline text-[10px] font-mono font-semibold text-slate-400">(F)</span>
               </button>
             )}
 

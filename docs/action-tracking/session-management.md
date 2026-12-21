@@ -19,9 +19,11 @@
 **Advanced → Share & TV** shows the session code and the **TV View** link — a read-only full-screen table for a TV or second monitor.
 
 ## Hand histories
-Open **Hand history** in the toolbar, or a session from **Complete Sessions** / **Hand Histories**:
+Open **Hand history** in the toolbar, or a session from **Complete Sessions** / **Hand Histories** / **Bot Sessions**:
 - Toggle amounts between chips/money and BB.
-- See positions, starting stacks, hole cards, street action, boards (including `Board 1`, `Board 2`, and `Board 3` for Run It 2×/3×), per-board winners, hand descriptions, and net chop results.
+- See positions, starting stacks, hole cards, street action, boards (including `Board 1`, `Board 2`, and `Board 3` for Run It 2×/3× and Double Board Bomb Pots), per-board winners, hand descriptions, and net chop results.
+- **Replay**: Launch the animated street-by-street **Hand Replayer** from any hand card with Play/Pause, `0.75×`–`2×` playback speed, street jumps, timeline scrubber, Chips/BB toggle, and keyboard shortcuts (`Space`, `←`, `→`).
+- **Leak Finder**: Toggle **Leak Finder** directly inside Hand History, Completed Session, Bot Session, or Club Hands views (or open **Calculators & Tools → Tools → Leak Finder & Replay** across all saved sessions) for positional `BB/100` stats and automated GTO leak diagnostics.
 - **Export .txt**: PokerStars format (includes Run It 2×/3× board lines, per-board winners, and `Net chop:` summary).
 - **Export CSV**.
 - **Export Excel (.xlsx)**: a formatted workbook with a **Hands** tab and a **Stats** tab (player names as columns, stats as rows — the same layout as the Bots mode sheet). Opens natively in Google Sheets with formatting kept, with no sign-in — use this on school accounts where the Google Sheets API export needs OAuth approval.

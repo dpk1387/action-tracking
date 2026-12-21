@@ -30,6 +30,25 @@
         "userEmail": { "type": "string" }
       },
       "required": ["id"]
+    },
+    "CustomRange": {
+      "title": "CustomRange",
+      "description": "Saved custom 13x13 mixed-frequency preflop poker range chart",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["rfi", "vs_open", "bb_defense", "vs_3bet", "icm", "custom"] },
+        "position": { "type": "string", "maxLength": 20 },
+        "stackDepth": { "type": "number" },
+        "spotLabel": { "type": "string", "maxLength": 120 },
+        "actionsJson": { "type": "string", "maxLength": 1000 },
+        "gridJson": { "type": "string", "maxLength": 12000 },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "name", "category", "position", "stackDepth", "actionsJson", "gridJson", "updatedAt"]
     }
   },
   "firestore": {
@@ -40,6 +59,10 @@
     "/hand_histories/{historyId}": {
       "schema": "HandHistoryRecord",
       "description": "Appended hand histories for saved sessions"
+    },
+    "/custom_ranges/{rangeId}": {
+      "schema": "CustomRange",
+      "description": "User-authored mixed-frequency preflop poker ranges synced across devices"
     }
   }
 }

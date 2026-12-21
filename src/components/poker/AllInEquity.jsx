@@ -376,20 +376,20 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
 
       <div className="space-y-3">
         {/* Player Cards Grid with Integrated Visual Slots & Text Input */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
+        <div className={`grid grid-cols-1 ${holeSize >= 4 ? '' : 'xl:grid-cols-2'} gap-2.5`}>
           {displayPlayers.map((p) => {
             const cards = holeCards[p.id] || [];
             return (
               <div
                 key={p.id}
-                className={`flex items-center justify-between p-2 rounded-xl border gap-2 transition-all ${
+                className={`flex flex-wrap sm:flex-nowrap items-center justify-between px-3 py-2.5 rounded-xl border gap-2.5 transition-all ${
                   activeSlot?.pid === p.id
                     ? 'bg-[#18202d] border-amber-500/70 shadow-[0_0_10px_rgba(245,158,11,0.2)]'
                     : 'bg-[#141820] border-slate-800'
                 }`}
               >
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-bold text-white truncate flex items-center gap-1.5" title={p.name}>
+                <div className="min-w-[120px] sm:min-w-[150px] flex-1">
+                  <div className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5" title={p.name}>
                     <span className="truncate">{p.name}</span>
                     {p.status === 'folded' && (
                       <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-950/90 text-purple-300 border border-purple-500/60 font-semibold shrink-0">
@@ -402,98 +402,100 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => toggleVoiceForPlayer(p.id)}
-                  aria-label={`Voice cards for ${p.name}`}
-                  title={voiceTargetPid === p.id && voiceOn ? `Listening for ${p.name} only — tap to stop` : `Say ${p.name}'s cards by voice`}
-                  className={`px-2 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer border whitespace-nowrap shrink-0 ${
-                    voiceTargetPid === p.id && voiceOn
-                      ? 'bg-rose-950/80 text-rose-300 border-rose-500/70 shadow-[0_0_8px_rgba(244,63,94,0.4)]'
-                      : 'bg-[#151921] hover:bg-[#1f2633] text-slate-300 border-slate-600'
-                  }`}
-                >
-                  🎤{voiceTargetPid === p.id && voiceOn ? ' ON' : ''}
-                </button>
+                <div className="flex items-center gap-2 shrink-0 flex-wrap sm:flex-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => toggleVoiceForPlayer(p.id)}
+                    aria-label={`Voice cards for ${p.name}`}
+                    title={voiceTargetPid === p.id && voiceOn ? `Listening for ${p.name} only — tap to stop` : `Say ${p.name}'s cards by voice`}
+                    className={`px-2 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer border whitespace-nowrap shrink-0 ${
+                      voiceTargetPid === p.id && voiceOn
+                        ? 'bg-rose-950/80 text-rose-300 border-rose-500/70 shadow-[0_0_8px_rgba(244,63,94,0.4)]'
+                        : 'bg-[#151921] hover:bg-[#1f2633] text-slate-300 border-slate-600'
+                    }`}
+                  >
+                    🎤{voiceTargetPid === p.id && voiceOn ? ' ON' : ''}
+                  </button>
 
-                {/* Card Slots */}
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {Array.from({ length: holeSize }, (_, k) => {
-                    const c = cards[k];
-                    const isCurrent = activeSlot?.pid === p.id && activeSlot?.idx === k;
-                    const isHeart = c && c.suit === 'h';
-                    const isDiamond = c && c.suit === 'd';
-                    const isClub = c && c.suit === 'c';
-                    const cardColor = isHeart
-                      ? 'text-rose-600 font-bold'
-                      : isDiamond
-                      ? 'text-blue-600 font-bold'
-                      : isClub
-                      ? 'text-emerald-600 font-bold'
-                      : 'text-slate-900 font-bold';
+                  {/* Card Slots */}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {Array.from({ length: holeSize }, (_, k) => {
+                      const c = cards[k];
+                      const isCurrent = activeSlot?.pid === p.id && activeSlot?.idx === k;
+                      const isHeart = c && c.suit === 'h';
+                      const isDiamond = c && c.suit === 'd';
+                      const isClub = c && c.suit === 'c';
+                      const cardColor = isHeart
+                        ? 'text-rose-600 font-bold'
+                        : isDiamond
+                        ? 'text-blue-600 font-bold'
+                        : isClub
+                        ? 'text-emerald-600 font-bold'
+                        : 'text-slate-900 font-bold';
 
-                    return (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => setActiveSlot({ pid: p.id, idx: k })}
-                        className={`w-8 h-10 rounded-lg flex flex-col items-center justify-center font-bold border transition-all cursor-pointer relative ${
-                          isCurrent
-                            ? 'border-amber-400 bg-amber-950/60 shadow-[0_0_10px_rgba(245,158,11,0.5)] ring-2 ring-amber-400/80 scale-105'
-                            : c
-                            ? 'bg-slate-100 border-white shadow-sm'
-                            : 'bg-[#0f1218] border-dashed border-slate-700 text-slate-500 hover:border-slate-500'
-                        }`}
-                      >
-                        {c ? (
-                          <>
-                            <span className={`leading-none text-xs font-black font-bold ${cardColor}`}>
-                              <strong className="font-bold">{rankDisplay(c.rank)}</strong>
-                            </span>
-                            <span className={`leading-none text-xs font-bold ${cardColor}`}>
-                              {SUIT_SYMBOL[c.suit]}
-                            </span>
-                            <span
-                              role="button"
-                              tabIndex={0}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleClearSlot(p.id, k);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => setActiveSlot({ pid: p.id, idx: k })}
+                          className={`w-8 h-10 rounded-lg flex flex-col items-center justify-center font-bold border transition-all cursor-pointer relative ${
+                            isCurrent
+                              ? 'border-amber-400 bg-amber-950/60 shadow-[0_0_10px_rgba(245,158,11,0.5)] ring-2 ring-amber-400/80 scale-105'
+                              : c
+                              ? 'bg-slate-100 border-white shadow-sm'
+                              : 'bg-[#0f1218] border-dashed border-slate-700 text-slate-500 hover:border-slate-500'
+                          }`}
+                        >
+                          {c ? (
+                            <>
+                              <span className={`leading-none text-xs font-black font-bold ${cardColor}`}>
+                                <strong className="font-bold">{rankDisplay(c.rank)}</strong>
+                              </span>
+                              <span className={`leading-none text-xs font-bold ${cardColor}`}>
+                                {SUIT_SYMBOL[c.suit]}
+                              </span>
+                              <span
+                                role="button"
+                                tabIndex={0}
+                                onClick={(e) => {
                                   e.stopPropagation();
-                                  e.preventDefault();
                                   handleClearSlot(p.id, k);
-                                }
-                              }}
-                              className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-600 text-white text-[9px] flex items-center justify-center font-black hover:bg-rose-500 cursor-pointer"
-                              title="Remove card"
-                            >
-                              ×
-                            </span>
-                          </>
-                        ) : (
-                          <span className="text-[10px] text-slate-500">{k + 1}</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.stopPropagation();
+                                    e.preventDefault();
+                                    handleClearSlot(p.id, k);
+                                  }
+                                }}
+                                className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-600 text-white text-[9px] flex items-center justify-center font-black hover:bg-rose-500 cursor-pointer"
+                                title="Remove card"
+                              >
+                                ×
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-[10px] text-slate-500">{k + 1}</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                {/* Inline Quick Text Entry */}
-                <input
-                  value={text[p.id] || ''}
-                  onChange={(e) => onText(p.id, e.target.value)}
-                  onFocus={() => {
-                    const cList = holeCards[p.id] || [];
-                    const nextIdx = Math.min(cList.filter(Boolean).length, holeSize - 1);
-                    setActiveSlot({ pid: p.id, idx: Math.max(0, nextIdx) });
-                  }}
-                  placeholder={placeholder}
-                  className="w-24 sm:w-28 rounded-lg bg-[#0e1218] border border-slate-700 focus:border-amber-400 px-2 py-1 text-white text-xs font-mono shrink-0 focus:outline-none"
-                  title="Or type cards directly (e.g. As Kd)"
-                />
+                  {/* Inline Quick Text Entry */}
+                  <input
+                    value={text[p.id] || ''}
+                    onChange={(e) => onText(p.id, e.target.value)}
+                    onFocus={() => {
+                      const cList = holeCards[p.id] || [];
+                      const nextIdx = Math.min(cList.filter(Boolean).length, holeSize - 1);
+                      setActiveSlot({ pid: p.id, idx: Math.max(0, nextIdx) });
+                    }}
+                    placeholder={placeholder}
+                    className="w-24 sm:w-28 rounded-lg bg-[#0e1218] border border-slate-700 focus:border-amber-400 px-2 py-1 text-white text-xs font-mono shrink-0 focus:outline-none"
+                    title="Or type cards directly (e.g. As Kd)"
+                  />
+                </div>
               </div>
             );
           })}

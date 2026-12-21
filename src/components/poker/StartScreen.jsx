@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LogIn, LogOut, Play, Clock, Users, Spade, Trash2, Trophy, FolderOpen, Calendar, Eye, Zap, Flame, ChevronRight, Smartphone, History, Bot, Layers } from 'lucide-react';
+import { LogIn, LogOut, Play, Clock, Users, Spade, Trash2, Trophy, FolderOpen, Calendar, Eye, Zap, Flame, ChevronRight, Smartphone, History, Bot, Layers, Calculator, BookOpen, Globe } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { money, VARIANTS, formatSessionName } from '@/lib/poker';
 import { discardSavedSession, discardAllSavedSessions, getShareCode } from '@/lib/liveSync';
@@ -31,6 +31,7 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
   const [deletingCode, setDeletingCode] = useState(null);
   const [showModeModal, setShowModeModal] = useState(false);
   const [showDegenSubmenu, setShowDegenSubmenu] = useState(false);
+  const [showMultiplayerSubmenu, setShowMultiplayerSubmenu] = useState(false);
   const [showGoVariants, setShowGoVariants] = useState(false);
   const [degenCategory, setDegenCategory] = useState(null);
   const [showDirectorTournamentsModal, setShowDirectorTournamentsModal] = useState(false);
@@ -263,6 +264,13 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
     onNewSession({ variant: variantKey });
   };
 
+  const firstName = useMemo(() => {
+    const full = String(user?.first_name || user?.firstName || user?.displayName || user?.full_name || user?.name || '').trim();
+    if (!full || full.toLowerCase() === 'poker player') return 'Poker Player';
+    const token = full.split(/\s+/)[0];
+    return token ? token.charAt(0).toUpperCase() + token.slice(1) : 'Poker Player';
+  }, [user]);
+
   if (isLoadingAuth) {
     return (
       <div className="min-h-screen bg-[#121417] flex items-center justify-center p-6">
@@ -283,13 +291,13 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
   return (
     <div className="min-h-screen bg-[#121417] flex items-center justify-center p-6 relative">
       <div className="w-full max-w-2xl">
-        {/* Header with Title and Sign Out button */}
+        {/* Header with Title, Docs link, and Sign Out button */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6 pb-4 border-b border-slate-800">
           <div className="flex items-center gap-2.5">
             <Spade size={24} className="text-emerald-400 shrink-0" />
             <div>
               <h1 className="text-2xl font-bold text-white">
-                {isAuthenticated ? 'Welcome back, Poker Player' : 'Poker Action Tracker & Tournament Director'}
+                {isAuthenticated ? `Welcome back, ${firstName}` : 'Poker Action Tracker & Tournament Director'}
               </h1>
               <p className="text-xs text-slate-400 mt-0.5">
                 {isAuthenticated ? 'Manage in-progress sessions or review completed hand histories.' : 'Run a full hand action tracker or direct a tournament with broadcast clock and payouts.'}
@@ -297,41 +305,100 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
             </div>
           </div>
 
-          {isAuthenticated && (
-            <button
-              type="button"
-              onClick={() => logout()}
-              className="px-3.5 py-1.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/80 border border-rose-800/50 text-rose-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 shadow"
-              title="Sign out of your account"
+          <div className="flex items-center gap-2 shrink-0">
+            <a
+              href="https://poker.mintlify.site"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              title="Open documentation"
             >
-              <LogOut size={14} /> Sign out
-            </button>
-          )}
+              <BookOpen size={14} className="text-emerald-400" /> Docs
+            </a>
+
+            {isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => logout()}
+                className="px-3.5 py-1.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/80 border border-rose-800/50 text-rose-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 shadow whitespace-nowrap"
+                title="Sign out of your account"
+              >
+                <LogOut size={14} /> Sign out
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Primary Action Buttons */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
-          <button
-            onClick={() => { setShowModeModal(true); setShowDegenSubmenu(false); }}
-            className="rounded-xl bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white py-3.5 px-3 flex items-center justify-center gap-2 font-semibold cursor-pointer shadow-lg transition-colors text-sm"
-          >
-            <Play size={18} /> Start Poker
-          </button>
+        <div className="space-y-3 mb-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => { setShowModeModal(true); setShowDegenSubmenu(false); setShowMultiplayerSubmenu(false); setShowGoVariants(false); }}
+              className="rounded-xl bg-[#162721] hover:bg-[#1c332b] border border-emerald-500/50 hover:border-emerald-400 text-white py-3.5 px-4 flex items-center justify-between gap-3 cursor-pointer shadow-lg transition-all group"
+            >
+              <span className="flex items-center gap-2.5">
+                <span className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 group-hover:scale-105 transition-transform">
+                  <Spade size={17} />
+                </span>
+                <span className="text-left">
+                  <span className="block text-sm font-bold leading-tight">Action Tracking</span>
+                  <span className="block text-[11px] text-emerald-300/75 font-medium">Tracker &amp; Degen Variants</span>
+                </span>
+              </span>
+              <ChevronRight size={16} className="text-emerald-300/80 shrink-0" />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              const list = mttStore.getTournaments().filter((t) => t.active);
-              if (list.length > 0) {
-                setShowDirectorTournamentsModal(true);
-              } else {
-                navigate('/director');
-              }
-            }}
-            className="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white py-3.5 px-3 flex items-center justify-center gap-2 font-semibold cursor-pointer transition-colors text-sm"
-          >
-            <Trophy size={18} className="text-amber-400 shrink-0" /> Tournament Director
-          </button>
+            <button
+              type="button"
+              onClick={() => { setShowModeModal(true); setShowDegenSubmenu(false); setShowMultiplayerSubmenu(true); setShowGoVariants(false); }}
+              className="rounded-xl bg-[#142031] hover:bg-[#192940] border border-sky-500/50 hover:border-sky-400 text-white py-3.5 px-4 flex items-center justify-between gap-3 cursor-pointer shadow-lg transition-all group"
+            >
+              <span className="flex items-center gap-2.5">
+                <span className="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 group-hover:scale-105 transition-transform">
+                  <Globe size={17} />
+                </span>
+                <span className="text-left">
+                  <span className="block text-sm font-bold leading-tight">Multiplayer</span>
+                  <span className="block text-[11px] text-sky-300/75 font-medium">Club Tables &amp; GO Mode</span>
+                </span>
+              </span>
+              <ChevronRight size={16} className="text-sky-300/80 shrink-0" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <button
+              type="button"
+              onClick={() => navigate('/bots')}
+              className="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white py-3 px-3 flex items-center justify-center gap-2 font-semibold cursor-pointer transition-colors text-sm"
+            >
+              <Bot size={17} className="text-sky-400 shrink-0" /> Play Bots
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const list = mttStore.getTournaments().filter((t) => t.active);
+                if (list.length > 0) {
+                  setShowDirectorTournamentsModal(true);
+                } else {
+                  navigate('/director');
+                }
+              }}
+              className="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white py-3 px-3 flex items-center justify-center gap-2 font-semibold cursor-pointer transition-colors text-sm"
+            >
+              <Trophy size={17} className="text-amber-400 shrink-0" /> Tournament Director
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('/calculators')}
+              className="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white py-3 px-3 flex items-center justify-center gap-2 font-semibold cursor-pointer transition-colors text-sm"
+            >
+              <Calculator size={17} className="text-emerald-400 shrink-0" /> Calculators & Tools
+            </button>
+          </div>
         </div>
 
         {!isAuthenticated && (
@@ -781,18 +848,26 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
             <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-5">
               <div>
                 <h2 className="text-lg font-bold text-white">
-                  {showGoVariants ? 'Select GO Variant' : showDegenSubmenu ? 'Select Degen Variant' : 'Choose Session Mode'}
+                  {showGoVariants
+                    ? 'Select GO Variant'
+                    : showMultiplayerSubmenu
+                    ? 'Multiplayer'
+                    : showDegenSubmenu
+                    ? 'Select Degen Variant'
+                    : 'Action Tracking Mode'}
                 </h2>
                 <p className="text-xs text-slate-400">
                   {showGoVariants
                     ? 'Play any of these games on one shared device'
+                    : showMultiplayerSubmenu
+                    ? 'Play together on one shared device or online at a private club table'
                     : showDegenSubmenu
                     ? 'Pick a No-Limit Hold\'em variant rule'
-                    : 'Select how you want to run this poker game'}
+                    : 'Choose standard action tracking or a Degen variant'}
                 </p>
               </div>
               <button
-                onClick={() => { setShowModeModal(false); setShowDegenSubmenu(false); setShowGoVariants(false); }}
+                onClick={() => { setShowModeModal(false); setShowDegenSubmenu(false); setShowMultiplayerSubmenu(false); setShowGoVariants(false); }}
                 className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
               >
                 <Trash2 size={18} />
@@ -803,10 +878,10 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
               <div className="space-y-2.5" data-testid="go-variant-list">
                 <button
                   type="button"
-                  onClick={() => setShowGoVariants(false)}
+                  onClick={() => { setShowGoVariants(false); setShowMultiplayerSubmenu(true); }}
                   className="text-xs text-amber-400 hover:text-amber-300 mb-2 font-semibold flex items-center gap-1 cursor-pointer"
                 >
-                  ← Back to Modes
+                  ← Back to Multiplayer
                 </button>
                 {goVariants.map((v) => (
                   <div
@@ -827,6 +902,56 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                     <p className="text-xs text-slate-400 mt-1 leading-relaxed">{v.desc}</p>
                   </div>
                 ))}
+              </div>
+            ) : showMultiplayerSubmenu ? (
+              <div className="space-y-3" data-testid="multiplayer-submenu">
+                <div
+                  onClick={() => { setShowMultiplayerSubmenu(false); handleLaunchGoMode(); }}
+                  className="p-4 rounded-xl bg-amber-950/40 hover:bg-amber-900/60 border border-amber-500/50 hover:border-amber-400 transition-all cursor-pointer group shadow-lg"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-300 group-hover:scale-105 transition-transform shrink-0">
+                      <Smartphone size={20} />
+                    </div>
+                    <div className="flex-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-bold text-amber-200 group-hover:text-amber-100 transition-colors">
+                          GO Mode (Deckless Pass & Play)
+                        </span>
+                        <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
+                          1 Device <ChevronRight size={12} />
+                        </span>
+                      </div>
+                      <p className="text-xs text-amber-200/70 mt-1 leading-relaxed">
+                        Play home games on 1 phone without a physical deck — auto-dealt hole cards, pot tracking, and privacy protection.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  onClick={() => { setShowModeModal(false); setShowMultiplayerSubmenu(false); navigate('/club'); }}
+                  className="p-4 rounded-xl bg-sky-950/40 hover:bg-sky-900/50 border border-sky-500/50 hover:border-sky-400 transition-all cursor-pointer group shadow-lg"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-300 group-hover:scale-105 transition-transform shrink-0">
+                      <Globe size={20} />
+                    </div>
+                    <div className="flex-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-bold text-sky-100 group-hover:text-white transition-colors">
+                          Private Club Tables
+                        </span>
+                        <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30 flex items-center gap-1">
+                          Online <ChevronRight size={12} />
+                        </span>
+                      </div>
+                      <p className="text-xs text-sky-200/75 mt-1 leading-relaxed">
+                        Host or join real-time cash and tournament tables with a 6-character code, custom blind structures, buy-in approvals, and cashout settlement.
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </div>
             ) : !showDegenSubmenu ? (
               <div className="space-y-3">
@@ -855,30 +980,6 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                 </div>
 
                 <div
-                  onClick={handleLaunchGoMode}
-                  className="p-4 rounded-xl bg-amber-950/40 hover:bg-amber-900/60 border border-amber-500/50 hover:border-amber-400 transition-all cursor-pointer group shadow-lg"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-300 group-hover:scale-105 transition-transform shrink-0">
-                      <Smartphone size={20} />
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-bold text-amber-200 group-hover:text-amber-100 transition-colors">
-                          GO Mode (Deckless Pass & Play)
-                        </span>
-                        <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                          1 Device
-                        </span>
-                      </div>
-                      <p className="text-xs text-amber-200/70 mt-1 leading-relaxed">
-                        Play home games on 1 phone without a physical deck — auto-dealt hole cards, pot tracking, and privacy protection.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div
                   onClick={() => setShowDegenSubmenu(true)}
                   className="p-4 rounded-xl bg-amber-950/30 hover:bg-amber-900/40 border border-amber-600/40 hover:border-amber-400 transition-all cursor-pointer group shadow"
                 >
@@ -897,30 +998,6 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                       </div>
                       <p className="text-xs text-amber-200/70 mt-1 leading-relaxed">
                         Play wild NLH variants: 2nd Best, Win the Button, Deuces Wild, plus More Cards, Bomb Pots, Extra Information, Mandatory Action, and All-In or Fold games!
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  onClick={() => navigate('/bots')}
-                  className="p-4 rounded-xl bg-slate-800/50 hover:bg-slate-800/80 border border-slate-600/50 hover:border-emerald-500/60 transition-all cursor-pointer group shadow"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-300 group-hover:scale-105 transition-transform shrink-0">
-                      <Bot size={20} />
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-bold text-slate-100 group-hover:text-white transition-colors">
-                          Play Bots
-                        </span>
-                        <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
-                          Solo <ChevronRight size={12} />
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                        Practice heads-up to 10-max against bots — pick a difficulty, a playstyle, a starting stack and a blind speed.
                       </p>
                     </div>
                   </div>

@@ -3,61 +3,102 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Owner-only collections: you can only read your own docs, and only
-    // write docs stamped with your own uid. Covers the per-account mirrors
-    // written by cloudSync.js.
-    match /bots_sessions/{docId} {
-      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create, update: if request.auth != null
-        && request.resource.data.userId == request.auth.uid;
-      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
-    }
-    match /bot_profiles/{docId} {
-      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create, update: if request.auth != null
-        && request.resource.data.userId == request.auth.uid;
-      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
-    }
-    match /saved_structures/{docId} {
-      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create, update: if request.auth != null
-        && request.resource.data.userId == request.auth.uid;
-      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
-    }
-    match /mtt_tournaments/{docId} {
-      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create, update: if request.auth != null
-        && request.resource.data.userId == request.auth.uid;
-      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
     }
 
-    // Saved / live sessions: any signed-in user may read one by its share
-    // code (TV view, opening a friend's shared game), but only the owner
-    // may create, update or delete it.
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCustomRange(data) {
+      return data.keys().hasAll(['id', 'userId', 'name', 'category', 'position', 'stackDepth', 'actionsJson', 'gridJson', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'userEmail', 'name', 'category', 'position', 'stackDepth', 'spotLabel', 'actionsJson', 'gridJson', 'updatedAt'])
+        && isValidId(data.id)
+        && data.userId is string && data.userId.size() <= 128 && data.userId == request.auth.uid
+        && (!('userEmail' in data) || data.userEmail == null || (data.userEmail is string && data.userEmail.size() <= 200))
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.category in ['rfi', 'vs_open', 'bb_defense', 'vs_3bet', 'icm', 'custom']
+        && data.position is string && data.position.size() >= 1 && data.position.size() <= 20
+        && data.stackDepth is number && data.stackDepth >= 1 && data.stackDepth <= 5000
+        && (!('spotLabel' in data) || data.spotLabel == null || (data.spotLabel is string && data.spotLabel.size() <= 120))
+        && data.actionsJson is string && data.actionsJson.size() >= 2 && data.actionsJson.size() <= 1000
+        && data.gridJson is string && data.gridJson.size() >= 2 && data.gridJson.size() <= 12000
+        && data.updatedAt is number;
+    }
+
+    // Owner-only collections for per-account mirrors written by cloudSync.js
+    match /bots_sessions/{docId} {
+      allow read: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create, update: if isSignedIn() && incoming().userId == request.auth.uid;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+    match /bot_profiles/{docId} {
+      allow read: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create, update: if isSignedIn() && incoming().userId == request.auth.uid;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+    match /saved_structures/{docId} {
+      allow read: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create, update: if isSignedIn() && incoming().userId == request.auth.uid;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+    match /mtt_tournaments/{docId} {
+      allow read: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create, update: if isSignedIn() && incoming().userId == request.auth.uid;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // Hardened owner-only rules for custom GTO preflop ranges
+    match /custom_ranges/{rangeId} {
+      allow get: if isSignedIn() && isValidId(rangeId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(rangeId)
+        && isValidCustomRange(incoming())
+        && incoming().id == rangeId;
+      allow update: if isSignedIn()
+        && isValidId(rangeId)
+        && existing().userId == request.auth.uid
+        && isValidCustomRange(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'position', 'stackDepth', 'spotLabel', 'actionsJson', 'gridJson', 'updatedAt', 'userEmail']);
+      allow delete: if isSignedIn() && isValidId(rangeId) && existing().userId == request.auth.uid;
+    }
+
+    // Saved / live sessions: any signed-in user may read one by share code,
+    // only the owner may create, update or delete it.
     match /saved_sessions/{docId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null
-        && request.resource.data.userId == request.auth.uid;
-      allow update: if request.auth != null
-        && resource.data.userId == request.auth.uid
-        && request.resource.data.userId == request.auth.uid;
-      allow delete: if request.auth != null
-        && resource.data.userId == request.auth.uid;
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && incoming().userId == request.auth.uid;
+      allow update: if isSignedIn()
+        && existing().userId == request.auth.uid
+        && incoming().userId == request.auth.uid;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
     }
 
     // Completed sessions rules
     match /completed_sessions/{sessionId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isSignedIn();
     }
 
     // Hand histories rules
     match /hand_histories/{historyId} {
-      allow read, write: if request.auth != null;
-    }
-
-    // Default deny for all other collections
-    match /{document=**} {
-      allow read, write: if false;
+      allow read, write: if isSignedIn();
     }
   }
 }

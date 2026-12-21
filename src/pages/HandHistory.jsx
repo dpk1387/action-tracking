@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, FileSpreadsheet, Loader2, ExternalLink } from 'lucide-react';
+import { ArrowLeft, FileSpreadsheet, Loader2, ExternalLink, Download, Activity } from 'lucide-react';
 import { useSession } from '@/lib/sessionStore';
 import HandHistoryCard from '@/components/poker/HandHistoryCard';
 import StackGraph from '@/components/poker/StackGraph';
+import HandReplayerModal from '@/components/poker/HandReplayerModal';
+import LeakAnalyticsPanel from '@/components/poker/LeakAnalyticsPanel';
 import { exportHandsToGoogleSheet, exportHandsToCSV, exportHandsToXlsx } from '@/lib/googleSheetsExport';
 import { downloadPokerStarsTxt } from '@/lib/pokerStarsExport';
-import { Download } from 'lucide-react';
 
 export default function HandHistory() {
   const session = useSession();
@@ -16,6 +17,8 @@ export default function HandHistory() {
   const [exportUrl, setExportUrl] = useState(null);
   const [sheetTitle, setSheetTitle] = useState('');
   const [error, setError] = useState('');
+  const [replayIndex, setReplayIndex] = useState(null);
+  const [showLeaks, setShowLeaks] = useState(false);
 
   const handleExport = async () => {
     if (!hands.length || exporting) return;
@@ -96,6 +99,17 @@ export default function HandHistory() {
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <button
+              type="button"
+              onClick={() => setShowLeaks((v) => !v)}
+              disabled={!hands.length}
+              className={`rounded-lg text-sm px-3.5 py-2 font-bold flex items-center gap-2 disabled:opacity-40 cursor-pointer shadow transition-colors ${
+                showLeaks ? 'bg-emerald-600 text-white' : 'bg-[#1f2630] hover:bg-[#2a3340] border border-slate-700 text-emerald-300'
+              }`}
+            >
+              <Activity size={16} />
+              {showLeaks ? 'Show Hands' : 'Leak Finder'}
+            </button>
+            <button
               onClick={handleExportTxt}
               disabled={!hands.length}
               title="Download a PokerStars-format .txt hand history"
@@ -152,13 +166,30 @@ export default function HandHistory() {
         )}
         {hands.length === 0 ? (
           <div className="text-slate-400 text-sm">No hands played yet in this session.</div>
+        ) : showLeaks ? (
+          <LeakAnalyticsPanel clubHands={hands} title="Session Leak Finder" />
         ) : (
           <div className="space-y-4">
             <StackGraph hands={hands} unit={unit} currency={session.config?.currency || session.hand?.currency || ''} />
-            {[...hands].reverse().map((h) => <HandHistoryCard key={h.handNumber} h={h} displayUnit={unit} hideAmounts={Boolean(session.hideAmounts)} />)}
+            {[...hands].reverse().map((h, idx, revList) => (
+              <HandHistoryCard
+                key={h.handNumber}
+                h={h}
+                displayUnit={unit}
+                hideAmounts={Boolean(session.hideAmounts)}
+                onReplay={() => setReplayIndex({ list: revList, index: idx })}
+              />
+            ))}
           </div>
         )}
       </div>
+      {replayIndex && (
+        <HandReplayerModal
+          hands={replayIndex.list}
+          initialIndex={replayIndex.index}
+          onClose={() => setReplayIndex(null)}
+        />
+      )}
     </div>
   );
 }

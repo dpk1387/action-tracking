@@ -138,45 +138,58 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
     : `Straddle ${money(straddleAmt, cur)}`;
 
 
-  const handleKeypadPress = (key) => {
+  const applyRecorderKeypadKey = (prev, key) => {
+    const s = String(prev || '');
     if (key === '⌫') {
-      setAmount((prev) => (prev ? prev.slice(0, -1) : ''));
-      return;
+      return s ? s.slice(0, -1) : '';
     }
     if (key === '.') {
-      setAmount((prev) => {
-        if (!prev) return '0.';
-        if (prev.includes('.')) return prev;
-        return prev + '.';
-      });
-      return;
+      if (/[KMB]$/i.test(s)) return s;
+      if (!s) return '0.';
+      if (s.includes('.')) return s;
+      return s + '.';
     }
     if (key === 'K') {
       // Cycle the multiplier suffix: none -> K -> M -> B -> K ...
-      setAmount((prev) => {
-        if (!prev) return prev;
-        const m = prev.match(/^(.*?)([KMB])?$/);
-        const base = m[1];
-        if (!base) return prev;
-        const suf = m[2] || '';
-        const next = suf === '' ? 'K' : suf === 'K' ? 'M' : suf === 'M' ? 'B' : 'K';
-        return base + next;
-      });
-      return;
+      if (!s || s === '.') return s;
+      const m = s.match(/^(.*?)([KMB])?$/i);
+      const base = m?.[1];
+      if (!base) return s;
+      const suf = (m[2] || '').toUpperCase();
+      const next = suf === '' ? 'K' : suf === 'K' ? 'M' : suf === 'M' ? 'B' : 'K';
+      return base + next;
     }
     if (key === 'M' || key === 'B') {
       // M = million, B = billion when the box already has something in it
       // (an empty box is handled by the keyboard M shortcut = min-raise).
-      const suffix = key;
-      setAmount((prev) => {
-        if (!prev) return prev;
-        const base = prev.replace(/[KMB]$/i, '');
-        if (!base) return prev;
-        return base + suffix;
-      });
-      return;
+      if (!s || s === '.') return s;
+      const base = s.replace(/[KMB]$/i, '');
+      if (!base) return s;
+      return base + key;
     }
-    setAmount((prev) => prev + key);
+    if (/[KMB]$/i.test(s)) {
+      const base = s.slice(0, -1);
+      const suf = s.slice(-1);
+      if (base === '0') return (key === '0' ? '0' : key) + suf;
+      return base + key + suf;
+    }
+    if (s === '0') return key === '0' ? '0' : key;
+    return s + key;
+  };
+
+  const wouldKeypadExceedStack = (current, key) => {
+    if (key === '⌫') return false;
+    const nextStr = applyRecorderKeypadKey(current, key);
+    const parsed = parseAmount(nextStr);
+    if (parsed == null) return false;
+    return parsed > maxTotalCommitment + 1e-9;
+  };
+
+  const handleKeypadPress = (key) => {
+    setAmount((prev) => {
+      if (wouldKeypadExceedStack(prev, key)) return prev;
+      return applyRecorderKeypadKey(prev, key);
+    });
   };
 
   const submitRaise = () => {
@@ -806,7 +819,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
         <div className="grid grid-cols-2 gap-1.5">
           <button
             onClick={handleFold}
-            className="rounded-lg bg-[#2a2f37] hover:bg-[#363c45] text-white text-xs sm:text-sm px-2 sm:px-3 py-2 min-h-[38px] transition-colors flex items-center justify-center whitespace-nowrap cursor-pointer"
+            className="rounded-xl sm:rounded-lg bg-[#2a2f37] hover:bg-[#363c45] active:scale-[0.97] text-white text-sm sm:text-sm font-semibold px-2.5 sm:px-3 py-2 min-h-[44px] sm:min-h-[38px] transition-all flex items-center justify-center whitespace-nowrap cursor-pointer"
           >
             <span className="truncate">Fold</span>
             <KeyBadge label="F" />
@@ -815,7 +828,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
             onClick={submitAllin}
             disabled={!!mandatoryBlock}
             title={mandatoryBlock ? mandatoryBlock.reason : ''}
-            className="rounded-lg bg-[#c94c4c] hover:bg-[#d95959] text-white text-xs sm:text-sm px-2.5 sm:px-3 py-2 min-h-[38px] disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer whitespace-nowrap tabular-nums"
+            className="rounded-xl sm:rounded-lg bg-[#c94c4c] hover:bg-[#d95959] active:scale-[0.97] text-white text-sm font-semibold px-2.5 sm:px-3 py-2 min-h-[44px] sm:min-h-[38px] disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer whitespace-nowrap tabular-nums transition-all"
           >
             <span className="truncate">{allinLabel}</span>
             <KeyBadge label="⇧A" />
@@ -827,7 +840,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
           <div className={`grid ${row1GridClass} gap-1.5 mb-1.5`}>
             <button
               onClick={handleFold}
-              className={`rounded-lg text-white text-xs sm:text-sm px-2 sm:px-3 py-2 min-h-[38px] transition-colors flex items-center justify-center whitespace-nowrap cursor-pointer ${
+              className={`rounded-xl sm:rounded-lg text-white text-xs sm:text-sm font-semibold px-2 sm:px-3 py-2 min-h-[44px] sm:min-h-[38px] active:scale-[0.97] transition-all flex items-center justify-center whitespace-nowrap cursor-pointer ${
                 canCheck && muckArmed
                   ? 'bg-[#c94c4c] hover:bg-[#d95959]'
                   : canCheck
@@ -842,7 +855,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
             {canCheck ? (
               <button
                 onClick={() => onAction('check')}
-                className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-xs sm:text-sm px-2 sm:px-3 py-2 min-h-[38px] font-normal flex items-center justify-center shadow cursor-pointer whitespace-nowrap"
+                className="rounded-xl sm:rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] active:scale-[0.97] text-white text-xs sm:text-sm font-semibold sm:font-normal px-2 sm:px-3 py-2 min-h-[44px] sm:min-h-[38px] flex items-center justify-center shadow cursor-pointer whitespace-nowrap transition-all"
               >
                 <span>Check</span>
                 <KeyBadge label="C" />
@@ -852,7 +865,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
                 onClick={() => onAction('call')}
                 disabled={disableCall}
                 title={mandatoryBlock ? mandatoryBlock.reason : ''}
-                className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-xs sm:text-sm px-2 sm:px-3 py-2 min-h-[38px] font-normal disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center shadow cursor-pointer whitespace-nowrap tabular-nums"
+                className="rounded-xl sm:rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] active:scale-[0.97] text-white text-xs sm:text-sm font-semibold sm:font-normal px-2 sm:px-3 py-2 min-h-[44px] sm:min-h-[38px] disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center shadow cursor-pointer whitespace-nowrap tabular-nums transition-all"
               >
                 <span className="truncate">{callLabel}</span>
                 <KeyBadge label="C" />
@@ -862,7 +875,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
             {showFlRaise && (
               <button
                 onClick={() => onAction(isBet ? 'bet' : 'raise', flRaiseTo)}
-                className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-xs sm:text-sm px-2 sm:px-3 py-2 min-h-[38px] flex items-center justify-center whitespace-nowrap cursor-pointer tabular-nums"
+                className="rounded-xl sm:rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] active:scale-[0.97] text-white text-xs sm:text-sm font-semibold sm:font-normal px-2 sm:px-3 py-2 min-h-[44px] sm:min-h-[38px] flex items-center justify-center whitespace-nowrap cursor-pointer tabular-nums transition-all"
               >
                 <span className="truncate">{flLabel}{flCap ? ' (capped)' : ''}</span>
                 <KeyBadge label="R" />
@@ -872,7 +885,7 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
             {!isFL && showMinRaise && (
               <button
                 onClick={submitMinRaise}
-                className={`${largeRow2 ? bpHidden + ' ' : ''}rounded-lg bg-[#3a4a3a] hover:bg-[#4a5a4a] text-white text-xs sm:text-sm px-2 sm:px-3 py-2 min-h-[38px] flex items-center justify-center cursor-pointer whitespace-nowrap tabular-nums`}
+                className={`${largeRow2 ? bpHidden + ' ' : ''}rounded-xl sm:rounded-lg bg-[#3a4a3a] hover:bg-[#4a5a4a] active:scale-[0.97] text-white text-xs sm:text-sm font-semibold sm:font-normal px-2 sm:px-3 py-2 min-h-[44px] sm:min-h-[38px] flex items-center justify-center cursor-pointer whitespace-nowrap tabular-nums transition-all`}
               >
                 <span className="truncate">{minRaiseLabel}</span>
                 <KeyBadge label="M" />
@@ -922,12 +935,12 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
                           }
                         }}
                         placeholder={isDesktop ? 'Chips (R)' : 'Chips'}
-                        className="flex-1 min-w-[52px] h-[38px] rounded-lg bg-[#15181d] border border-[#2a2f37] px-2 py-1.5 text-white text-sm tabular-nums"
+                        className="flex-1 min-w-[52px] h-[44px] sm:h-[38px] rounded-xl sm:rounded-lg bg-[#15181d] border border-[#2a2f37] px-2.5 py-1.5 text-white text-sm tabular-nums"
                       />
                       <button
                         onClick={submitRaise}
                         disabled={overLimit}
-                        className="rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-xs sm:text-sm px-2.5 sm:px-3 py-2 min-h-[38px] disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer whitespace-nowrap shrink-0"
+                        className="rounded-xl sm:rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] active:scale-[0.97] text-white text-xs sm:text-sm font-semibold sm:font-normal px-3 py-2 min-h-[44px] sm:min-h-[38px] disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer whitespace-nowrap shrink-0 transition-all"
                       >
                         <span>{isBet ? 'Bet' : 'Raise'}</span>
                         <KeyBadge label="R" />
@@ -971,7 +984,12 @@ export default function ActionRecorder({ hand, onAction, onUndo, canUndo = false
                   [0-7] / [8 9 . K ⌫]; cash rows are [0-6] / [7 8 9 . ⌫]. */}
               {showRaiseControls && (
                 <div className={`pt-0.5 ${bpHidden}`}>
-                  <BetKeypadGrid onKey={handleKeypadPress} cash={!isTourney} decimalDisabled={amount.includes('.')} />
+                  <BetKeypadGrid
+                    onKey={handleKeypadPress}
+                    cash={!isTourney}
+                    decimalDisabled={amount.includes('.') || /[KMB]$/i.test(amount)}
+                    isKeyDisabled={(key) => wouldKeypadExceedStack(amount, key)}
+                  />
                 </div>
               )}
             </div>

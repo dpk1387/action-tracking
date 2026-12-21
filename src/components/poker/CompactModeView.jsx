@@ -230,36 +230,50 @@ export default function CompactModeView({
   };
   const minRaiseLabel = `Min ${money(minRaise, cur)}`;
 
+  const applyCompactKeypadKey = (prev, key) => {
+    const s = String(prev || '');
+    if (key === '⌫') {
+      return s.slice(0, -1);
+    }
+    if (key === 'C') {
+      return '';
+    }
+    if (key === 'K' || key === 'M' || key === 'B') {
+      if (!s || s === '.') return s;
+      if (/[kmbKMB]$/.test(s)) {
+        return s.slice(0, -1) + key;
+      }
+      return s + key;
+    }
+    if (key === '.') {
+      if (/[kmbKMB]$/.test(s)) return s;
+      if (s.includes('.')) return s;
+      return s === '' ? '0.' : s + '.';
+    }
+    // Digit 0-9: if suffix K/M already present, insert before suffix
+    if (/[kmbKMB]$/.test(s)) {
+      const prefix = s.slice(0, -1);
+      const suffix = s.slice(-1);
+      if (prefix === '0') return (key === '0' ? '0' : key) + suffix;
+      return prefix + key + suffix;
+    }
+    if (s === '0') return key === '0' ? '0' : key;
+    return s + key;
+  };
+
+  const wouldKeypadExceedStack = (current, key) => {
+    if (key === '⌫' || key === 'C') return false;
+    const nextStr = applyCompactKeypadKey(current, key);
+    const parsed = parseAmount(nextStr);
+    if (parsed == null) return false;
+    return parsed > maxTotalCommitment + 1e-9;
+  };
+
   const handleKeypadKey = (key) => {
     if (!canRaise || mustAllinToCall || ootPassiveBound) return;
     setRaiseAmount((prev) => {
-      const s = String(prev || '');
-      if (key === '⌫') {
-        return s.slice(0, -1);
-      }
-      if (key === 'C') {
-        return '';
-      }
-      if (key === 'K' || key === 'M' || key === 'B') {
-        if (!s || s === '.') return s;
-        if (/[kmbKMB]$/.test(s)) {
-          return s.slice(0, -1) + key;
-        }
-        return s + key;
-      }
-      if (key === '.') {
-        if (/[kmbKMB]$/.test(s)) return s;
-        if (s.includes('.')) return s;
-        return s === '' ? '0.' : s + '.';
-      }
-      // Digit 0-9: if suffix K/M already present, insert before suffix or ignore after suffix
-      if (/[kmbKMB]$/.test(s)) {
-        const prefix = s.slice(0, -1);
-        const suffix = s.slice(-1);
-        return prefix + key + suffix;
-      }
-      if (s === '0') return key === '0' ? '0' : key;
-      return s + key;
+      if (wouldKeypadExceedStack(prev, key)) return prev;
+      return applyCompactKeypadKey(prev, key);
     });
   };
 
@@ -1520,6 +1534,8 @@ export default function CompactModeView({
                   <BetKeypadGrid
                     onKey={handleKeypadKey}
                     disabled={!canRaise || mustAllinToCall || ootPassiveBound}
+                    decimalDisabled={raiseAmount.includes('.') || /[kmbKMB]$/.test(raiseAmount)}
+                    isKeyDisabled={(key) => wouldKeypadExceedStack(raiseAmount, key)}
                   />
                   <button
                     type="button"

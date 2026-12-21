@@ -5,7 +5,26 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      {
+        name: 'disable-vite-hmr-client-connect',
+        apply: 'serve',
+        transform(code, id) {
+          if (id.includes('/vite/dist/client/client.mjs') || id.endsWith('/@vite/client')) {
+            return {
+              code: code.replace(
+                'transport.connect(createHMRHandler(handleMessage));',
+                '/* HMR disabled: skip WebSocket connection */'
+              ),
+              map: null,
+            };
+          }
+          return null;
+        },
+      },
+    ],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
@@ -16,6 +35,7 @@ export default defineConfig(() => {
       port: 3000,
       allowedHosts: true as const,
       hmr: false,
+      ws: false,
     },
   };
 });

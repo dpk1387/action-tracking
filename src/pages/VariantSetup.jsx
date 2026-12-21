@@ -84,10 +84,17 @@ export default function VariantSetup() {
       killType: killType === 'half' ? 'half' : 'kill',
     };
 
+    const freshNitStart = standUp && !sg.standUp;
     sessionStore.set((prev) => ({
       ...prev,
       config: { ...prev.config, ...patch },
-      hand: prev.hand ? { ...prev.hand, ...patch } : null,
+      hand: prev.hand
+        ? {
+            ...prev.hand,
+            ...patch,
+            ...(freshNitStart ? { wonPots: [] } : {}),
+          }
+        : null,
     }));
 
     setSavedSuccess(true);
@@ -338,29 +345,46 @@ export default function VariantSetup() {
 
         {/* Stand Up / Nit Game */}
         <div className="rounded-xl border border-[#2a2f37] bg-[#1e2227] p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-amber-400">Stand Up (Nit Game)</h2>
-            <input
-              type="checkbox"
-              checked={standUp}
-              onChange={(e) => setStandUp(e.target.checked)}
-              className="w-4 h-4 accent-[#4a5a4a]"
-            />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-amber-400">Stand Up (Nit Game)</h2>
+              <div className="text-xs text-slate-400 mt-0.5">
+                Status:{' '}
+                <span className={standUp ? 'text-emerald-400 font-semibold' : 'text-slate-300 font-semibold'}>
+                  {standUp ? 'Active' : 'Not Running'}
+                </span>
+              </div>
+            </div>
+            {standUp ? (
+              <button
+                type="button"
+                onClick={() => setStandUp(false)}
+                className="px-3.5 py-2 rounded-lg bg-rose-950/70 hover:bg-rose-900 border border-rose-600/50 text-rose-200 text-xs font-bold cursor-pointer transition-colors"
+              >
+                End Nit Game
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setStandUp(true)}
+                className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold cursor-pointer transition-colors shadow"
+              >
+                Start Nit Game
+              </button>
+            )}
           </div>
           <p className="text-xs text-slate-400">
-            All players stand up. When a player wins a pot, they get to sit down. The last remaining player standing (the "Nit") pays a penalty to everyone else!
+            All players stand up. When a player wins a pot, they sit down. Once one remaining Nit pays everyone else, the Nit game ends automatically — click Start Nit Game whenever you want to run it again.
           </p>
-          {standUp && (
-            <div className="pt-2">
-              <label className="text-xs text-slate-400 block mb-1">Nit Penalty Amount (per player)</label>
-              <input
-                type="number"
-                value={standUpPenalty}
-                onChange={(e) => setStandUpPenalty(e.target.value)}
-                className="w-36 rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm"
-              />
-            </div>
-          )}
+          <div className="pt-1">
+            <label className="text-xs text-slate-400 block mb-1">Nit Penalty Amount (per player)</label>
+            <input
+              type="number"
+              value={standUpPenalty}
+              onChange={(e) => setStandUpPenalty(e.target.value)}
+              className="w-36 rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm"
+            />
+          </div>
         </div>
 
         <div className="flex justify-end pt-2 pb-8">

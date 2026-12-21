@@ -1,10 +1,11 @@
 # Interface Overview
 
 ## Home screen
-- **Start Poker** — choose Action Tracker, GO Mode, Degen Variants, or Play Bots.
+- **Start Poker** — choose Action Tracker, **Multiplayer** (GO Mode or Private Club Tables), Degen Variants, or Play Bots.
 - **Tournament Director** — open the clock, or the tournament manager if events already exist.
+- **Calculators & Tools** — open poker math calculators, equity/Nash tools, setup utilities, and the **GTO Range Trainer**.
 - Tabs: **In Progress**, **Complete Sessions**, **Bot Sessions**, **Hand Histories**.
-- Signed-in users see cloud sessions synced to their account; guests see local ones. Signing in saves data to your account (an owner-scoped cloud mirror of the local stores) instead of keeping it only in this browser.
+- Signed-in users see cloud sessions synced to their account (and the greeting uses your first name); guests see local ones. Signing in saves data to your account (an owner-scoped cloud mirror of the local stores) instead of keeping it only in this browser.
 
 ## Action Tracker table
 Top toolbar:

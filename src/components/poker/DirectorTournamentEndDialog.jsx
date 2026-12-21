@@ -1,6 +1,6 @@
 import React from 'react';
 import { Trophy, Award, Home, RotateCcw, X, Users, DollarSign } from 'lucide-react';
-import { getOrdinalSuffix } from '@/lib/payoutEngine';
+import { formatPrizeAmount, getOrdinalSuffix } from '@/lib/payoutEngine';
 
 export default function DirectorTournamentEndDialog({
   isOpen,
@@ -61,13 +61,13 @@ export default function DirectorTournamentEndDialog({
             {winnerName}
           </h1>
           <div className="text-sm font-semibold text-amber-300 font-mono mt-1">
-            Champion · {currency}{firstPlacePayout.toLocaleString()}
+            Champion · {currency}{formatPrizeAmount(firstPlacePayout)}
           </div>
 
           <div className="flex items-center justify-center gap-4 mt-4 text-xs text-slate-400 font-mono">
             <span>Total Field: {totalEntries} Entries</span>
             <span>·</span>
-            <span>Prize Pool: {currency}{totalPool.toLocaleString()}</span>
+            <span>Prize Pool: {currency}{formatPrizeAmount(totalPool)}</span>
           </div>
         </div>
 
@@ -103,7 +103,7 @@ export default function DirectorTournamentEndDialog({
                 <div className="text-right">
                   {s.payout > 0 ? (
                     <span className="font-bold text-emerald-400">
-                      {currency}{s.payout.toLocaleString()}
+                      {currency}{formatPrizeAmount(s.payout)}
                     </span>
                   ) : (
                     <span className="text-slate-600">-</span>

@@ -6,6 +6,13 @@ import { parseAmount } from './poker';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './firebaseClient';
 import { cloudUpsert, cloudFetchMine } from './cloudSync';
+import {
+  sanitizeSeatsPerTable,
+  assignRandomSeats,
+  rebalanceTables,
+  movePlayerToSeat,
+  assignSinglePlayerSeat,
+} from './tdSeating';
 
 function isBreak(lvl) {
   if (!lvl) return false;
@@ -109,6 +116,12 @@ export const defaultMTT = () => {
     payoutConfig,
     payouts,
     eliminations: [],
+    seating: {
+      seatsPerTable: 9,
+      assignments: {},
+      moves: [],
+      updatedAt: 0,
+    },
     clock: {
       level: 0,
       secondsLeft: 900,
@@ -422,6 +435,8 @@ export const mttStore = {
       players: roster,
       splitSimultaneousTies: !!splitSimultaneousTies,
       payoutConfig: cfg,
+      payoutSteepness: data.payoutSteepness != null ? Number(data.payoutSteepness) : 50,
+      payoutSteepnessScale: data.payoutSteepnessScale || (data.payoutSteepness != null ? undefined : 'linear100'),
       payouts,
       eliminations: [],
       clock: {
@@ -732,17 +747,50 @@ export const mttStore = {
       splitSimultaneousTies: state.splitSimultaneousTies,
     });
 
+    const nextPlayers = [...(state.players || []), newPlayer];
+    let nextSeating = state.seating;
+    let seatInfo = null;
+    if (state.seating?.assignments && Object.keys(state.seating.assignments).length > 0) {
+      const seated = assignSinglePlayerSeat(
+        state.seating.assignments,
+        newPlayer.id,
+        nextPlayers,
+        state.seating.seatsPerTable || 9
+      );
+      seatInfo = seated.seatInfo;
+      nextSeating = {
+        ...state.seating,
+        assignments: seated.assignments,
+        moves: [
+          {
+            id: `mv_${Date.now()}_lr`,
+            playerId: String(newPlayer.id),
+            playerName: newPlayer.name,
+            fromTable: null,
+            fromSeat: null,
+            toTable: seatInfo.table,
+            toSeat: seatInfo.seat,
+            reason: 'Late reg',
+            timestamp: Date.now(),
+          },
+          ...(state.seating.moves || []),
+        ].slice(0, 30),
+        updatedAt: Date.now(),
+      };
+    }
+
     state = {
       ...state,
       totalPlayers: newTotalPlayers,
       remainingPlayers: newRemaining,
       totalChips: newChips,
       totalPrizePool: newPrizePool,
-      players: [...(state.players || []), newPlayer],
+      players: nextPlayers,
       payouts: newPayouts,
+      seating: nextSeating,
     };
     emit();
-    return { success: true, player: newPlayer };
+    return { success: true, player: newPlayer, seatInfo };
   },
 
   /**
@@ -901,6 +949,8 @@ export const mttStore = {
       players: roster,
       splitSimultaneousTies,
       payoutConfig,
+      payoutSteepness: updates.payoutSteepness != null ? Number(updates.payoutSteepness) : state.payoutSteepness,
+      payoutSteepnessScale: updates.payoutSteepnessScale || state.payoutSteepnessScale,
       payouts,
       lateRegEnabled,
       lateRegLevel,
@@ -1062,6 +1112,86 @@ export const mttStore = {
         }
       }
     }
+    emit();
+  },
+
+  setSeatsPerTable: (seatsPerTable) => {
+    const clean = sanitizeSeatsPerTable(seatsPerTable);
+    const prev = state.seating || { seatsPerTable: 9, assignments: {}, moves: [], updatedAt: 0 };
+    state = {
+      ...state,
+      seating: {
+        ...prev,
+        seatsPerTable: clean,
+        updatedAt: Date.now(),
+      },
+    };
+    emit();
+  },
+
+  randomizeSeating: (seatsPerTable) => {
+    const prev = state.seating || { seatsPerTable: 9, assignments: {}, moves: [], updatedAt: 0 };
+    const cleanSeats = sanitizeSeatsPerTable(seatsPerTable ?? prev.seatsPerTable);
+    const result = assignRandomSeats(state.players || [], cleanSeats);
+    state = {
+      ...state,
+      tablesCount: result.tablesCount,
+      seating: {
+        seatsPerTable: cleanSeats,
+        assignments: result.assignments,
+        moves: [],
+        updatedAt: Date.now(),
+      },
+    };
+    emit();
+    return result;
+  },
+
+  rebalanceSeating: (seatsPerTable) => {
+    const prev = state.seating || { seatsPerTable: 9, assignments: {}, moves: [], updatedAt: 0 };
+    const cleanSeats = sanitizeSeatsPerTable(seatsPerTable ?? prev.seatsPerTable);
+    const result = rebalanceTables(state.players || [], prev.assignments || {}, cleanSeats);
+    state = {
+      ...state,
+      tablesCount: result.tablesCount,
+      seating: {
+        seatsPerTable: cleanSeats,
+        assignments: result.assignments,
+        moves: [...(result.moves || []), ...(prev.moves || [])].slice(0, 30),
+        updatedAt: Date.now(),
+      },
+    };
+    emit();
+    return result;
+  },
+
+  movePlayerSeat: (playerId, toTable, toSeat) => {
+    const prev = state.seating || { seatsPerTable: 9, assignments: {}, moves: [], updatedAt: 0 };
+    const result = movePlayerToSeat(prev.assignments || {}, playerId, toTable, toSeat, state.players || []);
+    state = {
+      ...state,
+      tablesCount: result.tablesCount,
+      seating: {
+        ...prev,
+        assignments: result.assignments,
+        moves: [...(result.moves || []), ...(prev.moves || [])].slice(0, 30),
+        updatedAt: Date.now(),
+      },
+    };
+    emit();
+    return result;
+  },
+
+  clearSeatingMoves: () => {
+    const prev = state.seating || { seatsPerTable: 9, assignments: {}, moves: [], updatedAt: 0 };
+    state = {
+      ...state,
+      seating: {
+        ...prev,
+        moves: [],
+        updatedAt: Date.now(),
+      },
+    };
     emit();
   },
 
