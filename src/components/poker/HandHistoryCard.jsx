@@ -1,27 +1,47 @@
 import React, { useState } from 'react';
-import { Play } from 'lucide-react';
-import { money, SUIT_SYMBOL, SUIT_RED, rankDisplay } from '@/lib/poker';
+import { Play, Share2, Check, Loader2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { money, SUIT_SYMBOL, SUIT_RED, rankDisplay, indianPokerRankDisplay } from '@/lib/poker';
 import { sortGoHoleCards } from '@/lib/goMode';
 import { shouldResolveEffectiveActions, resolveEffectiveOnlineActions } from '@/lib/googleSheetsExport';
 import HandReplayerModal from '@/components/poker/HandReplayerModal';
+import { shareHandClip } from '@/lib/shareHandClip';
 
 const STREETS = ['preflop', 'flop', 'turn', 'river'];
 
-function MiniCard({ card }) {
+function MiniCard({ card, hand }) {
   if (card.hidden) return (
     <span className="inline-flex items-center justify-center w-6 h-8 rounded bg-[#3a4a3a] border border-[#4a5a4a] text-[11px] text-[#7fae7f] mr-0.5">?</span>
   );
-  const red = SUIT_RED[card.suit];
+  const red = card.suit === 'r' || SUIT_RED[card.suit];
+  const label = hand ? indianPokerRankDisplay(card.rank, hand) : rankDisplay(card.rank);
   return (
     <span className={`inline-flex items-center justify-center w-6 h-8 rounded bg-slate-100 text-[11px] font-bold mr-0.5 shadow-sm ${red ? 'text-rose-600' : 'text-slate-900'}`}>
-      <strong className="font-bold">{rankDisplay(card.rank)}</strong>
-      <span className="suit-glyph">{SUIT_SYMBOL[card.suit]}</span>
+      <strong className="font-bold">{label}</strong>
+      {card.suit ? <span className="suit-glyph">{SUIT_SYMBOL[card.suit]}</span> : null}
     </span>
   );
 }
 
 export default function HandHistoryCard({ h, displayUnit = 'chips', isLive = false, hideAmounts = false, onReplay = null }) {
   const [localReplayOpen, setLocalReplayOpen] = useState(false);
+  const [shareStatus, setShareStatus] = useState({ busy: false, path: null, copied: false, error: '' });
+
+  const handleShareClip = async () => {
+    if (shareStatus.busy) return;
+    setShareStatus({ busy: true, path: null, copied: false, error: '' });
+    try {
+      const res = await shareHandClip({ hand: h });
+      if (!res.ok) {
+        setShareStatus({ busy: false, path: null, copied: false, error: res.error || 'Share failed' });
+      } else {
+        setShareStatus({ busy: false, path: res.path, copied: res.copied, error: '' });
+        setTimeout(() => setShareStatus((s) => (s.path === res.path ? { ...s, copied: false } : s)), 3500);
+      }
+    } catch {
+      setShareStatus({ busy: false, path: null, copied: false, error: 'Share failed' });
+    }
+  };
   const isBB = displayUnit === 'bb';
   const bb = Number(h.bigBlind) || 1;
   const fmtVal = (val) => {
@@ -76,13 +96,15 @@ export default function HandHistoryCard({ h, displayUnit = 'chips', isLive = fal
   if (commC.length >= 5) boardByStreetC.river = commC.slice(4, 5);
 
   const holeCardsMap = h.holeCards || h._holeCards || {};
+  const isIndianPoker = h.variant === 'indian_poker';
+  const streetsToShow = isIndianPoker ? ['preflop'] : STREETS;
   const isPermBombPot = (h.smallBlind === 0 && h.bigBlind === 0 && (h.bombPot || h.variant === 'bomb_pot' || h.variant === 'double_board_bomb_pot'))
     || h.variant === 'bomb_pot' || h.variant === 'double_board_bomb_pot';
 
   return (
     <div className="rounded-xl border border-[#2a2f37] bg-[#1e2227] p-4 shadow-md">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="font-semibold text-white">Hand #{h.handNumber}</div>
           <button
             type="button"
@@ -92,9 +114,35 @@ export default function HandHistoryCard({ h, displayUnit = 'chips', isLive = fal
           >
             <Play size={10} /> Replay
           </button>
+          <button
+            type="button"
+            onClick={handleShareClip}
+            disabled={shareStatus.busy}
+            className="px-2 py-0.5 rounded-md bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 text-[11px] font-semibold text-sky-300 inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-60"
+            title="Create a shareable replay link"
+          >
+            {shareStatus.busy ? <Loader2 size={10} className="animate-spin" /> : shareStatus.copied ? <Check size={10} /> : <Share2 size={10} />}
+            {shareStatus.copied ? 'Link Copied!' : 'Share'}
+          </button>
+          {shareStatus.path && (
+            <Link
+              to={shareStatus.path}
+              className="text-[11px] font-mono text-sky-300 hover:text-sky-200 underline"
+            >
+              Open Clip
+            </Link>
+          )}
+          {shareStatus.error && (
+            <span className="text-[10px] text-rose-400">{shareStatus.error}</span>
+          )}
         </div>
         <div className="text-xs text-slate-400">
-          {isPermBombPot ? (
+          {isIndianPoker ? (
+            <>
+              Indian Poker · Ante {money(h.anteAmount || 0, h.currency)}
+              {Number(h.rollOverPot) > 0 ? ` · Roll-over ${money(h.rollOverPot, h.currency)}` : ''}
+            </>
+          ) : isPermBombPot ? (
             <>
               Ante {money(h.bombAmount || h.anteAmount, h.currency)}
               {' · '}
@@ -156,7 +204,7 @@ export default function HandHistoryCard({ h, displayUnit = 'chips', isLive = fal
           <thead>
             <tr className="text-left text-[11px] text-slate-400 border-b border-[#2a2f37]">
               <th className="py-1.5 pr-2">Player</th>
-              {STREETS.map((s) => <th key={s} className="py-1.5 px-2 capitalize">{s}</th>)}
+              {streetsToShow.map((s) => <th key={s} className="py-1.5 px-2 capitalize">{isIndianPoker ? 'Action' : s}</th>)}
               <th className="py-1.5 px-2">Result</th>
             </tr>
           </thead>
@@ -172,7 +220,7 @@ export default function HandHistoryCard({ h, displayUnit = 'chips', isLive = fal
                       <span>{p.name}</span>
                       {pHoles.length > 0 && (
                         <span className="inline-flex items-center gap-0.5">
-                          {pHoles.map((c, ci) => <MiniCard key={ci} card={c} />)}
+                          {pHoles.map((c, ci) => <MiniCard key={ci} card={c} hand={h} />)}
                         </span>
                       )}
                     </div>
@@ -189,7 +237,7 @@ export default function HandHistoryCard({ h, displayUnit = 'chips', isLive = fal
                       <span>{isBB ? `${fmtVal(p.stack)} BB` : money(p.stack, cur)}</span>
                     </div>
                   </td>
-                    {STREETS.map((s) => (
+                    {streetsToShow.map((s) => (
                       <td key={s} className="py-1.5 px-2 text-slate-300 text-xs whitespace-nowrap">
                         {byStreet[s]?.[p.name] || <span className="text-slate-600">—</span>}
                       </td>

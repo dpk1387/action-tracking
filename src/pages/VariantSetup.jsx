@@ -177,7 +177,7 @@ export default function VariantSetup() {
               >
                 {Object.entries(VARIANTS).map(([k, v]) => (
                   <option key={k} value={k}>
-                    {v.label} ({v.holeSize} hole cards)
+                    {v.label} ({v.holeSize} hole {v.holeSize === 1 ? 'card' : 'cards'})
                   </option>
                 ))}
               </select>

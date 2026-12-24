@@ -1,9 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { X } from 'lucide-react';
-import { formatKM, isBombPotVariant, parseAmount } from '@/lib/poker';
+import { formatKM, isBombPotVariant, isIndianPokerVariant, parseAmount } from '@/lib/poker';
 
 export default function SetLevelDialog({ hand, onApply, onClose }) {
-  const isBomb = isBombPotVariant(hand?.variant) || (Number(hand?.smallBlind) === 0 && Number(hand?.bigBlind) === 0 && Boolean(hand?.bombPot));
+  const isBomb = isBombPotVariant(hand?.variant) || isIndianPokerVariant(hand?.variant) || (Number(hand?.smallBlind) === 0 && Number(hand?.bigBlind) === 0 && Boolean(hand?.bombPot));
   const schedule = hand?.blindSchedule || [];
   const segments = [];
   let levelCount = 0;

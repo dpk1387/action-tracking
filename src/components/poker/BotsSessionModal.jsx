@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
-import { Download, ExternalLink, FileSpreadsheet, Loader2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Activity, Download, ExternalLink, FileSpreadsheet, Loader2, Sparkles, X } from 'lucide-react';
 import HandHistoryCard from '@/components/poker/HandHistoryCard';
 import HandReplayerModal from '@/components/poker/HandReplayerModal';
+import LeakAnalyticsPanel from '@/components/poker/LeakAnalyticsPanel';
 import { computePlayerStats } from '@/lib/botStats';
 import { STYLE_SHORT } from '@/lib/bots';
 import { formatBotsSessionTitle } from '@/lib/botsSessionsStore';
@@ -37,12 +38,17 @@ function statText(key, stats) {
   return `${fmt01(v)}%`;
 }
 
-export default function BotsSessionModal({ session, onClose }) {
+export default function BotsSessionModal({ session, initialView = 'stats', onClose }) {
   const [unit, setUnit] = useState('chips');
   const [exporting, setExporting] = useState(false);
   const [exportResult, setExportResult] = useState(null);
   const [exportError, setExportError] = useState('');
   const [replayState, setReplayState] = useState(null);
+  const [activeView, setActiveView] = useState(initialView || 'stats');
+
+  useEffect(() => {
+    setActiveView(initialView || 'stats');
+  }, [initialView, session?.id]);
 
   const heroName = session?.heroName || 'You';
   const records = useMemo(() => session?.handRecords || [], [session?.handRecords]);
@@ -163,25 +169,61 @@ export default function BotsSessionModal({ session, onClose }) {
         </div>
 
         <div className="px-5 py-3 border-b border-slate-800/80 bg-[#0e1219] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 bg-[#181d26] p-1 rounded-xl border border-slate-700">
-            <button
-              type="button"
-              onClick={() => setUnit('chips')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                unit === 'chips' ? 'bg-amber-500 text-black shadow' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Chips
-            </button>
-            <button
-              type="button"
-              onClick={() => setUnit('bb')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                unit === 'bb' ? 'bg-amber-500 text-black shadow' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Big Blinds
-            </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="inline-flex items-center gap-1 bg-[#181d26] p-1 rounded-xl border border-slate-700">
+              <button
+                type="button"
+                onClick={() => setActiveView('stats')}
+                className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  activeView === 'stats' ? 'bg-slate-600 text-white shadow' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Stats &amp; Hands
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('leaks')}
+                disabled={records.length === 0}
+                className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-40 ${
+                  activeView === 'leaks' ? 'bg-emerald-600 text-white shadow' : 'text-emerald-300 hover:text-white'
+                }`}
+              >
+                <Activity size={13} /> Leak Finder
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('coach')}
+                disabled={records.length === 0}
+                className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-40 ${
+                  activeView === 'coach' ? 'bg-amber-500 text-black shadow' : 'text-amber-300 hover:text-white'
+                }`}
+              >
+                <Sparkles size={13} /> AI Coach
+              </button>
+            </div>
+
+            {activeView === 'stats' && (
+              <div className="flex items-center gap-1 bg-[#181d26] p-1 rounded-xl border border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setUnit('chips')}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    unit === 'chips' ? 'bg-amber-500 text-black shadow' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Chips
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUnit('bb')}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    unit === 'bb' ? 'bg-amber-500 text-black shadow' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Big Blinds
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
@@ -237,10 +279,20 @@ export default function BotsSessionModal({ session, onClose }) {
         )}
 
         <div className="p-5 space-y-5">
+          {activeView === 'leaks' || activeView === 'coach' ? (
+            <LeakAnalyticsPanel
+              clubHands={records}
+              defaultHeroName={heroName}
+              title={sessionTitle}
+              initialTab={activeView === 'coach' ? 'coach' : 'leaks'}
+              scopeOnly
+            />
+          ) : (
+          <>
           <div className="rounded-xl border border-slate-800 bg-[#1e2227] p-4">
             <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400 mb-3">Your stats</div>
             {stats.hands === 0 ? (
-              <p className="text-xs text-slate-500">No hands recorded in this session.</p>
+              <p className="text-xs text-slate-500">No hands recorded in this game.</p>
             ) : (
               <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-8 gap-2">
                 {STAT_ROWS.map((row) => (
@@ -313,6 +365,8 @@ export default function BotsSessionModal({ session, onClose }) {
               </div>
             )}
           </div>
+          </>
+          )}
         </div>
       </div>
       {replayState && (

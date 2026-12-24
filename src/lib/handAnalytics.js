@@ -2,7 +2,17 @@ import { computePlayerStats, pct, isAggressiveAction } from '@/lib/botStats';
 import { getHandHistories } from '@/lib/handHistoriesStore';
 import { getCompletedSessions } from '@/lib/completedSessionsStore';
 import { getBotsSessions, formatBotsSessionTitle } from '@/lib/botsSessionsStore';
-import { positionForSeat } from '@/lib/poker';
+import {
+  positionForSeat,
+  VARIANTS,
+  variantMeta,
+  isBombPotVariant,
+  isIndianPokerVariant,
+  isNoBoardVariant,
+  isPotLimitVariant,
+  isAllInOrFoldVariant,
+  indianPokerTopCardLabel,
+} from '@/lib/poker';
 
 const FORCED_TYPES = new Set(['sb', 'bb', 'bba', '3b', '4b', 'straddle', 'ante', 'btn_ante', 'kill']);
 
@@ -525,12 +535,569 @@ function resolveHeroNetInHand(hand, heroName) {
   return roundChip(won - invested);
 }
 
-/** Full statistical analysis, positional breakdown, notable hands, and automated leak diagnostics. */
-export function analyzePlayerLeaks(hands, heroName = 'You') {
-  const matching = (hands || []).filter((h) =>
+export const TABLE_SIZE_BUCKETS = [
+  { id: 'full', label: 'Full Ring', shortLabel: 'Full 7–9+', min: 7, max: 99 },
+  { id: 'sixmax', label: '6-Max', shortLabel: '6-Max', min: 5, max: 6 },
+  { id: 'shorthanded', label: 'Short-Handed', shortLabel: 'Short 3–4', min: 3, max: 4 },
+  { id: 'hu', label: 'Heads-Up', shortLabel: 'Heads-Up', min: 2, max: 2 },
+];
+
+export const TABLE_SIZE_BENCHMARKS = {
+  full: {
+    vpipTargetLo: 18, vpipTargetHi: 25, vpipLow: 13, vpipHigh: 31, vpipCrit: 39,
+    gapTargetLo: 3, gapTargetHi: 7, gapHigh: 9, gapCrit: 15,
+    limpTargetHi: 3, limpHigh: 8, limpCrit: 15,
+    threeBetTargetLo: 6, threeBetTargetHi: 10, threeBetLow: 4, threeBetHigh: 14,
+    fold3BTargetLo: 48, fold3BTargetHi: 60, fold3BHigh: 69,
+    cbetTargetLo: 48, cbetTargetHi: 66, cbetLow: 36, cbetHigh: 76,
+    foldCbTargetLo: 38, foldCbTargetHi: 52, foldCbHigh: 60,
+    wtsdTargetLo: 24, wtsdTargetHi: 31, wtsdHigh: 36,
+  },
+  sixmax: {
+    vpipTargetLo: 23, vpipTargetHi: 31, vpipLow: 17, vpipHigh: 37, vpipCrit: 45,
+    gapTargetLo: 3, gapTargetHi: 7, gapHigh: 10, gapCrit: 16,
+    limpTargetHi: 3, limpHigh: 8, limpCrit: 15,
+    threeBetTargetLo: 8, threeBetTargetHi: 12, threeBetLow: 5, threeBetHigh: 17,
+    fold3BTargetLo: 45, fold3BTargetHi: 56, fold3BHigh: 66,
+    cbetTargetLo: 52, cbetTargetHi: 70, cbetLow: 40, cbetHigh: 80,
+    foldCbTargetLo: 36, foldCbTargetHi: 49, foldCbHigh: 58,
+    wtsdTargetLo: 26, wtsdTargetHi: 33, wtsdHigh: 39,
+  },
+  shorthanded: {
+    vpipTargetLo: 32, vpipTargetHi: 44, vpipLow: 24, vpipHigh: 52, vpipCrit: 60,
+    gapTargetLo: 4, gapTargetHi: 9, gapHigh: 12, gapCrit: 18,
+    limpTargetHi: 5, limpHigh: 10, limpCrit: 18,
+    threeBetTargetLo: 11, threeBetTargetHi: 16, threeBetLow: 7, threeBetHigh: 22,
+    fold3BTargetLo: 40, fold3BTargetHi: 52, fold3BHigh: 62,
+    cbetTargetLo: 56, cbetTargetHi: 74, cbetLow: 42, cbetHigh: 84,
+    foldCbTargetLo: 32, foldCbTargetHi: 46, foldCbHigh: 55,
+    wtsdTargetLo: 28, wtsdTargetHi: 36, wtsdHigh: 43,
+  },
+  hu: {
+    vpipTargetLo: 58, vpipTargetHi: 78, vpipLow: 45, vpipHigh: 88, vpipCrit: 94,
+    gapTargetLo: 6, gapTargetHi: 14, gapHigh: 18, gapCrit: 26,
+    limpTargetHi: 16, limpHigh: 24, limpCrit: 34,
+    threeBetTargetLo: 14, threeBetTargetHi: 24, threeBetLow: 9, threeBetHigh: 32,
+    fold3BTargetLo: 34, fold3BTargetHi: 48, fold3BHigh: 58,
+    cbetTargetLo: 58, cbetTargetHi: 78, cbetLow: 42, cbetHigh: 88,
+    foldCbTargetLo: 28, foldCbTargetHi: 44, foldCbHigh: 54,
+    wtsdTargetLo: 32, wtsdTargetHi: 44, wtsdHigh: 52,
+  },
+};
+
+export function getHandTableSize(hand) {
+  const n = Math.max(0, Array.isArray(hand?.players) ? hand.players.length : 0);
+  if (n <= 2) return 'hu';
+  if (n <= 4) return 'shorthanded';
+  if (n <= 6) return 'sixmax';
+  return 'full';
+}
+
+function blendBenchmarks(sizeCounts) {
+  const total = Object.values(sizeCounts).reduce((s, c) => s + c, 0);
+  if (total <= 0) return { ...TABLE_SIZE_BENCHMARKS.sixmax };
+  const keys = Object.keys(TABLE_SIZE_BENCHMARKS.sixmax);
+  const out = {};
+  for (const k of keys) {
+    let weighted = 0;
+    for (const b of TABLE_SIZE_BUCKETS) {
+      const c = sizeCounts[b.id] || 0;
+      if (c > 0) weighted += (TABLE_SIZE_BENCHMARKS[b.id][k] * c) / total;
+    }
+    out[k] = Math.round(weighted);
+  }
+  return out;
+}
+
+function normalizeVariantKey(handOrVariant) {
+  const raw = typeof handOrVariant === 'string' ? handOrVariant : (handOrVariant?.variant || 'nlh');
+  if (raw === 'holdem') return 'nlh';
+  if (raw === 'plo4') return 'plo';
+  return VARIANTS[raw] ? raw : 'nlh';
+}
+
+export function getVariantFamily(variantKey, hand = null) {
+  const v = normalizeVariantKey(variantKey);
+  if (isIndianPokerVariant(v)) return 'indian_poker';
+  if (isBombPotVariant(v) || hand?.bombPot) return 'bomb_pot';
+  if (isAllInOrFoldVariant(v)) return 'aof';
+  if (v === 'short_deck') return 'short_deck';
+  const meta = variantMeta(v);
+  if (meta.group === 'omaha' || meta.group === 'dramaha') return 'plo';
+  if (isNoBoardVariant(v)) return 'no_board';
+  if (
+    v === 'pineapple' ||
+    v === 'lazy_pineapple' ||
+    v === 'crazy_pineapple' ||
+    v === 'super_holdem' ||
+    v === 'showtime' ||
+    v === 'pirate_poker' ||
+    v === 'mandatory_3bet' ||
+    v === 'mandatory_raise' ||
+    v === 'second_best' ||
+    v === 'three_two_one' ||
+    v === 'ocean' ||
+    v === 'red_river' ||
+    v === 'win_button' ||
+    v === 'deuces_wild'
+  ) {
+    return 'special_board';
+  }
+  return 'nlh';
+}
+
+function getVariantDisplayLabel(variantKey, isBombFlag = false) {
+  const v = normalizeVariantKey(variantKey);
+  if (isBombFlag && !isBombPotVariant(v)) return `${variantMeta(v).label} Bomb Pot`;
+  if (v === 'short_deck') return 'Short Deck (6+)';
+  if (v === 'plo') return 'PLO4';
+  if (v === 'plo5') return 'PLO5';
+  if (v === 'plo6') return 'PLO6';
+  if (v === 'plo8') return 'PLO8 Hi/Lo';
+  return variantMeta(v).label || "Hold'em";
+}
+
+function getVariantRulesSummary(family, variantKey, sampleHand = null) {
+  const label = getVariantDisplayLabel(variantKey, Boolean(sampleHand?.bombPot && !isBombPotVariant(variantKey)));
+  switch (family) {
+    case 'indian_poker': {
+      const cfg = sampleHand?.indianPokerConfig || {};
+      const topLabel = indianPokerTopCardLabel(cfg);
+      const deckNote = cfg.deckType === 'short_20' ? '20-card short deck (1–10)' : 'standard deck';
+      const penNote = cfg.foldPenaltyEnabled
+        ? ` Folding ${/^[aeiou]/i.test(topLabel) ? 'an' : 'a'} ${topLabel} triggers a fold penalty.`
+        : '';
+      return `${label}: each player holds 1 outward-facing forehead card they cannot see, NO community board, single betting round (${deckNote}). Never reference preflop/postflop, flop/turn/river, c-bets, 3-bet charts, offsuit aces, broadways, suited connectors, or gappers.${penNote}`;
+    }
+    case 'bomb_pot': {
+      const dbl = variantKey === 'double_board_bomb_pot' || sampleHand?.doubleBoard;
+      return `${label}: everyone posts a mandatory ante and action starts directly on the ${dbl ? 'double-board ' : ''}flop with NO preflop betting round. Do not advise on preflop VPIP, PFR, open-limping, or 3-betting; focus on multiway postflop nut advantage, equity realization, and ${dbl ? 'scooping/quartering discipline across both boards' : 'deep-stack pot control'}.`;
+    }
+    case 'aof':
+      return `${label}: short-stack All-In or Fold game where the only preflop actions are shove or fold (no limping, flat-calling, c-betting, turn barrels, or river bluff-catching).`;
+    case 'short_deck':
+      return `${label}: 36-card deck (2–5 removed), ante-heavy structure, flush beats full house, and trips often play differently than in 52-card Hold'em. Do not apply standard 52-card NLH opening tightness or 2.5 BB open sizing blindly.`;
+    case 'plo':
+      return `${label}: ${variantMeta(variantKey).holeSize || 4}-card Pot-Limit game where players must use exactly 2 hole cards and 3 board cards (or draw mechanics in Dramaha). Never give 2-card NLH hand examples (e.g., A5s, KJo, 77–TT), NLH 2.5 BB sizing, or NLH overbetting advice; emphasize nuttedness, suit/redraw synergy, wraps, and pot-limit sizing.`;
+    case 'no_board':
+      return `${label}: non-Hold'em no-community-board game. Avoid NLH flop/turn/river, c-bet, and opening-chart advice.`;
+    case 'special_board':
+      return `${label}: special community-board poker variant. Tailor advice to the variant's extra cards, wild cards, exposed cards, extra streets, or mandatory-action rules instead of assuming standard 2-card NLH.`;
+    default:
+      return `${label}: standard 2-card No-Limit Hold'em with 5 community cards (flop, turn, river).`;
+  }
+}
+
+export function buildVariantInfo(hands, variantFilter = 'all') {
+  const counts = {};
+  const labelByKey = {};
+  const sampleByKey = {};
+  for (const h of hands || []) {
+    const rawKey = normalizeVariantKey(h);
+    const key = h?.bombPot && !isBombPotVariant(rawKey) ? 'bomb_pot' : rawKey;
+    counts[key] = (counts[key] || 0) + 1;
+    if (!labelByKey[key]) labelByKey[key] = getVariantDisplayLabel(rawKey, Boolean(h?.bombPot));
+    if (!sampleByKey[key]) sampleByKey[key] = h;
+  }
+  const breakdown = Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([id, count]) => ({
+      id,
+      label: labelByKey[id] || getVariantDisplayLabel(id),
+      family: getVariantFamily(id, sampleByKey[id]),
+      hands: count,
+    }));
+
+  const isFiltered = variantFilter && variantFilter !== 'all' && counts[variantFilter] > 0;
+  const activeKey = isFiltered ? variantFilter : (breakdown[0]?.id || 'nlh');
+  const activeSample = sampleByKey[activeKey] || null;
+  const activeFamily = getVariantFamily(activeKey, activeSample);
+  const isMixed = !isFiltered && breakdown.length > 1;
+  const familiesPresent = Array.from(new Set(breakdown.map((b) => b.family)));
+  const isMixedFamilies = !isFiltered && familiesPresent.length > 1;
+  const activeLabel = isMixed
+    ? `Mixed (${breakdown.map((b) => `${b.hands} ${b.label}`).join(' · ')})`
+    : (labelByKey[activeKey] || getVariantDisplayLabel(activeKey));
+
+  const isIndianPoker = !isMixed && activeFamily === 'indian_poker';
+  const isBombPot = !isMixed && activeFamily === 'bomb_pot';
+  const isAoF = !isMixed && activeFamily === 'aof';
+  const isShortDeck = !isMixed && activeFamily === 'short_deck';
+  const isOmahaFamily = !isMixed && activeFamily === 'plo';
+  const isNoBoard = !isMixed && (isIndianPoker || activeFamily === 'no_board');
+  const isPotLimit = !isMixed && isPotLimitVariant(activeKey);
+  const isSpecialBoard = !isMixed && activeFamily === 'special_board';
+  const hasCommunityBoard = !isNoBoard;
+  const hasPreflop = !isIndianPoker && !isBombPot && activeFamily !== 'no_board';
+  const isNlh = !isMixed && activeFamily === 'nlh';
+  const supportsNlhTrainer = isNlh;
+  const trainerPool = isNlh
+    ? 'rfi'
+    : isShortDeck
+    ? 'short_deck'
+    : (isOmahaFamily && (activeKey === 'plo' || activeKey === 'plo4'))
+    ? 'plo4'
+    : null;
+
+  const ipHandsForCfg = isIndianPoker
+    ? (hands || []).filter((h) => isIndianPokerVariant(normalizeVariantKey(h)))
+    : [];
+  const ipPenaltyHand = ipHandsForCfg.find((h) => h?.indianPokerConfig?.foldPenaltyEnabled);
+  const ipCfg = isIndianPoker ? ((ipPenaltyHand || activeSample)?.indianPokerConfig || {}) : null;
+
+  return {
+    filter: isFiltered ? variantFilter : 'all',
+    primaryVariant: activeKey,
+    family: isMixedFamilies ? 'mixed' : activeFamily,
+    label: activeLabel,
+    shortLabel: isMixed ? 'Mixed Variants' : (labelByKey[activeKey] || getVariantDisplayLabel(activeKey)),
+    isMixed,
+    isMixedFamilies,
+    counts,
+    breakdown,
+    isIndianPoker,
+    isNoBoard,
+    isBombPot,
+    isShortDeck,
+    isPotLimit,
+    isAoF,
+    isOmahaFamily,
+    isSpecialBoard,
+    isNlh,
+    hasCommunityBoard,
+    hasPreflop,
+    supportsNlhTrainer,
+    trainerPool,
+    holeSize: isMixed ? null : (variantMeta(activeKey).holeSize || 2),
+    foldPenaltyEnabled: Boolean(ipCfg?.foldPenaltyEnabled),
+    topCardLabel: isIndianPoker ? indianPokerTopCardLabel(ipCfg) : null,
+    rulesSummary: isMixed
+      ? `Mixed-variant sample (${breakdown.map((b) => `${b.hands} ${b.label}`).join(', ')}). Keep coaching mindful of differences between variants and recommend filtering by a single variant for exact benchmarks.`
+      : getVariantRulesSummary(activeFamily, activeKey, isIndianPoker ? (ipPenaltyHand || activeSample) : activeSample),
+  };
+}
+
+function getBenchmarksForVariant(sizeCounts, family) {
+  const base = blendBenchmarks(sizeCounts);
+  if (family === 'plo') {
+    return {
+      ...base,
+      vpipTargetLo: Math.min(82, base.vpipTargetLo + 6),
+      vpipTargetHi: Math.min(90, base.vpipTargetHi + 10),
+      vpipLow: Math.max(12, base.vpipLow + 2),
+      vpipHigh: Math.min(94, base.vpipHigh + 12),
+      vpipCrit: Math.min(98, base.vpipCrit + 12),
+      gapTargetLo: base.gapTargetLo + 3,
+      gapTargetHi: base.gapTargetHi + 8,
+      gapHigh: base.gapHigh + 10,
+      gapCrit: base.gapCrit + 12,
+      limpTargetHi: base.limpTargetHi + 6,
+      limpHigh: base.limpHigh + 10,
+      limpCrit: base.limpCrit + 12,
+      threeBetTargetLo: Math.max(4, base.threeBetTargetLo - 1),
+      threeBetTargetHi: base.threeBetTargetHi + 1,
+      threeBetLow: Math.max(2, base.threeBetLow - 1),
+      threeBetHigh: base.threeBetHigh + 3,
+      cbetTargetLo: Math.max(28, base.cbetTargetLo - 14),
+      cbetTargetHi: Math.max(50, base.cbetTargetHi - 10),
+      cbetLow: Math.max(20, base.cbetLow - 14),
+      cbetHigh: Math.max(60, base.cbetHigh - 10),
+      wtsdTargetLo: Math.max(22, base.wtsdTargetLo - 2),
+      wtsdTargetHi: base.wtsdTargetHi + 2,
+      wtsdHigh: base.wtsdHigh + 3,
+    };
+  }
+  if (family === 'short_deck') {
+    return {
+      ...base,
+      vpipTargetLo: Math.min(86, base.vpipTargetLo + 18),
+      vpipTargetHi: Math.min(94, base.vpipTargetHi + 22),
+      vpipLow: Math.min(60, base.vpipLow + 14),
+      vpipHigh: Math.min(96, base.vpipHigh + 20),
+      vpipCrit: Math.min(99, base.vpipCrit + 15),
+      gapTargetLo: base.gapTargetLo + 8,
+      gapTargetHi: base.gapTargetHi + 16,
+      gapHigh: base.gapHigh + 18,
+      gapCrit: base.gapCrit + 20,
+      limpTargetHi: base.limpTargetHi + 20,
+      limpHigh: base.limpHigh + 24,
+      limpCrit: base.limpCrit + 26,
+      cbetTargetLo: Math.max(32, base.cbetTargetLo - 8),
+      cbetTargetHi: Math.max(56, base.cbetTargetHi - 6),
+      cbetLow: Math.max(24, base.cbetLow - 8),
+      cbetHigh: Math.max(68, base.cbetHigh - 6),
+    };
+  }
+  if (family === 'indian_poker') {
+    return {
+      ...base,
+      entryTargetLo: Math.max(30, Math.min(68, base.vpipTargetLo + 14)),
+      entryTargetHi: Math.max(54, Math.min(86, base.vpipTargetHi + 22)),
+      entryLow: Math.max(20, Math.min(50, base.vpipLow + 8)),
+      entryHigh: Math.max(68, Math.min(94, base.vpipHigh + 22)),
+      entryCrit: Math.max(82, Math.min(98, base.vpipCrit + 16)),
+      aggRaiseTargetLo: 22,
+      aggRaiseTargetHi: 52,
+      aggRaiseLow: 14,
+      aggRaiseHigh: 66,
+      foldTargetLo: 22,
+      foldTargetHi: 52,
+      foldHigh: 68,
+      wtsdTargetLo: 30,
+      wtsdTargetHi: 58,
+      wtsdHigh: 72,
+    };
+  }
+  if (family === 'aof') {
+    return {
+      ...base,
+      shoveTargetLo: Math.max(22, base.vpipTargetLo + 2),
+      shoveTargetHi: Math.min(68, base.vpipTargetHi + 14),
+      shoveLow: Math.max(14, base.vpipLow),
+      shoveHigh: Math.min(78, base.vpipHigh + 14),
+    };
+  }
+  if (family === 'bomb_pot') {
+    return {
+      ...base,
+      cbetTargetLo: 28, cbetTargetHi: 54, cbetLow: 18, cbetHigh: 68,
+      foldCbTargetLo: 36, foldCbTargetHi: 56, foldCbHigh: 66,
+      wtsdTargetLo: 22, wtsdTargetHi: 38, wtsdHigh: 46,
+    };
+  }
+  return base;
+}
+
+function computeSingleStreetStats(matching, heroName) {
+  let hands = 0;
+  let voluntaryEntry = 0;
+  let aggHands = 0;
+  let passiveCallOnly = 0;
+  let foldedHands = 0;
+  let checkedHands = 0;
+  let betRaiseCount = 0;
+  let callCount = 0;
+  let foldCount = 0;
+  let showdownCount = 0;
+  let showdownWins = 0;
+  let penaltiesPaid = 0;
+  let penaltyEvents = 0;
+
+  const samplePassive = [];
+  const sampleLoose = [];
+  const sampleFolded = [];
+  const sampleShowdownLoss = [];
+  const samplePenalty = [];
+
+  for (const h of matching) {
+    hands += 1;
+    const players = Array.isArray(h.players) ? h.players : [];
+    const heroObj = players.find((p) => p.name === heroName);
+    const heroPid = heroObj?.id;
+    const actions = (h.actions || []).filter((a) => !FORCED_TYPES.has(String(a.type || a.action || '').toLowerCase()));
+
+    let hEntered = false;
+    let hAgg = false;
+    let hCalled = false;
+    let hFolded = false;
+    let hChecked = false;
+    const foldedSet = new Set();
+
+    for (const a of actions) {
+      const act = String(a.action || a.type || '').toLowerCase();
+      if (/^fold$/i.test(act)) foldedSet.add(a.player);
+      if (a.player !== heroName) continue;
+      if (/^fold$/i.test(act)) {
+        hFolded = true;
+        foldCount += 1;
+      } else if (/^check$/i.test(act)) {
+        hChecked = true;
+      } else if (isAggressiveAction(a)) {
+        hEntered = true;
+        hAgg = true;
+        betRaiseCount += 1;
+      } else {
+        hEntered = true;
+        hCalled = true;
+        callCount += 1;
+      }
+    }
+
+    if (hEntered) voluntaryEntry += 1;
+    if (hAgg) aggHands += 1;
+    if (hCalled && !hAgg) passiveCallOnly += 1;
+    if (hFolded) foldedHands += 1;
+    if (hChecked && !hEntered && !hFolded) checkedHands += 1;
+
+    const heroPenaltyRecs = (h.penalties || []).filter(
+      (pen) => pen?.playerName === heroName || (heroPid != null && pen?.playerId === heroPid)
+    );
+    const handPenAmt = heroPenaltyRecs.reduce((s, x) => s + (Number(x.amount) || 0), 0) || Number(heroObj?.penaltyPaid || 0);
+    if (handPenAmt > 0) {
+      penaltiesPaid += handPenAmt;
+      penaltyEvents += heroPenaltyRecs.length || 1;
+      if (samplePenalty.length < 6) samplePenalty.push(h);
+    }
+
+    const nonFoldedCount = players.filter((p) => !foldedSet.has(p.name)).length;
+    const heroWon = (h.winners || []).some(
+      (w) => (heroPid != null && w.playerId === heroPid) || w.name === heroName
+    );
+    const wentSD = !hFolded && nonFoldedCount >= 2 && (h.winners || []).length > 0;
+    if (wentSD) {
+      showdownCount += 1;
+      if (heroWon) showdownWins += 1;
+      else if (sampleShowdownLoss.length < 6) sampleShowdownLoss.push(h);
+    }
+
+    if (hCalled && !hAgg && samplePassive.length < 6) samplePassive.push(h);
+    if (hEntered && sampleLoose.length < 6) sampleLoose.push(h);
+    if (hFolded && sampleFolded.length < 6) sampleFolded.push(h);
+  }
+
+  const af = callCount > 0 ? Math.round((betRaiseCount / callCount) * 10) / 10 : (betRaiseCount > 0 ? Number.POSITIVE_INFINITY : null);
+  const afq = pct(betRaiseCount, betRaiseCount + callCount + foldCount);
+
+  return {
+    hands,
+    entryPct: pct(voluntaryEntry, hands),
+    aggRaisePct: pct(aggHands, hands),
+    passiveCallPct: pct(passiveCallOnly, hands),
+    foldPct: pct(foldedHands, hands),
+    checkPct: pct(checkedHands, hands),
+    wtsd: pct(showdownCount, hands),
+    wsd: pct(showdownWins, showdownCount),
+    af,
+    afq,
+    penaltiesPaid: roundChip(penaltiesPaid),
+    penaltyEvents,
+    counts: {
+      hands,
+      voluntaryEntry,
+      aggHands,
+      passiveCallOnly,
+      foldedHands,
+      showdownCount,
+      showdownWins,
+      betRaiseCount,
+      callCount,
+      foldCount,
+    },
+    samples: {
+      passive: samplePassive,
+      loose: sampleLoose,
+      folded: sampleFolded,
+      showdownLoss: sampleShowdownLoss,
+      penalty: samplePenalty,
+    },
+  };
+}
+
+/** Full statistical analysis, variant-aware & table-size-aware GTO benchmarks, positional breakdown, notable hands, and automated leak diagnostics. */
+export function analyzePlayerLeaks(hands, heroName = 'You', options = {}) {
+  const tableSizeFilter = options?.tableSizeFilter || 'all';
+  const variantFilter = options?.variantFilter || 'all';
+  const allHeroHands = (hands || []).filter((h) =>
     Array.isArray(h?.players) && h.players.some((p) => p.name === heroName)
   );
+
+  // Build variant breakdown across all hands for this hero before filtering
+  const variantInfoAll = buildVariantInfo(allHeroHands, variantFilter);
+  const allMatching = variantFilter && variantFilter !== 'all' && variantInfoAll.counts[variantFilter] > 0
+    ? allHeroHands.filter((h) => {
+        const rawKey = normalizeVariantKey(h);
+        const key = h?.bombPot && !isBombPotVariant(rawKey) ? 'bomb_pot' : rawKey;
+        return key === variantFilter;
+      })
+    : allHeroHands;
+
+  // Build table-size summary across all matching hands before filtering
+  const sizeCountsAll = { full: 0, sixmax: 0, shorthanded: 0, hu: 0 };
+  const sizeBuckets = new Map();
+  for (const h of allMatching) {
+    const bucketId = getHandTableSize(h);
+    const meta = TABLE_SIZE_BUCKETS.find((b) => b.id === bucketId) || TABLE_SIZE_BUCKETS[1];
+    sizeCountsAll[bucketId] = (sizeCountsAll[bucketId] || 0) + 1;
+    if (!sizeBuckets.has(bucketId)) {
+      sizeBuckets.set(bucketId, {
+        id: bucketId,
+        label: meta.label,
+        shortLabel: meta.shortLabel,
+        hands: 0,
+        totalSeats: 0,
+        netBB: 0,
+        bbHands: 0,
+        vpip: 0,
+        pfr: 0,
+      });
+    }
+    const sb = sizeBuckets.get(bucketId);
+    sb.hands += 1;
+    sb.totalSeats += Array.isArray(h.players) ? h.players.length : 0;
+    const bb = Number(h.bigBlind) || 0;
+    if (bb > 0) {
+      sb.netBB += (resolveHeroNetInHand(h, heroName) || 0) / bb;
+      sb.bbHands += 1;
+    }
+    const preAll = (h.actions || []).filter(
+      (a) => (a.street || 'preflop') === 'preflop' && !FORCED_TYPES.has(String(a.type || a.action || '').toLowerCase())
+    );
+    let hVpip = false;
+    let hPfr = false;
+    for (const a of preAll) {
+      if (a.player === heroName) {
+        if (!/^fold$/i.test(a.action || '') && !/^check$/i.test(a.action || '')) hVpip = true;
+        if (isAggressiveAction(a)) hPfr = true;
+      }
+    }
+    if (hVpip) sb.vpip += 1;
+    if (hPfr) sb.pfr += 1;
+  }
+
+  const tableSizeBreakdown = TABLE_SIZE_BUCKETS
+    .filter((b) => sizeBuckets.has(b.id))
+    .map((b) => {
+      const sb = sizeBuckets.get(b.id);
+      return {
+        id: sb.id,
+        label: sb.label,
+        shortLabel: sb.shortLabel,
+        hands: sb.hands,
+        avgPlayers: sb.hands > 0 ? Math.round((sb.totalSeats / sb.hands) * 10) / 10 : 0,
+        netBB: roundChip(sb.netBB),
+        bb100: sb.bbHands > 0 ? roundChip((sb.netBB / sb.bbHands) * 100) : 0,
+        vpipPct: pct(sb.vpip, sb.hands),
+        pfrPct: pct(sb.pfr, sb.hands),
+      };
+    });
+
+  const matching = tableSizeFilter === 'all'
+    ? allMatching
+    : allMatching.filter((h) => getHandTableSize(h) === tableSizeFilter);
+
+  const activeSizeCounts = { full: 0, sixmax: 0, shorthanded: 0, hu: 0 };
+  let totalActiveSeats = 0;
+  for (const h of matching) {
+    activeSizeCounts[getHandTableSize(h)] += 1;
+    totalActiveSeats += Array.isArray(h.players) ? h.players.length : 0;
+  }
+  const avgPlayers = matching.length > 0 ? Math.round((totalActiveSeats / matching.length) * 10) / 10 : 0;
+  const activeSizesPresent = TABLE_SIZE_BUCKETS.filter((b) => activeSizeCounts[b.id] > 0);
+  const sizeMixLabel = activeSizesPresent.length === 1
+    ? `${activeSizesPresent[0].label} (${avgPlayers} avg players)`
+    : activeSizesPresent.length > 1
+    ? `Mixed Table · ${activeSizesPresent.map((b) => `${activeSizeCounts[b.id]} ${b.shortLabel}`).join(' · ')} (${avgPlayers} avg)`
+    : 'No hands';
+  const variantInfo = buildVariantInfo(matching, variantFilter);
+  // Keep full breakdown/counts from allHeroHands so the UI filter bar never loses unselected variant pills
+  variantInfo.breakdown = variantInfoAll.breakdown;
+  variantInfo.counts = variantInfoAll.counts;
+  variantInfo.allMatchingCount = allHeroHands.length;
+
+  const bench = getBenchmarksForVariant(activeSizeCounts, variantInfo.family);
+
   const baseStats = computePlayerStats(matching, heroName);
+  const singleStreet = variantInfo.isIndianPoker ? computeSingleStreetStats(matching, heroName) : null;
 
   // Extended metrics: Turn Barrel %, VPIP-PFR Gap, Positional Net & BB/100, Notable Hands
   let turnBarrelOpps = 0;
@@ -582,7 +1149,7 @@ export function analyzePlayerLeaks(hands, heroName = 'You') {
     const heroIdx = sorted.findIndex((p) => p.name === heroName);
     let pos = heroObj?.position || (h.positions && h.positions[heroName]) || '';
     if (!pos && heroIdx >= 0) pos = positionForSeat(sorted.length, btnIdx, heroIdx, h.variant);
-    if (pos === 'D/SB' || pos === 'D') pos = 'BTN';
+    if (pos === 'D/SB' || pos === 'D' || pos === 'SB/BTN') pos = 'BTN';
     if (!pos) pos = 'Other';
 
     if (!posBuckets.has(pos)) {
@@ -643,10 +1210,10 @@ export function analyzePlayerLeaks(hands, heroName = 'You') {
     }
   }
 
-  const vpipPfrGap = baseStats.vpip != null && baseStats.pfr != null
+  const vpipPfrGap = !variantInfo.isIndianPoker && !variantInfo.isBombPot && baseStats.vpip != null && baseStats.pfr != null
     ? roundChip(baseStats.vpip - baseStats.pfr)
     : null;
-  const turnBarrel = pct(turnBarrels, turnBarrelOpps);
+  const turnBarrel = variantInfo.isIndianPoker || variantInfo.isAoF ? null : pct(turnBarrels, turnBarrelOpps);
   const bbPer100 = bbKnownHands > 0 ? roundChip((netBB / bbKnownHands) * 100) : null;
 
   const posOrder = ['BTN', 'CO', 'HJ', 'LJ', 'UTG+2', 'UTG+1', 'UTG', 'SB', 'BB', 'Other'];
@@ -661,198 +1228,599 @@ export function analyzePlayerLeaks(hands, heroName = 'You') {
       pfrPct: pct(p.pfr, p.hands),
     }));
 
-  // Automated GTO-benchmarked Leak Rules
+  // Automated variant-aware & table-size-aware Leak Rules
   const leaks = [];
   const pushLeak = (leak) => leaks.push(leak);
+  const sizeCtx = activeSizesPresent.length === 1
+    ? `${activeSizesPresent[0].label} (${avgPlayers} avg)`
+    : `${avgPlayers}-handed avg mix`;
+
+  const trainerLink = (pool, label, postflopSub = null) => {
+    if (postflopSub) {
+      if (!variantInfo.isNlh) return null;
+      return { path: `/trainer?mode=postflop&sub=${postflopSub}`, label };
+    }
+    if (variantInfo.isNlh) return { path: `/trainer?mode=trainer&pool=${pool}`, label };
+    if (variantInfo.isShortDeck && pool === 'rfi') {
+      return { path: '/trainer?mode=trainer&pool=short_deck', label: 'Short Deck Charts' };
+    }
+    if (variantInfo.isOmahaFamily && (variantInfo.primaryVariant === 'plo' || variantInfo.primaryVariant === 'plo4') && pool === 'rfi') {
+      return { path: '/trainer?mode=trainer&pool=plo4', label: 'PLO4 Tier Guide' };
+    }
+    return null;
+  };
 
   if (baseStats.hands >= 3) {
-    if (baseStats.vpip != null && baseStats.vpip > 34) {
-      pushLeak({
-        id: 'vpip_high',
-        severity: baseStats.vpip > 42 ? 'critical' : 'moderate',
-        metric: 'VPIP',
-        actual: `${baseStats.vpip}%`,
-        target: '19% – 27%',
-        sampleCount: baseStats.counts.vpipOpps || baseStats.hands,
-        headline: 'Playing too many starting hands preflop',
-        explanation: 'High VPIP drags weak offsuit aces, dominated broadways, and low gappers into multiway or out-of-position pots where equity realization suffers.',
-        recommendation: 'Tighten UTG/MP opens and fold dominated offsuit calls against early opens.',
-        sampleHands: sampleBuckets.looseCallPre,
-        trainerAction: { path: '/range-trainer', label: 'Drill Opening Charts' },
-      });
-    } else if (baseStats.vpip != null && baseStats.vpip < 14) {
-      pushLeak({
-        id: 'vpip_low',
-        severity: 'watch',
-        metric: 'VPIP',
-        actual: `${baseStats.vpip}%`,
-        target: '19% – 27%',
-        sampleCount: baseStats.counts.vpipOpps || baseStats.hands,
-        headline: 'Too tight preflop (missing profitable spots)',
-        explanation: 'Tight folding lets opponents steal your blinds uncontested and reduces value from suited connectors on the Button and Cutoff.',
-        recommendation: 'Widen CO/BTN open-raises and defend suited hands in BB against late-position steals.',
-        sampleHands: sampleBuckets.looseCallPre,
-        trainerAction: { path: '/range-trainer', label: 'Review BTN/CO Opens' },
-      });
-    }
-
-    if (vpipPfrGap != null && vpipPfrGap > 10) {
-      pushLeak({
-        id: 'vpip_pfr_gap',
-        severity: vpipPfrGap > 16 ? 'critical' : 'moderate',
-        metric: 'VPIP − PFR Gap',
-        actual: `${vpipPfrGap}%`,
-        target: '3% – 7%',
-        sampleCount: baseStats.hands,
-        headline: 'Cold-calling & limping too frequently instead of raising',
-        explanation: 'A wide gap between VPIP and PFR means entering pots passively without initiative, capping your range and forfeiting fold equity.',
-        recommendation: 'Convert open-limps into open-raises and replace flat-calls from SB/CO with a polarized 3-bet or fold strategy.',
-        sampleHands: sampleBuckets.passiveLimps.length ? sampleBuckets.passiveLimps : sampleBuckets.looseCallPre,
-        trainerAction: { path: '/range-trainer', label: 'Practice 3-Bet Spots' },
-      });
-    }
-
-    if (baseStats.limp != null && baseStats.limp > 8 && (baseStats.counts.limpOpps || 0) >= 3) {
-      pushLeak({
-        id: 'limping_high',
-        severity: baseStats.limp > 15 ? 'critical' : 'moderate',
-        metric: 'Preflop Limp %',
-        actual: `${baseStats.limp}%`,
-        target: '0% – 3%',
-        sampleCount: baseStats.counts.limpOpps,
-        headline: 'Frequent open-limping outside SB complete',
-        explanation: 'Open-limping allows Big Blinds to realize free equity and invites isolation raises from skilled players in position.',
-        recommendation: 'Play raise-or-fold first in from LJ through BTN.',
-        sampleHands: sampleBuckets.passiveLimps,
-        trainerAction: { path: '/range-trainer', label: 'Open-Raise Charts' },
-      });
-    }
-
-    if (baseStats.threeBet != null && baseStats.threeBet < 5 && (baseStats.counts.threeBetOpps || 0) >= 4) {
-      pushLeak({
-        id: 'three_bet_low',
-        severity: 'moderate',
-        metric: '3-Bet %',
-        actual: `${baseStats.threeBet}%`,
-        target: '7% – 11%',
-        sampleCount: baseStats.counts.threeBetOpps,
-        headline: 'Under-3-betting vs open-raises',
-        explanation: 'A low 3-bet rate keeps your preflop range face-up as only AA/KK/AK, letting openers realize cheap equity with marginal hands.',
-        recommendation: 'Mix in suited wheel aces (A5s–A3s) and suited broadways (KJs, QJs) as linear/polarized 3-bets.',
-        sampleHands: sampleBuckets.looseCallPre,
-        trainerAction: { path: '/range-trainer', label: 'Drill 3-Bet Ranges' },
-      });
-    } else if (baseStats.threeBet != null && baseStats.threeBet > 15 && (baseStats.counts.threeBetOpps || 0) >= 4) {
-      pushLeak({
-        id: 'three_bet_high',
-        severity: 'watch',
-        metric: '3-Bet %',
-        actual: `${baseStats.threeBet}%`,
-        target: '7% – 11%',
-        sampleCount: baseStats.counts.threeBetOpps,
-        headline: 'Over-3-betting may expose you to 4-bet jams',
-        explanation: 'Very high 3-bet frequencies inflate bloated pots out of position when opponents adjust by 4-betting wider.',
-        recommendation: 'Reserve bluff 3-bets for hands with blocker value (A5s, KQo) rather than low disconnected offsuit cards.',
-        sampleHands: sampleBuckets.looseCallPre,
-        trainerAction: { path: '/range-trainer', label: 'Review 3-Bet Spots' },
-      });
-    }
-
-    if (baseStats.foldToThreeBet != null && baseStats.foldToThreeBet > 68 && (baseStats.counts.fold3BetOpps || 0) >= 3) {
-      pushLeak({
-        id: 'fold_3bet_high',
-        severity: 'critical',
-        metric: 'Fold to 3-Bet %',
-        actual: `${baseStats.foldToThreeBet}%`,
-        target: '48% – 58%',
-        sampleCount: baseStats.counts.fold3BetOpps,
-        headline: 'Over-folding when facing 3-bets',
-        explanation: 'Folding >68% after opening lets opponents print automatic profit 3-betting you with any two cards.',
-        recommendation: 'Defend suited broadways, mid pocket pairs (77–TT), and strong suited aces IP vs 3-bets.',
-        sampleHands: sampleBuckets.foldTooMuch3Bet,
-        trainerAction: { path: '/range-trainer', label: '3-Bet Defense Charts' },
-      });
-    }
-
-    if (baseStats.cbet != null && (baseStats.counts.cbetOpps || 0) >= 3) {
-      if (baseStats.cbet > 78) {
+    if (variantInfo.isIndianPoker && singleStreet) {
+      // Dedicated single-street forehead-card leak diagnostics (no preflop/postflop, no NLH charts or hand names)
+      const topLabel = variantInfo.topCardLabel || 'Ace';
+      const topArticle = /^[aeiou]/i.test(topLabel) ? 'an' : 'a';
+      if (singleStreet.penaltyEvents > 0 && variantInfo.foldPenaltyEnabled) {
         pushLeak({
-          id: 'cbet_too_high',
+          id: 'ip_fold_penalty',
+          severity: singleStreet.penaltyEvents >= 2 ? 'critical' : 'moderate',
+          metric: `${topLabel} Fold Penalty`,
+          actual: `${singleStreet.penaltyEvents}x (−${singleStreet.penaltiesPaid})`,
+          target: '0 penalties',
+          sampleCount: singleStreet.hands,
+          headline: `Folding ${topArticle} ${topLabel} triggered costly penalty payouts`,
+          explanation: `In Indian Poker with ${topLabel}-fold penalty active, folding your top card forfeits chips directly into the penalty pot or to active players even when facing pressure.`,
+          recommendation: `When opponents act suspiciously strong against your unseen card, compare the cost of calling down versus paying the automatic ${topLabel} fold penalty before mucking.`,
+          sampleHands: singleStreet.samples.penalty,
+          trainerAction: null,
+        });
+      }
+
+      if (singleStreet.passiveCallPct != null && singleStreet.passiveCallPct >= 35) {
+        pushLeak({
+          id: 'ip_passive_calling',
+          severity: singleStreet.passiveCallPct >= 55 ? 'critical' : 'moderate',
+          metric: 'Call-Only %',
+          actual: `${singleStreet.passiveCallPct}%`,
+          target: '10% – 30%',
+          sampleCount: singleStreet.hands,
+          headline: 'Calling passively too often instead of betting or folding',
+          explanation: `In ${sizeCtx} Indian Poker, there is only one betting round and no board to realize later draws. Flat-calling every spot gives up fold equity when opponents hold weak visible cards and pays off stronger cards with no initiative.`,
+          recommendation: 'Bet or raise aggressively when opponents show weak cards you can pressure off equity; fold marginal spots when strong high cards stare back at you.',
+          sampleHands: singleStreet.samples.passive,
+          trainerAction: null,
+        });
+      }
+
+      if (singleStreet.entryPct != null && singleStreet.entryPct > bench.entryHigh) {
+        pushLeak({
+          id: 'ip_entry_high',
+          severity: singleStreet.entryPct > bench.entryCrit ? 'critical' : 'moderate',
+          metric: 'Voluntary Entry %',
+          actual: `${singleStreet.entryPct}%`,
+          target: `${bench.entryTargetLo}% – ${bench.entryTargetHi}%`,
+          sampleCount: singleStreet.hands,
+          headline: 'Continuing in too many Indian Poker pots',
+          explanation: `Adjusted for ${sizeCtx}, putting chips in voluntarily this often—especially when multiple opponents hold high visible cards—surrenders value because you cannot see your own card.`,
+          recommendation: 'Factor in every visible forehead card before committing chips: fold more often when multiple high cards remain live in the pot.',
+          sampleHands: singleStreet.samples.loose,
+          trainerAction: null,
+        });
+      } else if (singleStreet.entryPct != null && singleStreet.entryPct < bench.entryLow) {
+        pushLeak({
+          id: 'ip_entry_low',
+          severity: 'watch',
+          metric: 'Voluntary Entry %',
+          actual: `${singleStreet.entryPct}%`,
+          target: `${bench.entryTargetLo}% – ${bench.entryTargetHi}%`,
+          sampleCount: singleStreet.hands,
+          headline: 'Playing too timidly in single-street Indian Poker',
+          explanation: `For ${sizeCtx}, folding this frequently surrenders antes and lets observant opponents read your hesitation and bluff you off average cards.`,
+          recommendation: 'Look up at opponents’ visible cards and bet/raise more often when the table shows low cards or checks back weakness.',
+          sampleHands: singleStreet.samples.folded,
+          trainerAction: null,
+        });
+      }
+
+      if (singleStreet.aggRaisePct != null && singleStreet.aggRaisePct < bench.aggRaiseLow) {
+        pushLeak({
+          id: 'ip_low_aggression',
+          severity: 'moderate',
+          metric: 'Bet / Raise %',
+          actual: `${singleStreet.aggRaisePct}%`,
+          target: `${bench.aggRaiseTargetLo}% – ${bench.aggRaiseTargetHi}%`,
+          sampleCount: singleStreet.hands,
+          headline: 'Under-applying single-street bet & raise pressure',
+          explanation: `In ${sizeCtx} Indian Poker, opponents are blind to their own card—making timed bets and raises far stronger against weak visible cards than checking or calling.`,
+          recommendation: 'Attack pots containing low visible cards with confident bets so you force opponents to guess on their unseen card.',
+          sampleHands: singleStreet.samples.passive.length ? singleStreet.samples.passive : singleStreet.samples.loose,
+          trainerAction: null,
+        });
+      } else if (singleStreet.aggRaisePct != null && singleStreet.aggRaisePct > bench.aggRaiseHigh) {
+        pushLeak({
+          id: 'ip_over_aggression',
+          severity: 'watch',
+          metric: 'Bet / Raise %',
+          actual: `${singleStreet.aggRaisePct}%`,
+          target: `${bench.aggRaiseTargetLo}% – ${bench.aggRaiseTargetHi}%`,
+          sampleCount: singleStreet.hands,
+          headline: 'Raising too frequently into visible strength',
+          explanation: `Even for ${sizeCtx}, firing aggressively at very high frequencies makes it easy for opponents holding low cards—or watching you hold a strong card—to call down lightly.`,
+          recommendation: 'Slow down when multiple high cards are visible around the table, since opponents will deduce their card is weaker and may still trap with a strong reaction.',
+          sampleHands: singleStreet.samples.showdownLoss,
+          trainerAction: null,
+        });
+      }
+
+      if (singleStreet.wtsd != null && singleStreet.wtsd > bench.wtsdHigh && singleStreet.counts.showdownCount >= 2 && singleStreet.wsd != null && singleStreet.wsd < 45) {
+        pushLeak({
+          id: 'ip_showdown_high',
+          severity: 'moderate',
+          metric: 'WTSD %',
+          actual: `${singleStreet.wtsd}%`,
+          target: `${bench.wtsdTargetLo}% – ${bench.wtsdTargetHi}%`,
+          sampleCount: singleStreet.hands,
+          headline: 'Reaching showdown too often with losing unseen cards',
+          explanation: `With W$SD at ${singleStreet.wsd}% over ${sizeCtx}, calling down large bets when opponents show high cards or sudden strength leaks chips at showdown.`,
+          recommendation: 'Use visible opponent cards and betting speed/sizing tells to fold marginal bluff-catches facing heavy raises.',
+          sampleHands: singleStreet.samples.showdownLoss,
+          trainerAction: null,
+        });
+      }
+    } else if (variantInfo.isAoF) {
+      // All-In or Fold: only Push/Fold matters
+      const shovePct = baseStats.vpip;
+      if (shovePct != null && shovePct > bench.shoveHigh) {
+        pushLeak({
+          id: 'aof_shove_high',
+          severity: 'moderate',
+          metric: 'Shove %',
+          actual: `${shovePct}%`,
+          target: `${bench.shoveTargetLo}% – ${bench.shoveTargetHi}%`,
+          sampleCount: baseStats.hands,
+          headline: `Shoving too wide in ${variantInfo.shortLabel}`,
+          explanation: `For ${sizeCtx} short-stack Push/Fold, jamming weak offsuit/disconnected holdings gets called by dominating hands too frequently.`,
+          recommendation: variantInfo.isOmahaFamily
+            ? 'Trim weak disconnected 4-card hands and focus shoves on double-suited rundowns, big pairs, and nut-flush Ace blockers.'
+            : 'Trim dominated low offsuit hands from early seats and prioritize pairs, Ace-high blockers, and suited broadways.',
+          sampleHands: sampleBuckets.looseCallPre,
+          trainerAction: null,
+        });
+      } else if (shovePct != null && shovePct < bench.shoveLow) {
+        pushLeak({
+          id: 'aof_shove_low',
+          severity: 'watch',
+          metric: 'Shove %',
+          actual: `${shovePct}%`,
+          target: `${bench.shoveTargetLo}% – ${bench.shoveTargetHi}%`,
+          sampleCount: baseStats.hands,
+          headline: `Folding too tightly in ${variantInfo.shortLabel}`,
+          explanation: `At shallow All-In or Fold stacks (${sizeCtx}), waiting only for premiums lets blinds and antes erode your stack before you realize fold equity.`,
+          recommendation: 'Widen first-in shoves from CO, BTN, and SB where fold equity is highest.',
+          sampleHands: sampleBuckets.looseCallPre,
+          trainerAction: null,
+        });
+      }
+    } else if (variantInfo.isBombPot) {
+      // Bomb Pot: NO preflop round! Only postflop leaks apply
+      if (baseStats.foldToCbet != null && baseStats.foldToCbet > bench.foldCbHigh && (baseStats.counts.foldCbetOpps || 0) >= 3) {
+        pushLeak({
+          id: 'bp_fold_high',
+          severity: 'moderate',
+          metric: 'Fold to Flop Bet %',
+          actual: `${baseStats.foldToCbet}%`,
+          target: `${bench.foldCbTargetLo}% – ${bench.foldCbTargetHi}%`,
+          sampleCount: baseStats.counts.foldCbetOpps,
+          headline: `Over-folding on the flop in ${variantInfo.shortLabel}`,
+          explanation: `In multiway bomb pots with everyone’s ante already in the middle, folding too quickly surrenders your share of a bloated pot.`,
+          recommendation: 'Continue with strong draws, nut blockers, and two-pair+ equity, while still releasing weak one-pair hands in big multiway action.',
+          sampleHands: sampleBuckets.foldTooMuchCbet,
+          trainerAction: null,
+        });
+      }
+      if (baseStats.wtsd != null && baseStats.wtsd > bench.wtsdHigh && (baseStats.counts.sawFlop || 0) >= 3) {
+        pushLeak({
+          id: 'bp_wtsd_high',
+          severity: baseStats.wsd != null && baseStats.wsd < 45 ? 'critical' : 'watch',
+          metric: 'WTSD %',
+          actual: `${baseStats.wtsd}%`,
+          target: `${bench.wtsdTargetLo}% – ${bench.wtsdTargetHi}%`,
+          sampleCount: baseStats.counts.sawFlop,
+          headline: 'Calling down too lightly in multiway Bomb Pots',
+          explanation: `Ranges are completely uncapped in ${variantInfo.shortLabel} because everyone saw the flop for an ante. One-pair hands rarely hold up at showdown against heavy turn/river pressure.`,
+          recommendation: variantInfo.primaryVariant === 'double_board_bomb_pot'
+            ? 'Protect stacks unless you hold strong scoop equity or locked-up nuts on one board with reasonable redraws on the other.'
+            : 'Fold weak one-pair bluff-catchers facing multiway aggression and concentrate calls around nutted draws and strong two-pair+.',
+          sampleHands: sampleBuckets.callingStation,
+          trainerAction: null,
+        });
+      }
+      if (baseStats.af != null && baseStats.af < 1.2 && baseStats.hands >= 4) {
+        pushLeak({
+          id: 'bp_passive_postflop',
+          severity: 'moderate',
+          metric: 'Postflop AF',
+          actual: `${baseStats.af}`,
+          target: '1.8 – 3.5',
+          sampleCount: baseStats.hands,
+          headline: 'Playing too passively postflop in Bomb Pots',
+          explanation: `Checking and calling in multiway ${variantInfo.shortLabel} pots lets opponents realize cheap equity across uncapped ranges.`,
+          recommendation: 'Fast-play nutted hands and strong combo draws to charge draws and build pots when you hold board advantage.',
+          sampleHands: sampleBuckets.callingStation,
+          trainerAction: null,
+        });
+      }
+    } else if (variantInfo.isOmahaFamily) {
+      // PLO / Omaha 4-5-6 / PLO8 / Dramaha
+      const hSize = variantInfo.holeSize || 4;
+      if (baseStats.vpip != null && baseStats.vpip > bench.vpipHigh) {
+        pushLeak({
+          id: 'plo_vpip_high',
+          severity: baseStats.vpip > bench.vpipCrit ? 'critical' : 'moderate',
+          metric: 'VPIP',
+          actual: `${baseStats.vpip}%`,
+          target: `${bench.vpipTargetLo}% – ${bench.vpipTargetHi}%`,
+          sampleCount: baseStats.counts.vpipOpps || baseStats.hands,
+          headline: `Playing too many disconnected ${hSize}-card starting hands`,
+          explanation: `Even for ${sizeCtx} ${variantInfo.shortLabel}, loose entries drag rainbow danglers and dominated low flushes into multiway pots where nut redraws crush equity realization.`,
+          recommendation: 'Favor connected double-suited rundowns, nut-flush Ace-suited hands, and high pairs with suited/connected side cards; fold rainbow gapped trash.',
+          sampleHands: sampleBuckets.looseCallPre,
+          trainerAction: trainerLink('rfi', 'PLO4 Tier Guide'),
+        });
+      } else if (baseStats.vpip != null && baseStats.vpip < bench.vpipLow) {
+        pushLeak({
+          id: 'plo_vpip_low',
+          severity: 'watch',
+          metric: 'VPIP',
+          actual: `${baseStats.vpip}%`,
+          target: `${bench.vpipTargetLo}% – ${bench.vpipTargetHi}%`,
+          sampleCount: baseStats.counts.vpipOpps || baseStats.hands,
+          headline: `Too tight preflop for ${variantInfo.shortLabel}`,
+          explanation: `For ${sizeCtx}, folding playable suited and connected ${hSize}-card hands leaves profitable late-position pots on the table.`,
+          recommendation: 'Open more coordinated rundowns and nut-suited hands in CO/BTN where position multiplies nutted equity.',
+          sampleHands: sampleBuckets.looseCallPre,
+          trainerAction: trainerLink('rfi', 'PLO4 Tier Guide'),
+        });
+      }
+
+      if (vpipPfrGap != null && vpipPfrGap > bench.gapHigh) {
+        pushLeak({
+          id: 'plo_gap_high',
+          severity: vpipPfrGap > bench.gapCrit ? 'critical' : 'moderate',
+          metric: 'VPIP − PFR Gap',
+          actual: `${vpipPfrGap}%`,
+          target: `${bench.gapTargetLo}% – ${bench.gapTargetHi}%`,
+          sampleCount: baseStats.hands,
+          headline: `Over-calling preflop in ${variantInfo.shortLabel} instead of pot-raising`,
+          explanation: `Calling is more viable in Pot-Limit ${hSize}-card games than in NLH, but a very wide gap (${vpipPfrGap}%) still forfeits initiative and invites multiway squeezes.`,
+          recommendation: 'Pot-raise your premium double-suited pairs, top rundowns, and strong AAxx/KKxx IP while tightening weak flat-calls OOP.',
+          sampleHands: sampleBuckets.passiveLimps.length ? sampleBuckets.passiveLimps : sampleBuckets.looseCallPre,
+          trainerAction: trainerLink('rfi', 'PLO4 Tier Guide'),
+        });
+      }
+
+      if (baseStats.cbet != null && baseStats.cbet > bench.cbetHigh && (baseStats.counts.cbetOpps || 0) >= 3) {
+        pushLeak({
+          id: 'plo_cbet_high',
           severity: 'moderate',
           metric: 'Flop C-Bet %',
           actual: `${baseStats.cbet}%`,
-          target: '50% – 68%',
+          target: `${bench.cbetTargetLo}% – ${bench.cbetTargetHi}%`,
           sampleCount: baseStats.counts.cbetOpps,
-          headline: 'Auto-C-betting too many flops out of range',
-          explanation: 'Range-betting dry boards works well IP, but auto-betting wet/connected boards (876, T97) OOP burns chips into caller equity.',
-          recommendation: 'Check back medium pairs and weak air on dynamic low/mid textures when OOP.',
+          headline: `C-betting too frequently in multiway ${variantInfo.shortLabel}`,
+          explanation: `In ${hSize}-card Pot-Limit games, opponents hit wraps, sets, and flush draws far more often than in Hold'em. High c-bet frequency burns chips without nut redraws.`,
+          recommendation: 'Check more unprotected top pairs and weak draws; reserve pot/half-pot c-bets for nut-advantage boards, big wraps, and redraw equity.',
           sampleHands: sampleBuckets.overCbet,
-          trainerAction: { path: '/range-trainer?mode=postflop', label: 'Train Board Textures' },
-        });
-      } else if (baseStats.cbet < 38) {
-        pushLeak({
-          id: 'cbet_too_low',
-          severity: 'watch',
-          metric: 'Flop C-Bet %',
-          actual: `${baseStats.cbet}%`,
-          target: '50% – 68%',
-          sampleCount: baseStats.counts.cbetOpps,
-          headline: 'Missing high-frequency Flop C-bets as aggressor',
-          explanation: 'Checking back too often on Ace/King-high dry flops surrenders free turn equity to Big Blind floaters.',
-          recommendation: 'Use small 25%–33% pot range C-bets on dry Ace-high and King-high boards.',
-          sampleHands: sampleBuckets.underCbet,
-          trainerAction: { path: '/range-trainer?mode=postflop', label: 'Flop C-Bet Quiz' },
+          trainerAction: null,
         });
       }
-    }
 
-    if (baseStats.foldToCbet != null && baseStats.foldToCbet > 58 && (baseStats.counts.foldCbetOpps || 0) >= 3) {
-      pushLeak({
-        id: 'fold_cbet_high',
-        severity: 'moderate',
-        metric: 'Fold to Flop C-Bet %',
-        actual: `${baseStats.foldToCbet}%`,
-        target: '38% – 50%',
-        sampleCount: baseStats.counts.foldCbetOpps,
-        headline: 'Over-folding to Flop C-bets',
-        explanation: 'Folding above ~55% against small 1/3-pot C-bets fails Minimum Defense Frequency (75%) and lets bettors steal the pot effortlessly.',
-        recommendation: 'Continue with backdoor flush + overcard combos and weak pairs vs small C-bets.',
-        sampleHands: sampleBuckets.foldTooMuchCbet,
-        trainerAction: { path: '/range-trainer?mode=postflop', label: 'C-Bet Defense Quiz' },
-      });
-    }
+      if (baseStats.wtsd != null && baseStats.wtsd > bench.wtsdHigh && (baseStats.counts.sawFlop || 0) >= 4) {
+        pushLeak({
+          id: 'plo_wtsd_high',
+          severity: baseStats.wsd != null && baseStats.wsd < 45 ? 'critical' : 'watch',
+          metric: 'WTSD %',
+          actual: `${baseStats.wtsd}%`,
+          target: `${bench.wtsdTargetLo}% – ${bench.wtsdTargetHi}%`,
+          sampleCount: baseStats.counts.sawFlop,
+          headline: `Calling down too wide without the nuts in ${variantInfo.shortLabel}`,
+          explanation: `In ${variantInfo.shortLabel}, non-nut flushes, low straights, and bare two-pair get crushed by heavy pot-sized turn and river bets.`,
+          recommendation: 'Demand nut blockers or full-house/nut-flush redraws before paying off pot-sized river bets.',
+          sampleHands: sampleBuckets.callingStation,
+          trainerAction: null,
+        });
+      }
+    } else if (variantInfo.isShortDeck) {
+      // Short Deck (6+)
+      if (baseStats.vpip != null && baseStats.vpip > bench.vpipHigh) {
+        pushLeak({
+          id: 'sd_vpip_high',
+          severity: 'moderate',
+          metric: 'VPIP',
+          actual: `${baseStats.vpip}%`,
+          target: `${bench.vpipTargetLo}% – ${bench.vpipTargetHi}%`,
+          sampleCount: baseStats.counts.vpipOpps || baseStats.hands,
+          headline: 'Over-entering even for ante-heavy Short Deck (6+)',
+          explanation: `Although antes justify wider play in 36-card Short Deck, entering near ${baseStats.vpip}% drags dominated offsuit low broadways into bloated multiway pots.`,
+          recommendation: 'Prioritize suited connectors, pocket pairs, and suited Ace/King hands; tighten offsuit junk from early seats.',
+          sampleHands: sampleBuckets.looseCallPre,
+          trainerAction: trainerLink('rfi', 'Short Deck Charts'),
+        });
+      } else if (baseStats.vpip != null && baseStats.vpip < bench.vpipLow) {
+        pushLeak({
+          id: 'sd_vpip_low',
+          severity: 'watch',
+          metric: 'VPIP',
+          actual: `${baseStats.vpip}%`,
+          target: `${bench.vpipTargetLo}% – ${bench.vpipTargetHi}%`,
+          sampleCount: baseStats.counts.vpipOpps || baseStats.hands,
+          headline: 'Too tight for Short Deck (6+) ante structure',
+          explanation: `With every player posting an ante and no 2–5 cards in the deck, equities run closer together. Folding this often forfeits massive pot-odds value.`,
+          recommendation: 'Defend more suited hands and connected pairs (e.g., 87s–JTs, 66+) to contest the dead ante money.',
+          sampleHands: sampleBuckets.looseCallPre,
+          trainerAction: trainerLink('rfi', 'Short Deck Charts'),
+        });
+      }
+      if (baseStats.cbet != null && baseStats.cbet > bench.cbetHigh && (baseStats.counts.cbetOpps || 0) >= 3) {
+        pushLeak({
+          id: 'sd_cbet_high',
+          severity: 'moderate',
+          metric: 'Flop C-Bet %',
+          actual: `${baseStats.cbet}%`,
+          target: `${bench.cbetTargetLo}% – ${bench.cbetTargetHi}%`,
+          sampleCount: baseStats.counts.cbetOpps,
+          headline: 'Over-c-betting wet 36-card Short Deck flops',
+          explanation: 'In Short Deck, equity runs tight and flushes beat full houses. Range-betting connected flops gets check-raised off equity by draws and trips.',
+          recommendation: 'Check back vulnerable pairs more often and remember flush draws carry massive value since flush beats full house.',
+          sampleHands: sampleBuckets.overCbet,
+          trainerAction: null,
+        });
+      }
+    } else {
+      // Standard NLH, mixed-variant fallback, or special community-board Hold'em variants
+      const isStrictNlh = variantInfo.isNlh;
+      const vLabel = isStrictNlh ? 'preflop' : `in ${variantInfo.shortLabel}`;
+      if (baseStats.vpip != null && baseStats.vpip > bench.vpipHigh) {
+        pushLeak({
+          id: 'vpip_high',
+          severity: baseStats.vpip > bench.vpipCrit ? 'critical' : 'moderate',
+          metric: 'VPIP',
+          actual: `${baseStats.vpip}%`,
+          target: `${bench.vpipTargetLo}% – ${bench.vpipTargetHi}%`,
+          sampleCount: baseStats.counts.vpipOpps || baseStats.hands,
+          headline: isStrictNlh ? 'Playing too many starting hands preflop' : `Entering too many pots ${vLabel}`,
+          explanation: isStrictNlh
+            ? `Even adjusted for your actual table size (${sizeCtx}), high VPIP drags weak offsuit aces, dominated broadways, and low gappers into pots where equity realization suffers.`
+            : `Even adjusted for your actual table size (${sizeCtx}), a high VPIP ${vLabel} drags marginal starting holdings into dominated pots where equity realization suffers.`,
+          recommendation: isStrictNlh
+            ? 'Tighten early opens and fold dominated offsuit calls against earlier raises.'
+            : 'Tighten early entries and avoid calling raises with dominated offsuit holdings.',
+          sampleHands: sampleBuckets.looseCallPre,
+          trainerAction: trainerLink('rfi', 'Drill Opening Charts'),
+        });
+      } else if (baseStats.vpip != null && baseStats.vpip < bench.vpipLow) {
+        pushLeak({
+          id: 'vpip_low',
+          severity: 'watch',
+          metric: 'VPIP',
+          actual: `${baseStats.vpip}%`,
+          target: `${bench.vpipTargetLo}% – ${bench.vpipTargetHi}%`,
+          sampleCount: baseStats.counts.vpipOpps || baseStats.hands,
+          headline: isStrictNlh ? 'Too tight preflop for your table size' : `Playing too tightly ${vLabel}`,
+          explanation: `For ${sizeCtx}, folding this often lets opponents steal blinds and antes uncontested and leaves profitable late-position opens on the table.`,
+          recommendation: isStrictNlh
+            ? 'Widen CO/BTN open-raises and defend suited hands in BB against late-position steals.'
+            : 'Widen CO/BTN opening frequencies and contest more late-position pots in position.',
+          sampleHands: sampleBuckets.looseCallPre,
+          trainerAction: trainerLink('rfi', 'Review BTN/CO Opens'),
+        });
+      }
 
-    if (baseStats.wtsd != null && baseStats.wtsd > 38 && (baseStats.counts.sawFlop || 0) >= 4) {
-      pushLeak({
-        id: 'wtsd_high',
-        severity: baseStats.wsd != null && baseStats.wsd < 45 ? 'critical' : 'watch',
-        metric: 'WTSD %',
-        actual: `${baseStats.wtsd}%`,
-        target: '25% – 32%',
-        sampleCount: baseStats.counts.sawFlop,
-        headline: 'Calling down too light to Showdown',
-        explanation: 'Reaching showdown over 38% of flops alongside low W$SD indicates paying off river value bets with weak bluff-catchers.',
-        recommendation: 'Fold one-pair hands without relevant blockers facing large Turn + River double barrels.',
-        sampleHands: sampleBuckets.callingStation,
-        trainerAction: { path: '/range-trainer?mode=postflop', label: 'River Defense Quiz' },
-      });
+      if (vpipPfrGap != null && vpipPfrGap > bench.gapHigh) {
+        pushLeak({
+          id: 'vpip_pfr_gap',
+          severity: vpipPfrGap > bench.gapCrit ? 'critical' : 'moderate',
+          metric: 'VPIP − PFR Gap',
+          actual: `${vpipPfrGap}%`,
+          target: `${bench.gapTargetLo}% – ${bench.gapTargetHi}%`,
+          sampleCount: baseStats.hands,
+          headline: 'Cold-calling & limping too frequently instead of raising',
+          explanation: `Adjusted for ${sizeCtx}, a wide VPIP–PFR gap means entering pots passively without initiative, capping your range and forfeiting fold equity.`,
+          recommendation: 'Convert open-limps into open-raises and replace flat-calls with a polarized 3-bet or fold strategy.',
+          sampleHands: sampleBuckets.passiveLimps.length ? sampleBuckets.passiveLimps : sampleBuckets.looseCallPre,
+          trainerAction: trainerLink('defend', 'Practice 3-Bet Spots'),
+        });
+      }
+
+      if (baseStats.limp != null && baseStats.limp > bench.limpHigh && (baseStats.counts.limpOpps || 0) >= 3) {
+        pushLeak({
+          id: 'limping_high',
+          severity: baseStats.limp > bench.limpCrit ? 'critical' : 'moderate',
+          metric: 'Preflop Limp %',
+          actual: `${baseStats.limp}%`,
+          target: `0% – ${bench.limpTargetHi}%`,
+          sampleCount: baseStats.counts.limpOpps,
+          headline: 'Frequent open-limping outside standard completes',
+          explanation: `Relative to ${sizeCtx}, over-limping allows Big Blinds to realize free equity and invites isolation raises from skilled players in position.`,
+          recommendation: 'Play raise-or-fold first in from early seats through BTN (reserve limp-heavy lines for HU/SB complete spots).',
+          sampleHands: sampleBuckets.passiveLimps,
+          trainerAction: trainerLink('rfi', 'Open-Raise Charts'),
+        });
+      }
+
+      if (baseStats.threeBet != null && baseStats.threeBet < bench.threeBetLow && (baseStats.counts.threeBetOpps || 0) >= 4) {
+        pushLeak({
+          id: 'three_bet_low',
+          severity: 'moderate',
+          metric: '3-Bet %',
+          actual: `${baseStats.threeBet}%`,
+          target: `${bench.threeBetTargetLo}% – ${bench.threeBetTargetHi}%`,
+          sampleCount: baseStats.counts.threeBetOpps,
+          headline: 'Under-3-betting vs open-raises',
+          explanation: `For ${sizeCtx}, a low 3-bet rate keeps your preflop range face-up as mostly premiums, letting openers realize cheap equity with marginal hands.`,
+          recommendation: isStrictNlh
+            ? 'Mix in suited wheel aces (A5s–A3s) and suited broadways (KJs, QJs) as linear/polarized 3-bets.'
+            : 'Mix in high-playability hands with strong blockers as polarized 3-bets instead of flat-calling everything.',
+          sampleHands: sampleBuckets.looseCallPre,
+          trainerAction: trainerLink('defend', 'Drill 3-Bet Ranges'),
+        });
+      } else if (baseStats.threeBet != null && baseStats.threeBet > bench.threeBetHigh && (baseStats.counts.threeBetOpps || 0) >= 4) {
+        pushLeak({
+          id: 'three_bet_high',
+          severity: 'watch',
+          metric: '3-Bet %',
+          actual: `${baseStats.threeBet}%`,
+          target: `${bench.threeBetTargetLo}% – ${bench.threeBetTargetHi}%`,
+          sampleCount: baseStats.counts.threeBetOpps,
+          headline: 'Over-3-betting may expose you to 4-bet jams',
+          explanation: `Even for ${sizeCtx}, very high 3-bet frequencies inflate bloated pots out of position when opponents adjust by 4-betting wider.`,
+          recommendation: isStrictNlh
+            ? 'Reserve bluff 3-bets for hands with blocker value (A5s, KQo) rather than low disconnected offsuit cards.'
+            : 'Reserve bluff 3-bets for hands with strong blocker or nut-draw potential rather than disconnected junk.',
+          sampleHands: sampleBuckets.looseCallPre,
+          trainerAction: trainerLink('defend', 'Review 3-Bet Spots'),
+        });
+      }
+
+      if (baseStats.foldToThreeBet != null && baseStats.foldToThreeBet > bench.fold3BHigh && (baseStats.counts.fold3BetOpps || 0) >= 3) {
+        pushLeak({
+          id: 'fold_3bet_high',
+          severity: 'critical',
+          metric: 'Fold to 3-Bet %',
+          actual: `${baseStats.foldToThreeBet}%`,
+          target: `${bench.fold3BTargetLo}% – ${bench.fold3BTargetHi}%`,
+          sampleCount: baseStats.counts.fold3BetOpps,
+          headline: 'Over-folding when facing 3-bets',
+          explanation: `In ${sizeCtx}, folding above ${bench.fold3BHigh}% after opening lets opponents print automatic profit 3-betting you relentlessly.`,
+          recommendation: isStrictNlh
+            ? 'Defend suited broadways, mid pocket pairs (77–TT), and strong suited aces IP vs 3-bets.'
+            : 'Defend more playable suited and high-equity hands in position against 3-bets instead of automatically folding.',
+          sampleHands: sampleBuckets.foldTooMuch3Bet,
+          trainerAction: trainerLink('defend', '3-Bet Defense Charts'),
+        });
+      }
+
+      if (baseStats.cbet != null && (baseStats.counts.cbetOpps || 0) >= 3) {
+        if (baseStats.cbet > bench.cbetHigh) {
+          pushLeak({
+            id: 'cbet_too_high',
+            severity: 'moderate',
+            metric: 'Flop C-Bet %',
+            actual: `${baseStats.cbet}%`,
+            target: `${bench.cbetTargetLo}% – ${bench.cbetTargetHi}%`,
+            sampleCount: baseStats.counts.cbetOpps,
+            headline: 'Auto-C-betting too many flops out of range',
+            explanation: `Even for ${sizeCtx}, range-betting wet/connected boards (876, T97) OOP burns chips into caller equity.`,
+            recommendation: 'Check back medium pairs and weak air on dynamic low/mid textures when OOP.',
+            sampleHands: sampleBuckets.overCbet,
+            trainerAction: trainerLink(null, 'Train Board Textures', 'texture'),
+          });
+        } else if (baseStats.cbet < bench.cbetLow) {
+          pushLeak({
+            id: 'cbet_too_low',
+            severity: 'watch',
+            metric: 'Flop C-Bet %',
+            actual: `${baseStats.cbet}%`,
+            target: `${bench.cbetTargetLo}% – ${bench.cbetTargetHi}%`,
+            sampleCount: baseStats.counts.cbetOpps,
+            headline: 'Missing high-frequency Flop C-bets as aggressor',
+            explanation: `For ${sizeCtx}, checking back too often on dry high-card flops surrenders free turn equity to Big Blind floaters.`,
+            recommendation: 'Use small 25%–33% pot range C-bets on dry Ace-high and King-high boards.',
+            sampleHands: sampleBuckets.underCbet,
+            trainerAction: trainerLink(null, 'Flop C-Bet Quiz', 'quiz&street=flop'),
+          });
+        }
+      }
+
+      if (baseStats.foldToCbet != null && baseStats.foldToCbet > bench.foldCbHigh && (baseStats.counts.foldCbetOpps || 0) >= 3) {
+        pushLeak({
+          id: 'fold_cbet_high',
+          severity: 'moderate',
+          metric: 'Fold to Flop C-Bet %',
+          actual: `${baseStats.foldToCbet}%`,
+          target: `${bench.foldCbTargetLo}% – ${bench.foldCbTargetHi}%`,
+          sampleCount: baseStats.counts.foldCbetOpps,
+          headline: 'Over-folding to Flop C-bets',
+          explanation: `Adjusted for ${sizeCtx}, folding above ${bench.foldCbHigh}% against small C-bets fails Minimum Defense Frequency and lets bettors steal pots effortlessly.`,
+          recommendation: 'Continue with backdoor equity, overcards, and weak pairs vs small C-bets.',
+          sampleHands: sampleBuckets.foldTooMuchCbet,
+          trainerAction: trainerLink(null, 'C-Bet Defense Quiz', 'quiz&street=flop'),
+        });
+      }
+
+      if (baseStats.wtsd != null && baseStats.wtsd > bench.wtsdHigh && (baseStats.counts.sawFlop || 0) >= 4) {
+        pushLeak({
+          id: 'wtsd_high',
+          severity: baseStats.wsd != null && baseStats.wsd < 45 ? 'critical' : 'watch',
+          metric: 'WTSD %',
+          actual: `${baseStats.wtsd}%`,
+          target: `${bench.wtsdTargetLo}% – ${bench.wtsdTargetHi}%`,
+          sampleCount: baseStats.counts.sawFlop,
+          headline: 'Calling down too light to Showdown',
+          explanation: `Even for ${sizeCtx}, reaching showdown over ${bench.wtsdHigh}% of flops alongside low W$SD indicates paying off river value bets with weak bluff-catchers.`,
+          recommendation: 'Fold marginal bluff-catchers without relevant blockers facing large Turn + River double barrels.',
+          sampleHands: sampleBuckets.callingStation,
+          trainerAction: trainerLink(null, 'River Defense Quiz', 'quiz&street=river'),
+        });
+      }
     }
   }
 
   if (leaks.length === 0 && baseStats.hands >= 3) {
-    leaks.push({
-      id: 'solid_baseline',
-      severity: 'solid',
-      metric: 'Overall Profile',
-      actual: `${baseStats.vpip ?? 0}/${baseStats.pfr ?? 0}`,
-      target: 'Balanced TAG',
-      sampleCount: baseStats.hands,
-      headline: 'No major structural leaks detected in current sample',
-      explanation: 'Your preflop tightness, aggression ratio, and C-bet frequencies fall cleanly within solid theoretical baselines.',
-      recommendation: 'Focus on board-specific turn barreling and Short Deck / ICM edge study to keep pushing winrate.',
-      sampleHands: handOutcomes.slice(0, 3).map((x) => x.hand),
-      trainerAction: { path: '/range-trainer?mode=postflop', label: 'Explore Postflop Trainer' },
-    });
+    if (variantInfo.isIndianPoker && singleStreet) {
+      leaks.push({
+        id: 'solid_baseline',
+        severity: 'solid',
+        metric: 'Indian Poker Profile',
+        actual: `${singleStreet.entryPct ?? 0}% Entry / ${singleStreet.aggRaisePct ?? 0}% Raise`,
+        target: `Balanced (${sizeCtx})`,
+        sampleCount: singleStreet.hands,
+        headline: 'Balanced single-street Indian Poker profile so far',
+        explanation: `Across ${sizeCtx}, your entry frequency, aggression rate, and showdown discipline fall within reasonable Indian Poker ranges.`,
+        recommendation: 'Keep paying close attention to visible opponent forehead cards, pot odds, and betting tells before committing chips.',
+        sampleHands: handOutcomes.slice(0, 3).map((x) => x.hand),
+        trainerAction: null,
+      });
+    } else if (variantInfo.isBombPot) {
+      leaks.push({
+        id: 'solid_baseline',
+        severity: 'solid',
+        metric: `${variantInfo.shortLabel} Profile`,
+        actual: `AF ${baseStats.af ?? '—'} · W$SD ${baseStats.wsd ?? '—'}%`,
+        target: `Balanced (${sizeCtx})`,
+        sampleCount: baseStats.hands,
+        headline: `No major postflop leaks flagged in ${variantInfo.shortLabel}`,
+        explanation: `Across ${sizeCtx}, your postflop aggression and showdown frequencies look steady for multiway bomb pot dynamics.`,
+        recommendation: 'Keep prioritizing nutted draws and strong multiway hand selection when pots bloat quickly.',
+        sampleHands: handOutcomes.slice(0, 3).map((x) => x.hand),
+        trainerAction: null,
+      });
+    } else if (variantInfo.isAoF) {
+      leaks.push({
+        id: 'solid_baseline',
+        severity: 'solid',
+        metric: 'Shove / Fold Profile',
+        actual: `${baseStats.vpip ?? 0}% Shove`,
+        target: `${bench.shoveTargetLo}% – ${bench.shoveTargetHi}%`,
+        sampleCount: baseStats.hands,
+        headline: `Solid Push/Fold frequency in ${variantInfo.shortLabel}`,
+        explanation: `Your jam rate fits cleanly inside the expected window for ${sizeCtx} short-stack play.`,
+        recommendation: 'Keep reviewing late-position shove spots and calling ranges against tight vs loose opponents.',
+        sampleHands: handOutcomes.slice(0, 3).map((x) => x.hand),
+        trainerAction: null,
+      });
+    } else {
+      leaks.push({
+        id: 'solid_baseline',
+        severity: 'solid',
+        metric: 'Overall Profile',
+        actual: `${baseStats.vpip ?? 0}/${baseStats.pfr ?? 0}`,
+        target: `Balanced (${sizeCtx})`,
+        sampleCount: baseStats.hands,
+        headline: `No major structural leaks detected in ${variantInfo.shortLabel}`,
+        explanation: `Benchmarked against ${sizeCtx}, your entry tightness, aggression ratio, and postflop frequencies fall cleanly within solid theoretical baselines.`,
+        recommendation: variantInfo.isOmahaFamily
+          ? 'Focus on nut-redraw equity and multiway turn barrel discipline to keep pushing winrate.'
+          : 'Focus on board-specific turn barreling and short-handed / ICM edge study to keep pushing winrate.',
+        sampleHands: handOutcomes.slice(0, 3).map((x) => x.hand),
+        trainerAction: trainerLink(null, 'Explore Postflop Trainer', 'quiz'),
+      });
+    }
   }
 
   const biggestWins = [...handOutcomes]
@@ -864,18 +1832,56 @@ export function analyzePlayerLeaks(hands, heroName = 'You') {
     .sort((a, b) => a.net - b.net)
     .slice(0, 5);
 
+  const mergedStats = singleStreet
+    ? {
+        ...baseStats,
+        vpip: singleStreet.entryPct,
+        pfr: singleStreet.aggRaisePct,
+        vpipPfrGap: null,
+        cbet: null,
+        foldToCbet: null,
+        threeBet: null,
+        foldToThreeBet: null,
+        rfi: null,
+        limp: singleStreet.passiveCallPct,
+        turnBarrel: null,
+        turnBarrelOpps: 0,
+        af: singleStreet.af,
+        afq: singleStreet.afq,
+        wtsd: singleStreet.wtsd,
+        wsd: singleStreet.wsd,
+        wwsf: null,
+        ip: singleStreet,
+        netChips: roundChip(netChips),
+        netBB: roundChip(netBB),
+        bbPer100,
+      }
+    : {
+        ...baseStats,
+        vpipPfrGap,
+        turnBarrel,
+        turnBarrelOpps,
+        netChips: roundChip(netChips),
+        netBB: roundChip(netBB),
+        bbPer100,
+      };
+
   return {
     heroName,
     handCount: matching.length,
-    stats: {
-      ...baseStats,
-      vpipPfrGap,
-      turnBarrel,
-      turnBarrelOpps,
-      netChips: roundChip(netChips),
-      netBB: roundChip(netBB),
-      bbPer100,
+    variantInfo,
+    tableSizeInfo: {
+      filter: tableSizeFilter,
+      avgPlayers,
+      label: sizeMixLabel,
+      counts: sizeCountsAll,
+      activeCounts: activeSizeCounts,
+      breakdown: tableSizeBreakdown,
+      allMatchingCount: allMatching.length,
+      isMixed: tableSizeBreakdown.length > 1,
     },
+    benchmarks: bench,
+    stats: mergedStats,
     positionalBreakdown,
     leaks,
     biggestWins,

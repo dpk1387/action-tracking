@@ -290,7 +290,7 @@ export default function BlindScheduleEditor({ schedule, onChange, anteType, chip
                           inputMode="decimal"
                           value={
                             isBombPot
-                              ? (item.ante ?? '')
+                              ? (item.ante === 0 || item.ante === '0' ? '0' : (item.ante ?? ''))
                               : (isBBA || isBtnAnte)
                               ? item.bigBlind
                               : isSBHalfAnte

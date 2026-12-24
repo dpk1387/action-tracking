@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { BarChart3, Download, ExternalLink, FileSpreadsheet, History, Layers, ListTree, Loader2, LogOut, Settings, SkipForward, Trophy } from 'lucide-react';
+import { BarChart3, Download, ExternalLink, FileSpreadsheet, History, Layers, ListTree, Loader2, LogOut, Settings, SkipForward, Sliders, Trophy, Volume2, VolumeX } from 'lucide-react';
 import { applyAction, awardPots, bbaPotOpts, calcEquity, computePots, dealNextStreet, evaluate7, evaluateOmahaStyle, evaluateWinners, fillBoard, getDisplayLastAction, getDisplayStreetBet, isPotLimitVariant, POS, positionForSeat, potLimitMaxRaiseTo, potTotal as getContestedPotTotal, raiseLabel, refundUncontestedPots, startHand, tryAutoWinners, winningHandCards } from '@/lib/poker';
 import { isSevenTwo } from '@/lib/sevenTwoPatterns';
 import { exportHandsToCSV, exportHandsToGoogleSheet, exportHandsToXlsx } from '@/lib/googleSheetsExport';
@@ -41,8 +41,25 @@ import {
 import { getBotsSession, upsertBotsSession } from '@/lib/botsSessionsStore';
 import { ensureProfileBaseline, recordHandForBots, profileStats, subscribeBotProfiles } from '@/lib/botProfilesStore';
 import { computePlayerStats, isAggressiveAction } from '@/lib/botStats';
+import { listCustomBots, subscribeCustomBots } from '@/lib/customBotsStore';
+import CustomBotBuilderModal from '@/components/poker/CustomBotBuilderModal';
 import HandHistoryCard from '@/components/poker/HandHistoryCard';
 import BetKeypad from '@/components/poker/BetKeypad';
+import TableThemePicker from '@/components/poker/TableThemePicker';
+import { getTableTheme, useTableAppearance } from '@/lib/tableAppearance';
+import { useTheme } from '@/lib/ThemeContext';
+import {
+  isClubAudioMuted,
+  setClubAudioMuted,
+  playDealSound,
+  playChipSound,
+  playCheckSound,
+  playFoldSound,
+  playAllInSound,
+  playTurnAlert,
+  playWinSound,
+  playBombPotSound,
+} from '@/lib/clubAudio';
 
 const SUIT_SYMBOL = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const RED_SUITS = { h: true, d: true };
@@ -268,7 +285,7 @@ function buildHandRecord(hand, awarded, holes, levelLabel, live = false, pots = 
       const playstyle = isHero
         ? 'Hero'
         : styleId
-        ? (BOT_STYLES.find((b) => b.id === styleId)?.label || STYLE_SHORT[styleId] || styleId)
+        ? (BOT_STYLES.find((b) => b.id === styleId)?.label || STYLE_SHORT[styleId] || findBotProfile(styleId)?.shortLabel || styleId)
         : '';
       return {
         id: p.id,
@@ -321,6 +338,7 @@ const DEFAULT_SETUP = {
   stackBb: 100,
   speed: 'regular',
   styleSpecs: {},
+  customBotIds: [],
   // Tournament payout percentages (auto-defaulted by seat count until customized)
   payoutStructure: [50, 30, 20],
   payoutsCustomized: false,
@@ -344,6 +362,11 @@ const DEFAULT_SETUP = {
 export default function BotsMode() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { isLight } = useTheme();
+  const [tableAppearance, updateTableAppearance] = useTableAppearance();
+  const feltTheme = useMemo(() => getTableTheme(tableAppearance.tableTheme, isLight), [tableAppearance.tableTheme, isLight]);
+  const [soundMuted, setSoundMuted] = useState(() => isClubAudioMuted());
+  const prevBotsAudioRef = useRef({ handNum: 0, phase: '', street: '', boardLen: 0, actionCount: 0, isHeroTurn: false });
   const [setup, setSetup] = useState(null);
   const [setupDraft, setSetupDraft] = useState(DEFAULT_SETUP);
   const [game, setGame] = useState(null);
@@ -358,6 +381,12 @@ export default function BotsMode() {
   const [showEnd, setShowEnd] = useState(false);
   const [showStyle, setShowStyle] = useState(false);
   const [showStats, setShowStats] = useState(false);
+  const [showCustomBuilder, setShowCustomBuilder] = useState(false);
+  const [customBots, setCustomBots] = useState(() => listCustomBots());
+
+  useEffect(() => {
+    return subscribeCustomBots(() => setCustomBots(listCustomBots()));
+  }, []);
   const [botStats, setBotStats] = useState(null);
   const [statsVersion, setStatsVersion] = useState(0);
   const [setupError, setSetupError] = useState(null);
@@ -496,19 +525,29 @@ export default function BotsMode() {
 
   const startGame = (draft) => {
     const botCount = Number(draft.seats) - 1;
+    const pickedCustomIds = (Array.isArray(draft.customBotIds) ? draft.customBotIds : [])
+      .filter((id) => customBots.some((b) => b.id === id))
+      .slice(0, botCount);
+    const remainingBotCount = Math.max(0, botCount - pickedCustomIds.length);
     const specs = draft.styleSpecs || {};
     const anySpec = Object.values(specs).some((v) => String(v ?? '').trim() !== '');
-    let botStyles;
-    if (!anySpec) {
-      botStyles = Array.from({ length: botCount }, () => resolveStyle('random'));
-    } else {
-      const assigned = assignStyles(specs, botCount);
-      if (assigned.error) {
-        setSetupError(assigned.error);
-        return;
+    let builtInStyles = [];
+    if (remainingBotCount > 0) {
+      if (!anySpec) {
+        builtInStyles = Array.from({ length: remainingBotCount }, () => resolveStyle('random'));
+      } else {
+        const assigned = assignStyles(specs, remainingBotCount);
+        if (assigned.error) {
+          setSetupError(assigned.error);
+          return;
+        }
+        builtInStyles = assigned.styles.map((id) => resolveStyle(id));
       }
-      botStyles = assigned.styles.map((id) => resolveStyle(id));
     }
+    const botStyles = [
+      ...pickedCustomIds.map((id) => `custom:${id}`),
+      ...builtInStyles,
+    ];
     // One distinct named profile per bot, so a table never seats the same
     // player twice unless a style runs out of its 13 profiles.
     const botProfiles = assignProfiles(botStyles);
@@ -1245,6 +1284,51 @@ export default function BotsMode() {
   const heroIndex = hand ? hand.players.findIndex((p) => (game?.seats.find((s) => s.isHero)?.seat === p.seat)) : -1;
   const hero = heroIndex >= 0 ? hand.players[heroIndex] : null;
   const isHeroTurn = !!hand && hand.phase === 'playing' && hand.currentPlayer === heroIndex;
+
+  // Play synthesized Web Audio cues & subtle haptics during Bot Games
+  useEffect(() => {
+    if (!hand) {
+      prevBotsAudioRef.current = { handNum: 0, phase: '', street: '', boardLen: 0, actionCount: 0, isHeroTurn: false };
+      return;
+    }
+    const prev = prevBotsAudioRef.current;
+    const boardLen = (hand.communityCards || []).filter((c) => c && !c.hidden).length;
+    const actionList = Array.isArray(hand.actionHistory) ? hand.actionHistory : (Array.isArray(hand.actions) ? hand.actions : []);
+    const actionCount = actionList.length;
+
+    if (hand.handNumber !== prev.handNum) {
+      if (hand.bombPotHand) playBombPotSound();
+      else playDealSound();
+    } else {
+      if (actionCount > prev.actionCount) {
+        const last = actionList[actionCount - 1];
+        const t = last?.type || last?.action;
+        if (t === 'fold') playFoldSound();
+        else if (t === 'check') playCheckSound();
+        else if (t === 'allin' || t === 'all_in') playAllInSound();
+        else if (t === 'bet' || t === 'raise' || t === 'call' || t === 'straddle') playChipSound();
+      }
+      if (boardLen > prev.boardLen) {
+        playDealSound();
+      }
+      if (hand.phase === 'awarded' && prev.phase !== 'awarded') {
+        playWinSound();
+      }
+    }
+
+    if (isHeroTurn && !prev.isHeroTurn && hand.phase === 'playing') {
+      playTurnAlert();
+    }
+
+    prevBotsAudioRef.current = {
+      handNum: hand.handNumber,
+      phase: hand.phase,
+      street: hand.street,
+      boardLen,
+      actionCount,
+      isHeroTurn,
+    };
+  }, [hand, isHeroTurn]);
   const pot = hand ? getContestedPotTotal(hand) : 0;
   const displayPot = (hand?.phase === 'awarded' && hand.displayPot != null) ? hand.displayPot : pot;
   const toCall = hero ? Math.max(0, (hand.currentBet || 0) - (hero.currentBet || 0)) : 0;
@@ -1730,18 +1814,24 @@ export default function BotsMode() {
 
   if (!setup) {
     const isCashDraft = setupDraft.gameFormat === 'cash';
-    const botCount = Math.max(1, Number(setupDraft.seats) - 1);
-    const allExcluded = styleFill !== 'blank' && styleFill !== 'invalid'
+    const totalBotCount = Math.max(1, Number(setupDraft.seats) - 1);
+    const customPickedCount = (Array.isArray(setupDraft.customBotIds) ? setupDraft.customBotIds : [])
+      .filter((id) => customBots.some((b) => b.id === id))
+      .slice(0, totalBotCount).length;
+    const botCount = Math.max(0, totalBotCount - customPickedCount);
+    const allExcluded = botCount > 0 && styleFill !== 'blank' && styleFill !== 'invalid'
       && styleFill.excludedCount >= STYLE_CHOICES.length && styleFill.max < botCount;
     const fillText = styleFill === 'blank'
-      ? `Bots to seat: ${botCount}. Leave every box blank for a random mix.`
+      ? (customPickedCount > 0
+          ? `${customPickedCount} custom bot${customPickedCount === 1 ? '' : 's'} seated · ${botCount} remaining filled randomly.`
+          : `Bots to seat: ${totalBotCount}. Leave every box blank for a random mix.`)
       : styleFill === 'invalid'
         ? 'Use a number like 2, or a range like 2-3.'
         : allExcluded
           ? 'All playstyles are set to 0. Leave at least one blank or enter a count above 0.'
           : styleFill.min > botCount
-            ? `Needs at least ${styleFill.min} bots, but the table has ${botCount}.`
-            : `${styleFill.min}-${styleFill.max} picked · ${botCount - styleFill.max > 0 ? `${botCount - styleFill.max} random` : 'rest filled by ranges'}.`;
+            ? `Needs at least ${styleFill.min} more bot${styleFill.min === 1 ? '' : 's'}, but ${botCount} open seat${botCount === 1 ? '' : 's'} remain.`
+            : `${customPickedCount > 0 ? `${customPickedCount} custom + ` : ''}${styleFill.min}-${styleFill.max} picked · ${botCount - styleFill.max > 0 ? `${botCount - styleFill.max} random` : 'rest filled by ranges'}.`;
     const fillOk = styleFill === 'blank' || (styleFill !== 'invalid' && !allExcluded && styleFill.min <= botCount);
     const payoutList = Array.isArray(setupDraft.payoutStructure) && setupDraft.payoutStructure.length
       ? setupDraft.payoutStructure
@@ -2208,7 +2298,50 @@ export default function BotsMode() {
             )}
 
             <div className="bg-[#151921] border border-slate-800 rounded-2xl p-4 shadow-xl sm:col-span-2">
-              <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400 mb-2">Bot playstyles</div>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400">Bot playstyles</div>
+                <button
+                  type="button"
+                  onClick={() => setShowCustomBuilder(true)}
+                  className="px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 text-[11px] font-bold text-sky-300 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Sliders size={12} /> Custom Bots {customBots.length > 0 ? `(${customBots.length})` : ''}
+                </button>
+              </div>
+              {customBots.length > 0 && (
+                <div className="mb-3 space-y-1.5">
+                  <div className="text-[10px] text-slate-400">Seat your custom bots (click to toggle):</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {customBots.map((cb) => {
+                      const active = (setupDraft.customBotIds || []).includes(cb.id);
+                      return (
+                        <button
+                          key={cb.id}
+                          type="button"
+                          onClick={() => {
+                            setSetupDraft((s) => {
+                              const prev = Array.isArray(s.customBotIds) ? s.customBotIds : [];
+                              const next = prev.includes(cb.id)
+                                ? prev.filter((id) => id !== cb.id)
+                                : [...prev, cb.id].slice(0, Math.max(1, Number(s.seats) - 1));
+                              return { ...s, customBotIds: next };
+                            });
+                          }}
+                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1.5 transition-colors ${
+                            active
+                              ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
+                              : 'bg-[#19202b] border-slate-700/70 text-slate-300 hover:border-slate-500'
+                          }`}
+                        >
+                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: cb.color || '#10b981' }} />
+                          <span>{cb.name}</span>
+                          <span className="font-mono text-[9px] text-slate-400">{cb.vpip}/{cb.pfr}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                 {STYLE_CHOICES.map((st) => (
                   <label key={st.id} title={st.desc} className="flex items-center justify-between gap-2 rounded-xl bg-[#19202b] border border-slate-700/70 px-2.5 py-1.5">
@@ -2239,6 +2372,12 @@ export default function BotsMode() {
             Start Game
           </button>
         </div>
+        {showCustomBuilder && (
+          <CustomBotBuilderModal
+            onClose={() => setShowCustomBuilder(false)}
+            onSaved={(list) => setCustomBots(list)}
+          />
+        )}
       </div>
     );
   }
@@ -2277,6 +2416,23 @@ export default function BotsMode() {
             )}
           </div>
           <div className="flex flex-wrap items-center gap-1">
+            <TableThemePicker
+              variant="button"
+              value={tableAppearance.tableTheme}
+              onChange={(id) => updateTableAppearance({ tableTheme: id })}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const next = !soundMuted;
+                setSoundMuted(next);
+                setClubAudioMuted(next);
+              }}
+              title={soundMuted ? 'Unmute table sounds' : 'Mute table sounds'}
+              className="p-2 rounded-lg bg-[#222834] hover:bg-[#2d3545] text-slate-300 border border-slate-700/60 cursor-pointer"
+            >
+              {soundMuted ? <VolumeX size={14} className="text-slate-400" /> : <Volume2 size={14} className="text-emerald-300" />}
+            </button>
             <button type="button" onClick={() => setShowSettings(true)} title="Settings" className="p-2 rounded-lg bg-[#222834] hover:bg-[#2d3545] text-slate-300 border border-slate-700/60 cursor-pointer"><Settings size={14} /></button>
             {!isLive && (
               <button type="button" data-testid="bot-stats-button" onClick={() => setShowStats(true)} title="Bot stats" className="p-2 rounded-lg bg-[#222834] hover:bg-[#2d3545] text-slate-300 border border-slate-700/60 cursor-pointer"><BarChart3 size={14} /></button>
@@ -2385,16 +2541,31 @@ export default function BotsMode() {
         ) : (
           <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-2 lg:gap-3">
             <div className="flex-1 min-h-0 min-w-0 flex flex-col gap-2">
-            <div data-testid="table" className="relative w-full flex-1 min-h-[280px] bg-[#11141b] border border-slate-800/90 rounded-2xl shadow-md overflow-hidden">
-              <div className="absolute inset-[11%] rounded-[50%] border border-emerald-900/60 bg-[radial-gradient(ellipse_at_center,_#17332b_0%,_#0d1a17_75%)] shadow-[inset_0_0_40px_rgba(0,0,0,0.55)]" />
+            <div data-testid="table" className="bots-table-shell relative w-full flex-1 min-h-[280px] bg-[#11141b] border border-slate-800/90 rounded-2xl shadow-md overflow-hidden">
+              <div
+                className="bots-felt-stage absolute inset-[11%] rounded-[50%] border-2 transition-all duration-300"
+                style={{
+                  background: feltTheme.outerBg,
+                  borderColor: feltTheme.railBorder,
+                  boxShadow: feltTheme.railShadow,
+                }}
+              >
+                <div
+                  className="pointer-events-none absolute inset-[5%] rounded-[50%] border"
+                  style={{
+                    background: feltTheme.innerFelt,
+                    borderColor: feltTheme.innerBorder,
+                  }}
+                />
+              </div>
 
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 pointer-events-none px-12">
                 {!isLive && (
-                  <div className="text-center">
-                    <div className="text-[10px] uppercase tracking-widest font-bold text-emerald-200/60">Pot</div>
-                    <div className="text-xl sm:text-2xl font-black text-white font-mono leading-tight">{formatChips(displayMainPot, unit, hand?.bigBlind)}</div>
+                  <div className="bots-pot-display text-center">
+                    <div className="bots-pot-label text-[10px] uppercase tracking-widest font-bold text-emerald-200/60">Pot</div>
+                    <div className="bots-pot-value text-xl sm:text-2xl font-black text-white font-mono leading-tight">{formatChips(displayMainPot, unit, hand?.bigBlind)}</div>
                     {displaySidePots.length > 0 && (
-                      <div data-testid="side-pots" className="text-xs font-mono text-amber-300/90 leading-tight mt-0.5 text-center">
+                      <div data-testid="side-pots" className="bots-pot-side text-xs font-mono text-amber-300/90 leading-tight mt-0.5 text-center">
                         {displaySidePots.map((sp) => formatChips(sp.amount, unit, hand?.bigBlind)).join(' / ')}
                       </div>
                     )}
@@ -2441,7 +2612,7 @@ export default function BotsMode() {
                     </div>
                   )}
                 </div>
-                <div className="text-[9px] text-slate-500 font-mono">
+                <div className="bots-hand-meta text-[9px] text-slate-500 font-mono">
                   Hand #{hand?.handNumber || 0}{hand?.bombPotHand ? ' · BOMB POT' : ''}{hand?.runItCount > 1 ? ` · Run ${hand.runItCount}×` : ''}
                 </div>
               </div>
@@ -2504,7 +2675,7 @@ export default function BotsMode() {
                         </div>
                         {showStyle && seat?.styleId && (
                           <div data-testid={`style-${p.seat}`} className="text-[9px] text-slate-500 leading-tight">
-                            {STYLE_SHORT[seat.styleId] || seat.styleId}
+                            {STYLE_SHORT[seat.styleId] || findBotProfile(seat.profileId || seat.styleId)?.shortLabel || 'CUST'}
                             {isLive && diffTag && seat.difficulty !== game.difficulty ? ` · ${diffTag}` : ''}
                           </div>
                         )}
@@ -2790,7 +2961,7 @@ export default function BotsMode() {
                             {r.name}
                             {r.eliminated && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300 font-bold">OUT</span>}
                           </div>
-                          <div className="text-[10px] text-slate-500">{STYLE_SHORT[r.styleId] || r.styleId}</div>
+                          <div className="text-[10px] text-slate-500">{STYLE_SHORT[r.styleId] || findBotProfile(r.styleId)?.shortLabel || r.styleId}</div>
                         </td>
                         <td className="py-1.5 px-2 font-mono text-emerald-300">{r.stats?.vpip ?? '—'}{r.stats?.vpip != null ? '%' : ''}</td>
                         <td className="py-1.5 px-2 font-mono text-sky-300">{r.stats?.pfr ?? '—'}{r.stats?.pfr != null ? '%' : ''}</td>
@@ -2946,6 +3117,14 @@ export default function BotsMode() {
               </div>
             </div>
             <div>
+              <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400 mb-2">Table felt color</div>
+              <TableThemePicker
+                variant="grid"
+                value={tableAppearance.tableTheme}
+                onChange={(id) => updateTableAppearance({ tableTheme: id })}
+              />
+            </div>
+            <div>
               <div className="text-[10px] uppercase tracking-widest font-bold text-slate-400 mb-2">Bot playstyles</div>
               <button type="button" onClick={() => setShowStyle((v) => !v)} className={`w-full px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${showStyle ? 'bg-emerald-600/20 border-emerald-500 text-emerald-200' : 'bg-[#19202b] border-slate-700 text-slate-300'}`}>
                 {showStyle ? 'Shown under each name' : 'Hidden'}
@@ -3041,7 +3220,7 @@ export default function BotsMode() {
           <div className="bg-[#141922] border border-slate-800 rounded-2xl w-full max-w-sm p-5 space-y-4 text-center" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-sm font-bold text-white">Leave or end session?</h3>
             <p className="text-xs text-slate-400">
-              Save as in-progress to resume later from Bot Sessions, or end it now to finalize your stats and hand history.
+              Save as in-progress to resume later from Bot Games, or end it now to finalize your stats and hand history.
             </p>
             <div className="flex flex-col gap-2">
               <button

@@ -49,3 +49,6 @@ Voice control needs microphone permission and works best in Chrome/Edge; check t
 
 ## Controls look missing in All-In or Fold
 That is intentional: in AoF preflop only Fold and All-In are shown and usable, shortcuts are `F`, `Shift+A`, and `Ctrl+Z`, and **Variant & side games** is disabled.
+
+## WebRTC voice or audio fails when camera permission is denied
+Club table calls connect audio-only even when camera access is unavailable or blocked. Make sure microphone permission is allowed in browser site settings (and inside any embedded preview frame), then click **Join Audio** or retry voice in the table call bar.

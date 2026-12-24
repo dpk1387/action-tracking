@@ -5,9 +5,9 @@ import { money, parseAmount } from '@/lib/poker';
 export default function NextLevelDialog({
   smallBlind, bigBlind, anteAmount, anteType,
   players, currency, chipDenominations,
-  isPreplanner, isBombPot = false, shortDeck = false, onSave, onChipRace, onClose,
+  isPreplanner, isBombPot = false, isIndianPoker = false, shortDeck = false, onSave, onChipRace, onClose,
 }) {
-  const bombMode = Boolean(isBombPot || (Number(smallBlind) === 0 && Number(bigBlind) === 0));
+  const bombMode = Boolean(isBombPot || isIndianPoker || (Number(smallBlind) === 0 && Number(bigBlind) === 0));
   const isShortDeck = shortDeck && !bombMode;
   const [sb, setSb] = useState(smallBlind);
   const [bb, setBb] = useState(bigBlind);
@@ -100,7 +100,11 @@ function calcOddChips(stack, retired, replacement) {
   const applyLevel = () => {
     if (bombMode) {
       const a = parseAmount(ante) ?? Number(ante);
-      if (!a || a <= 0) return setError('Ante must be positive.');
+      if (isIndianPoker) {
+        if (a == null || Number.isNaN(a) || a < 0) return setError('Ante must be 0 or greater.');
+      } else if (!a || a <= 0) {
+        return setError('Ante must be positive.');
+      }
       onSave(0, 0, a);
       setAppliedLevel(true);
       return;

@@ -30,6 +30,8 @@ import {
   ALL_HANDS,
   RANGE_CATEGORIES,
   POSITIONS,
+  TABLE_SIZE_OPTIONS,
+  STACK_DEPTH_OPTIONS,
   BUILTIN_GTO_CHARTS,
   PLO4_TIER_GUIDES,
   isShortDeckHand,
@@ -194,9 +196,17 @@ export default function RangeTrainer({ embedded = false }) {
   const { isAuthenticated } = useAuth();
 
   const qMode = searchParams.get('mode');
+  const qPool = searchParams.get('pool');
+  const qSub = searchParams.get('sub');
+  const qStreet = searchParams.get('street');
   const initialMode = qMode === 'trainer' ? 'trainer' : qMode === 'postflop' ? 'postflop' : 'builder';
   const [mode, setMode] = useState(initialMode); // 'builder' | 'trainer' | 'postflop'
   const [showPloGuide, setShowPloGuide] = useState(false);
+
+  // Built-in GTO Library filters
+  const [libTableSize, setLibTableSize] = useState('all'); // 'all' | 'hu' | '6max' | '9max'
+  const [libScenario, setLibScenario] = useState('all'); // 'all' | category id
+  const [libStack, setLibStack] = useState('all'); // 'all' | 100 | 50 | 25
 
   // Library state
   const [customCharts, setCustomCharts] = useState([]);
@@ -229,6 +239,15 @@ export default function RangeTrainer({ embedded = false }) {
   }, [isAuthenticated]);
 
   const allCharts = useMemo(() => [...customCharts, ...BUILTIN_GTO_CHARTS], [customCharts]);
+
+  const filteredBuiltinCharts = useMemo(() => {
+    return BUILTIN_GTO_CHARTS.filter((c) => {
+      if (libTableSize !== 'all' && (c.tableSize || '6max') !== libTableSize) return false;
+      if (libScenario !== 'all' && c.category !== libScenario) return false;
+      if (libStack !== 'all' && Number(c.stackDepth) !== Number(libStack)) return false;
+      return true;
+    });
+  }, [libTableSize, libScenario, libStack]);
 
   // --- BUILDER STATE ---
   const [draftChart, setDraftChart] = useState(() => ({
@@ -403,13 +422,14 @@ export default function RangeTrainer({ embedded = false }) {
     () => allCharts.filter((c) => !c.shortDeck && c.category !== 'short_deck'),
     [allCharts]
   );
-  const [postflopSubTab, setPostflopSubTab] = useState('texture'); // 'texture' | 'quiz'
+  const [postflopSubTab, setPostflopSubTab] = useState(qSub === 'quiz' ? 'quiz' : 'texture'); // 'texture' | 'quiz'
   const [ipChartId, setIpChartId] = useState('gto_6max_btn_rfi');
   const [oopChartId, setOopChartId] = useState('gto_6max_bb_vs_btn');
   const [boardInput, setBoardInput] = useState(BOARD_TEXTURE_PRESETS[0].board);
   const [textureAnalysis, setTextureAnalysis] = useState(null);
-  const [pfStreetFilter, setPfStreetFilter] = useState('all'); // 'all' | 'flop' | 'turn' | 'river'
-  const [pfSpot, setPfSpot] = useState(() => generatePostflopQuizSpot('all'));
+  const validInitialStreet = ['all', 'flop', 'turn', 'river'].includes(qStreet) ? qStreet : 'all';
+  const [pfStreetFilter, setPfStreetFilter] = useState(validInitialStreet); // 'all' | 'flop' | 'turn' | 'river'
+  const [pfSpot, setPfSpot] = useState(() => generatePostflopQuizSpot(validInitialStreet));
   const [pfAnswer, setPfAnswer] = useState(null);
   const [pfScore, setPfScore] = useState({ played: 0, correct: 0, streak: 0 });
 
@@ -435,7 +455,10 @@ export default function RangeTrainer({ embedded = false }) {
   }, [mode, postflopSubTab, textureAnalysis, runTextureAnalysis]);
 
   // --- TRAINER STATE ---
-  const [poolFilter, setPoolFilter] = useState('all'); // 'all' | 'rfi' | 'defend' | 'icm' | 'custom' | `chart:${id}`
+  const validPools = ['all', 'rfi', 'defend', 'icm', 'short_deck', 'plo4', 'custom'];
+  const [poolFilter, setPoolFilter] = useState(validPools.includes(qPool) ? qPool : 'all'); // 'all' | 'rfi' | 'defend' | 'icm' | 'custom' | `chart:${id}`
+  const [trainerTableSize, setTrainerTableSize] = useState('all'); // 'all' | 'hu' | '6max' | '9max'
+  const [trainerStack, setTrainerStack] = useState('all'); // 'all' | 100 | 50 | 25
   const [focusMode, setFocusMode] = useState('playable'); // 'playable' | 'all'
   const [useRngRoll, setUseRngRoll] = useState(true);
   const [drillMissedOnly, setDrillMissedOnly] = useState(false);
@@ -443,21 +466,50 @@ export default function RangeTrainer({ embedded = false }) {
   const [currentSpot, setCurrentSpot] = useState(null);
   const [answerResult, setAnswerResult] = useState(null);
 
+  // Sync deep-link URL params when navigating from Leak Analytics or Tools
+  useEffect(() => {
+    if (qMode === 'trainer' || qMode === 'postflop' || qMode === 'builder') {
+      setMode(qMode);
+    }
+    if (qPool && validPools.includes(qPool)) {
+      setPoolFilter(qPool);
+      setDrillMissedOnly(false);
+      setCurrentSpot(null);
+      setAnswerResult(null);
+    }
+    if (qSub === 'quiz' || qSub === 'texture') {
+      setPostflopSubTab(qSub);
+    }
+    if (qStreet && ['all', 'flop', 'turn', 'river'].includes(qStreet)) {
+      setPfStreetFilter(qStreet);
+      setPfSpot(generatePostflopQuizSpot(qStreet));
+      setPfAnswer(null);
+    }
+  }, [qMode, qPool, qSub, qStreet]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const filteredTrainerCharts = useMemo(() => {
     if (poolFilter.startsWith('chart:')) {
       const targetId = poolFilter.slice(6);
       const found = allCharts.find((c) => c.id === targetId);
       return found ? [found] : allCharts;
     }
-    if (poolFilter === 'rfi') return allCharts.filter((c) => c.category === 'rfi');
-    if (poolFilter === 'defend') {
-      return allCharts.filter((c) => ['vs_open', 'bb_defense', 'vs_3bet'].includes(c.category));
+    let list;
+    if (poolFilter === 'rfi') list = allCharts.filter((c) => c.category === 'rfi');
+    else if (poolFilter === 'defend') {
+      list = allCharts.filter((c) => ['vs_open', 'bb_defense', 'vs_3bet'].includes(c.category));
+    } else if (poolFilter === 'icm') list = allCharts.filter((c) => c.category === 'icm');
+    else if (poolFilter === 'short_deck') list = allCharts.filter((c) => c.shortDeck || c.category === 'short_deck');
+    else if (poolFilter === 'custom') list = customCharts.length > 0 ? customCharts : allCharts;
+    else list = allCharts.filter((c) => !c.shortDeck && c.category !== 'short_deck');
+
+    if (trainerTableSize !== 'all') {
+      list = list.filter((c) => (c.tableSize || '6max') === trainerTableSize);
     }
-    if (poolFilter === 'icm') return allCharts.filter((c) => c.category === 'icm');
-    if (poolFilter === 'short_deck') return allCharts.filter((c) => c.shortDeck || c.category === 'short_deck');
-    if (poolFilter === 'custom') return customCharts.length > 0 ? customCharts : allCharts;
-    return allCharts.filter((c) => !c.shortDeck && c.category !== 'short_deck');
-  }, [poolFilter, allCharts, customCharts]);
+    if (trainerStack !== 'all') {
+      list = list.filter((c) => Number(c.stackDepth) === Number(trainerStack));
+    }
+    return list;
+  }, [poolFilter, trainerTableSize, trainerStack, allCharts, customCharts]);
 
   const spawnNextSpot = useCallback(
     (forceMissedOverride) => {
@@ -789,7 +841,7 @@ export default function RangeTrainer({ embedded = false }) {
                 ) : (
                   <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
                     {customCharts.map((c) => {
-                      const stats = computeRangeStats(c.grid);
+                      const stats = computeRangeStats(c.grid, Boolean(c.shortDeck || c.category === 'short_deck'));
                       const active = draftChart.id === c.id;
                       return (
                         <div
@@ -823,45 +875,176 @@ export default function RangeTrainer({ embedded = false }) {
               </div>
 
               {/* Built-in GTO Library */}
-              <div className="rounded-xl border border-[#2a2f37] bg-[#1a1d22] p-4 space-y-2.5">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                  <Sparkles size={13} className="text-amber-400" /> Built-in GTO Library
-                </h3>
-                <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-                  {BUILTIN_GTO_CHARTS.map((c) => {
-                    const stats = computeRangeStats(c.grid, Boolean(c.shortDeck || c.category === 'short_deck'));
-                    const active = draftChart.id === c.id;
-                    return (
-                      <div
-                        key={c.id}
-                        onClick={() => loadChartIntoBuilder(c)}
-                        className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-sky-950/40 border-sky-500/60'
-                            : 'bg-[#121417] border-[#2a2f37] hover:border-slate-600'
+              <div className="rounded-xl border border-[#2a2f37] bg-[#1a1d22] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                    <Sparkles size={13} className="text-amber-400" /> Built-in GTO Library
+                  </h3>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-slate-400 tabular-nums">
+                      {filteredBuiltinCharts.length}/{BUILTIN_GTO_CHARTS.length}
+                    </span>
+                    {(libTableSize !== 'all' || libScenario !== 'all' || libStack !== 'all') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLibTableSize('all');
+                          setLibScenario('all');
+                          setLibStack('all');
+                        }}
+                        className="text-[11px] font-semibold text-sky-400 hover:text-sky-300 cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Library Filter Controls: Table Size, Scenario, Stack Depth */}
+                <div className="space-y-2 rounded-lg bg-[#121417] border border-[#2a2f37] p-2.5">
+                  <div>
+                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                      Table Size
+                    </span>
+                    <div className="grid grid-cols-4 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setLibTableSize('all')}
+                        className={`py-1 px-1.5 rounded text-[11px] font-semibold cursor-pointer transition-colors ${
+                          libTableSize === 'all'
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-[#1a1d22] text-slate-400 hover:text-white'
                         }`}
                       >
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-white truncate">{c.name}</div>
-                          <div className="text-[11px] text-slate-400 tabular-nums">
-                            {c.position} • {c.stackDepth} {c.shortDeck ? 'Ante' : 'BB'} • Play {stats.vpipPct.toFixed(1)}%
-                          </div>
-                        </div>
+                        All
+                      </button>
+                      {TABLE_SIZE_OPTIONS.map((ts) => (
+                        <button
+                          key={ts.id}
+                          type="button"
+                          onClick={() => setLibTableSize(ts.id)}
+                          className={`py-1 px-1.5 rounded text-[11px] font-semibold cursor-pointer transition-colors ${
+                            libTableSize === ts.id
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-[#1a1d22] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {ts.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                        Scenario
+                      </span>
+                      <select
+                        value={libScenario}
+                        onChange={(e) => setLibScenario(e.target.value)}
+                        className="w-full px-2 py-1 rounded bg-[#1a1d22] border border-[#2a2f37] text-[11px] font-semibold text-white focus:outline-none focus:border-emerald-500"
+                      >
+                        <option value="all">All Scenarios</option>
+                        {RANGE_CATEGORIES.filter((cat) => cat.id !== 'custom').map((cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            {cat.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                        Stack Depth
+                      </span>
+                      <div className="grid grid-cols-4 gap-1">
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleCloneAsNew(c);
-                          }}
-                          className="p-1.5 rounded-md text-slate-400 hover:text-emerald-300 hover:bg-slate-800 cursor-pointer shrink-0"
-                          title="Clone & customize"
+                          onClick={() => setLibStack('all')}
+                          className={`py-1 rounded text-[11px] font-semibold cursor-pointer transition-colors ${
+                            libStack === 'all'
+                              ? 'bg-sky-600 text-white'
+                              : 'bg-[#1a1d22] text-slate-400 hover:text-white'
+                          }`}
                         >
-                          <Copy size={13} />
+                          All
                         </button>
+                        {STACK_DEPTH_OPTIONS.map((bb) => (
+                          <button
+                            key={bb}
+                            type="button"
+                            onClick={() => setLibStack(bb)}
+                            className={`py-1 rounded text-[11px] font-semibold tabular-nums cursor-pointer transition-colors ${
+                              libStack === bb
+                                ? 'bg-sky-600 text-white'
+                                : 'bg-[#1a1d22] text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {bb}
+                          </button>
+                        ))}
                       </div>
-                    );
-                  })}
+                    </div>
+                  </div>
                 </div>
+
+                {filteredBuiltinCharts.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-[#2a2f37] bg-[#121417] p-4 text-center space-y-2">
+                    <p className="text-xs text-slate-400">
+                      No built-in charts match this Table Size + Scenario + Stack Depth filter.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLibTableSize('all');
+                        setLibScenario('all');
+                        setLibStack('all');
+                      }}
+                      className="px-3 py-1 rounded-md bg-[#2a2f37] hover:bg-[#353b45] text-xs font-semibold text-white cursor-pointer"
+                    >
+                      Show All Charts
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                    {filteredBuiltinCharts.map((c) => {
+                      const stats = computeRangeStats(c.grid, Boolean(c.shortDeck || c.category === 'short_deck'));
+                      const active = draftChart.id === c.id;
+                      const sizeBadge =
+                        c.tableSize === 'hu' ? 'HU' : c.tableSize === '9max' ? '9-Max' : '6-Max';
+                      return (
+                        <div
+                          key={c.id}
+                          onClick={() => loadChartIntoBuilder(c)}
+                          className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-sky-950/40 border-sky-500/60'
+                              : 'bg-[#121417] border-[#2a2f37] hover:border-slate-600'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-white truncate">{c.name}</div>
+                            <div className="text-[11px] text-slate-400 tabular-nums">
+                              {sizeBadge} • {c.position} • {c.stackDepth} {c.shortDeck ? 'Ante' : 'BB'} • Play {stats.vpipPct.toFixed(1)}%
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleCloneAsNew(c);
+                            }}
+                            className="p-1.5 rounded-md text-slate-400 hover:text-emerald-300 hover:bg-slate-800 cursor-pointer shrink-0"
+                            title="Clone & customize"
+                          >
+                            <Copy size={13} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* PLO4 Tier Guide Quick Reference */}
@@ -1126,6 +1309,47 @@ export default function RangeTrainer({ embedded = false }) {
                   </optgroup>
                 </select>
 
+                {!poolFilter.startsWith('chart:') && poolFilter !== 'plo4' && (
+                  <>
+                    <select
+                      value={trainerTableSize}
+                      onChange={(e) => {
+                        setTrainerTableSize(e.target.value);
+                        setCurrentSpot(null);
+                        setAnswerResult(null);
+                      }}
+                      className="px-2.5 py-2 rounded-lg bg-[#121417] border border-[#2a2f37] text-xs font-semibold text-white focus:outline-none focus:border-sky-500"
+                      title="Filter trainer by table size"
+                    >
+                      <option value="all">All Sizes</option>
+                      {TABLE_SIZE_OPTIONS.map((ts) => (
+                        <option key={ts.id} value={ts.id}>
+                          {ts.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={trainerStack}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setTrainerStack(v === 'all' ? 'all' : Number(v));
+                        setCurrentSpot(null);
+                        setAnswerResult(null);
+                      }}
+                      className="px-2.5 py-2 rounded-lg bg-[#121417] border border-[#2a2f37] text-xs font-semibold text-white focus:outline-none focus:border-sky-500"
+                      title="Filter trainer by stack depth"
+                    >
+                      <option value="all">All Stacks</option>
+                      {STACK_DEPTH_OPTIONS.map((bb) => (
+                        <option key={bb} value={bb}>
+                          {bb} BB
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
+
                 <div className="inline-flex rounded-lg bg-[#121417] p-0.5 border border-[#2a2f37]">
                   <button
                     type="button"
@@ -1206,7 +1430,26 @@ export default function RangeTrainer({ embedded = false }) {
             </div>
 
             {/* Active Quiz Grid */}
-            {currentSpot && (
+            {!currentSpot && poolFilter !== 'plo4' && filteredTrainerCharts.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#2a2f37] bg-[#1a1d22] p-8 text-center space-y-3">
+                <p className="text-sm text-slate-300 font-semibold">
+                  No charts match the selected trainer filters.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPoolFilter('all');
+                    setTrainerTableSize('all');
+                    setTrainerStack('all');
+                    setCurrentSpot(null);
+                    setAnswerResult(null);
+                  }}
+                  className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-bold text-white cursor-pointer"
+                >
+                  Reset Trainer Filters
+                </button>
+              </div>
+            ) : currentSpot && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 {/* Left / Main Decision Card */}
                 <div className="lg:col-span-7 rounded-2xl border border-[#2a2f37] bg-[#1a1d22] p-5 sm:p-6 flex flex-col justify-between space-y-6">

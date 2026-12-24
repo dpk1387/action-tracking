@@ -12,19 +12,23 @@ import {
   SUIT_COLOR_CLASS,
   suitColorClass,
   rankDisplay,
-  calculateAllInOuts,
   hasSoleDeepestStack,
   positionForSeat,
   calcEquity,
   STREET_LABEL,
   sortHoleCards,
   bettingFrozen,
+  calculateAllInOuts,
   evaluateWinners,
   effectiveHoleSize,
   getLastActionPlayerName,
   getLastAggressivePlayerName,
   getDisplayLastAction,
   potTotal as getContestedPotTotal,
+  isIndianPokerVariant,
+  isNoBoardVariant,
+  normalizeIndianPokerConfig,
+  indianPokerRankDisplay,
 } from '@/lib/poker';
 
 const POSITION_ORDER = {
@@ -71,7 +75,7 @@ function raiseLabelLocal(level) {
   return `${level}-bet`;
 }
 
-function AllInHoleCard({ card, highlight = null, animate = true, suitColors = 2 }) {
+function AllInHoleCard({ card, highlight = null, animate = true, suitColors = 2, hand = null }) {
   if (!card || card.hidden) {
     return (
       <div className="w-8 h-6 rounded border border-[#2a2f37] bg-[#1e2227] flex items-center justify-center text-slate-500 font-bold text-xs select-none shadow-sm">
@@ -79,8 +83,15 @@ function AllInHoleCard({ card, highlight = null, animate = true, suitColors = 2 
       </div>
     );
   }
-  const suitColor = suitColorClass(card.suit, suitColors);
-  const suitSym = SUIT_SYMBOL[card.suit] || card.suit;
+  const suitColor = !card.suit
+    ? 'text-slate-900'
+    : card.suit === 'r'
+    ? 'text-rose-600'
+    : card.suit === 'b'
+    ? 'text-slate-900'
+    : suitColorClass(card.suit, suitColors);
+  const suitSym = card.suit ? (SUIT_SYMBOL[card.suit] || card.suit) : '';
+  const rankText = hand ? indianPokerRankDisplay(card.rank, hand) : rankDisplay(card.rank);
   const isHl = highlight && highlight.has(`${card.rank}${card.suit}`);
 
   return (
@@ -92,36 +103,13 @@ function AllInHoleCard({ card, highlight = null, animate = true, suitColors = 2 
       } ${animate ? 'animate-[fadeInDown_350ms_ease-out]' : ''}`}
     >
       <span className={`text-[12px] font-black font-bold leading-none ${suitColor}`}>
-        <strong className="font-bold">{rankDisplay(card.rank)}</strong>
+        <strong className="font-bold">{rankText}</strong>
       </span>
-      <span className={`text-[11px] font-bold leading-none ${suitColor}`}>
-        {suitSym}
-      </span>
-    </div>
-  );
-}
-
-function AllInOutCard({ card, suitColors = 2 }) {
-  if (!card) return null;
-  const suitColor = suitColorClass(card.suit, suitColors);
-  const suitSym = SUIT_SYMBOL[card.suit] || card.suit;
-  const isChop = card.isChop;
-
-  return (
-    <div
-      title={isChop ? 'Chop out' : 'Clean out'}
-      className={`px-1.5 h-5 min-w-[26px] rounded flex items-center justify-center gap-0.5 select-none shadow-sm leading-none shrink-0 border transition-all ${
-        isChop
-          ? 'bg-amber-950/80 border-amber-600/80 shadow-sm'
-          : 'bg-white border-slate-300'
-      }`}
-    >
-      <span className={`text-[11px] font-black font-bold ${isChop ? 'text-amber-300' : suitColor}`}>
-        <strong className="font-bold">{rankDisplay(card.rank)}</strong>
-      </span>
-      <span className={`text-[10px] font-bold ${isChop ? 'text-amber-400' : suitColor}`}>
-        {suitSym}
-      </span>
+      {suitSym && (
+        <span className={`text-[11px] font-bold leading-none ${suitColor}`}>
+          {suitSym}
+        </span>
+      )}
     </div>
   );
 }
@@ -157,7 +145,28 @@ function AllInBoardCard({ card, highlight = null, delay = 0, compact = false, su
   );
 }
 
-function formatEquity(val, isSecured = false, isMultipleBoards = false) {
+function AllInOutCard({ card, suitColors = 2 }) {
+  if (!card) return null;
+  const suitColor = card.isChop ? 'text-amber-200' : suitColorClass(card.suit, suitColors);
+  const suitSym = SUIT_SYMBOL[card.suit] || card.suit;
+  return (
+    <span
+      title={card.isChop ? 'Chop out' : 'Winning out'}
+      className={`inline-flex items-center gap-0.5 px-1 h-4 rounded text-[10px] font-bold leading-none border shadow-sm tabular-nums ${
+        card.isChop
+          ? 'bg-amber-950/90 border-amber-500/70 text-amber-200'
+          : 'bg-white border-slate-300'
+      }`}
+    >
+      <span className={suitColor}>{rankDisplay(card.rank)}</span>
+      {suitSym && (
+        <span className={card.isChop ? 'text-amber-300' : suitColor}>{suitSym}</span>
+      )}
+    </span>
+  );
+}
+
+function formatEquity(val, isSecured = false, isMultipleBoards = false, isGuaranteedChop = false) {
   if (val == null) return '—';
   const num = Number(val);
   if (isNaN(num)) return '—';
@@ -169,6 +178,7 @@ function formatEquity(val, isSecured = false, isMultipleBoards = false) {
     if (Math.round(num) === 50) return '50%';
     return `${Math.round(num)}%`;
   }
+  if (isGuaranteedChop) return 'S';
   if (isSecured) return '100%';
   if (num > 0 && num < 1) return '<1%';
   if (num >= 99.95 && num < 100) return '>99%';
@@ -221,6 +231,7 @@ function getPlayerLastActionText(player, currency, hand, hideAmounts = false, ac
     case 'bb': return amt ? `BB ${amt}` : 'BB';
     case '3b': return amt ? `3B ${amt}` : '3B';
     case '4b': return amt ? `4B ${amt}` : '4B';
+    case 'btn_blind': return amt ? `BTN Blind ${amt}` : 'BTN Blind';
     case 'straddle': return (!hideAmounts && numAmt <= 0) ? '' : (amt ? `Straddle ${amt}` : 'Straddle');
     default: return 'Active';
   }
@@ -254,6 +265,9 @@ export default function AllInView({
   const isTournament = hand?.mode === 'tournament';
   const cur = isTournament ? '' : (hand?.currency || '');
   const activeUnit = displayUnit || hand?.displayUnit || 'chips';
+  const isIndianPoker = isIndianPokerVariant(hand?.variant);
+  const noBoardGame = isNoBoardVariant(hand?.variant);
+  const ipCfg = isIndianPoker ? normalizeIndianPokerConfig(hand?.indianPokerConfig) : null;
   const n = hand?.players?.length || 0;
   const buttonIdx = getButtonIndex(hand);
   const isPreflop = hand?.street === 'preflop';
@@ -540,23 +554,25 @@ export default function AllInView({
       const byId = {};
       let split = 0;
       const holeSize = effectiveHoleSize(hand);
+      const ipDead = undefined;
+      const ipOptCfg = isIndianPoker ? hand.indianPokerConfig : undefined;
       if (isTriple) {
-        const resA = calcEquity(holes, hand.communityCards || [], iters, variant, holeSize);
-        const resB = calcEquity(holes, hand.boardB || [], iters, variant, holeSize);
-        const resC = calcEquity(holes, hand.boardC || [], iters, variant, holeSize);
+        const resA = calcEquity(holes, hand.communityCards || [], iters, variant, holeSize, ipDead, ipOptCfg);
+        const resB = calcEquity(holes, hand.boardB || [], iters, variant, holeSize, ipDead, ipOptCfg);
+        const resC = calcEquity(holes, hand.boardC || [], iters, variant, holeSize, ipDead, ipOptCfg);
         eligibleContestants.forEach((c, i) => {
           byId[c.player.id] = (resA.results[i].win + resB.results[i].win + resC.results[i].win) / 3;
         });
         split = (resA.split + resB.split + resC.split) / 3;
       } else if (isMultipleBoards) {
-        const resA = calcEquity(holes, hand.communityCards || [], iters, variant, holeSize);
-        const resB = calcEquity(holes, hand.boardB || [], iters, variant, holeSize);
+        const resA = calcEquity(holes, hand.communityCards || [], iters, variant, holeSize, ipDead, ipOptCfg);
+        const resB = calcEquity(holes, hand.boardB || [], iters, variant, holeSize, ipDead, ipOptCfg);
         eligibleContestants.forEach((c, i) => {
           byId[c.player.id] = (resA.results[i].win + resB.results[i].win) / 2;
         });
         split = (resA.split + resB.split) / 2;
       } else {
-        const res = calcEquity(holes, hand.communityCards || [], iters, variant, holeSize);
+        const res = calcEquity(holes, hand.communityCards || [], iters, variant, holeSize, ipDead, ipOptCfg);
         eligibleContestants.forEach((c, i) => {
           byId[c.player.id] = res.results[i].win;
         });
@@ -566,7 +582,7 @@ export default function AllInView({
     } catch {
       return null;
     }
-  }, [equity, hand, holeCards, contestants, isAllIn, isTriple, isMultipleBoards, multipleBoardWinPct, actionEnded]);
+  }, [equity, hand, holeCards, contestants, isAllIn, isTriple, isMultipleBoards, multipleBoardWinPct, actionEnded, isIndianPoker, ipCfg]);
 
   const boardWinningsInfo = useMemo(() => {
     if (!isMultipleBoards || !hand) {
@@ -587,10 +603,11 @@ export default function AllInView({
     let totalAwardedSoFar = 0;
     const variant = hand.variant || 'nlh';
     const holeSize = effectiveHoleSize(hand);
+    const evalOpts = isIndianPoker ? { indianPokerConfig: ipCfg } : undefined;
 
     // Board 1 / A
     if (cardsA.length >= targetBoardLen) {
-      const winnersA = evaluateWinners(eligiblePids, holeCards, cardsA, variant, holeSize);
+      const winnersA = evaluateWinners(eligiblePids, holeCards, cardsA, variant, holeSize, evalOpts);
       if (winnersA && winnersA.length > 0) {
         const splitAmount = Math.round((boardShare / winnersA.length) * 100) / 100;
         winnersA.forEach((wId) => {
@@ -602,7 +619,7 @@ export default function AllInView({
 
     // Board 2 / B
     if (cardsB.length >= targetBoardLen) {
-      const winnersB = evaluateWinners(eligiblePids, holeCards, cardsB, variant, holeSize);
+      const winnersB = evaluateWinners(eligiblePids, holeCards, cardsB, variant, holeSize, evalOpts);
       if (winnersB && winnersB.length > 0) {
         const splitAmount = Math.round((boardShare / winnersB.length) * 100) / 100;
         winnersB.forEach((wId) => {
@@ -614,7 +631,7 @@ export default function AllInView({
 
     // Board 3 / C
     if (isTriple && cardsC.length >= targetBoardLen) {
-      const winnersC = evaluateWinners(eligiblePids, holeCards, cardsC, variant, holeSize);
+      const winnersC = evaluateWinners(eligiblePids, holeCards, cardsC, variant, holeSize, evalOpts);
       if (winnersC && winnersC.length > 0) {
         const splitAmount = Math.round((boardShare / winnersC.length) * 100) / 100;
         winnersC.forEach((wId) => {
@@ -625,36 +642,11 @@ export default function AllInView({
     }
 
     return { playerWinnings, totalAwardedSoFar };
-  }, [isMultipleBoards, hand, totalPot, isTriple, contestants, holeCards, targetBoardLen]);
-
-  const allInOuts = useMemo(() => {
-    if (!isAllIn && !actionEnded) return [];
-    return calculateAllInOuts(hand, holeCards);
-  }, [hand, holeCards, isAllIn, actionEnded]);
+  }, [isMultipleBoards, hand, totalPot, isTriple, contestants, holeCards, targetBoardLen, isIndianPoker, ipCfg]);
 
   const cardsALen = (hand?.communityCards || []).filter((c) => c && !c.hidden).length;
   const cardsBLen = (hand?.boardB || []).filter((c) => c && !c.hidden).length;
   const cardsCLen = (hand?.boardC || []).filter((c) => c && !c.hidden).length;
-
-  const activeBoardLen = (
-    cardsALen < targetBoardLen
-      ? cardsALen
-      : isMultipleBoards && cardsBLen < targetBoardLen
-      ? cardsBLen
-      : isTriple && cardsCLen < targetBoardLen
-      ? cardsCLen
-      : targetBoardLen
-  );
-
-  const outsByPlayerId = useMemo(() => {
-    const map = {};
-    if (allInOuts && allInOuts.length) {
-      allInOuts.forEach((entry) => {
-        map[entry.player.id] = entry;
-      });
-    }
-    return map;
-  }, [allInOuts]);
 
   // Compute active board and previous completed boards for multi-board runout
   const { currentActiveBoard, currentActiveName, previousCompletedBoards } = useMemo(() => {
@@ -689,6 +681,26 @@ export default function AllInView({
     };
   }, [isMultipleBoards, hand, cardsALen, cardsBLen, isTriple, targetBoardLen]);
 
+  const activeBoardLen = (currentActiveBoard || []).filter((c) => c && !c.hidden).length;
+
+  const allInOuts = useMemo(() => {
+    if (!hand || !holeCards || noBoardGame || hand.phase === 'awarded') return [];
+    if (activeBoardLen < 3 || activeBoardLen >= targetBoardLen) return [];
+    try {
+      return calculateAllInOuts(hand, holeCards) || [];
+    } catch {
+      return [];
+    }
+  }, [hand, holeCards, noBoardGame, activeBoardLen, targetBoardLen]);
+
+  const outsByPlayerId = useMemo(() => {
+    const map = {};
+    allInOuts.forEach((entry) => {
+      if (entry?.player?.id != null) map[entry.player.id] = entry;
+    });
+    return map;
+  }, [allInOuts]);
+
   // Dynamic tag width based on number of hole cards so 4+ card games don't truncate names to ...
   const maxHoleCards = useMemo(() => {
     let max = effectiveHoleSize(hand);
@@ -713,6 +725,14 @@ export default function AllInView({
   const renderPlayerTag = (item) => {
     const p = item.player;
     const eqVal = computedEquity ? (computedEquity.byId ? (computedEquity.byId[p.id] ?? computedEquity.byId[p.seat]) : (computedEquity[p.id] ?? computedEquity[p.seat])) : null;
+    const tieVal = computedEquity?.tieById ? (computedEquity.tieById[p.id] ?? computedEquity.tieById[p.seat]) : null;
+    const splitVal = computedEquity?.split != null ? Number(computedEquity.split) : null;
+    const isGuaranteedChop = Boolean(
+      !isMultipleBoards &&
+      eqVal != null &&
+      Number(eqVal) <= 0.05 &&
+      ((tieVal != null && Number(tieVal) >= 99.9) || (splitVal != null && splitVal >= 99.9))
+    );
     const isAtRisk = item.isAtRisk;
     const cards = sortHoleCards(holeCards[p.id] || []);
     const isFolded = p.status === 'folded';
@@ -777,7 +797,9 @@ export default function AllInView({
       return oEq == null || oEq <= 0.05;
     });
     const isScoop = eqVal != null && eqVal >= 99.9;
-    const isSecured = isMultipleBoards
+    const isSecured = isGuaranteedChop
+      ? false
+      : isMultipleBoards
       ? isScoop
       : (isWinner || (eqVal != null && eqVal >= 99 && othersZeroEq) || isScoop);
 
@@ -839,7 +861,7 @@ export default function AllInView({
           {(isAllIn || actionEnded) && cards.length > 0 && (
             <div className="flex items-center gap-1 px-1">
               {cards.map((c, j) => (
-                <AllInHoleCard key={j} card={c} highlight={highlightKeys} animate={isAllIn || actionEnded} suitColors={suitColors} />
+                <AllInHoleCard key={j} card={c} highlight={highlightKeys} animate={isAllIn || actionEnded} suitColors={suitColors} hand={hand} />
               ))}
             </div>
           )}
@@ -848,11 +870,12 @@ export default function AllInView({
           <div className="flex flex-col items-end shrink-0 pl-1 leading-none z-10 gap-0.5">
             {(isAllIn || actionEnded) && (
               <span
+                title={isGuaranteedChop ? 'Guaranteed chop / split' : undefined}
                 className={`font-black tabular-nums text-xs sm:text-[13px] ${
-                  isCurrentActor ? 'text-black' : 'text-white'
+                  isCurrentActor ? 'text-black' : isGuaranteedChop ? 'text-amber-300' : 'text-white'
                 }`}
               >
-                {formatEquity(eqVal, isSecured, isMultipleBoards)}
+                {formatEquity(eqVal, isSecured, isMultipleBoards, isGuaranteedChop)}
               </span>
             )}
             {(showPosition || item.position === 'BTN' || item.position === 'D' || item.position === 'D/SB') && (
@@ -902,52 +925,32 @@ export default function AllInView({
     );
   };
 
-  // Render outs display block for a player (multi-row wrap, NO scrollbar)
   const renderPlayerOuts = (item) => {
-    const p = item.player;
-    const outEntry = outsByPlayerId[p.id];
-
-    const targetBoardLen = (hand?.variant === 'three_two_one' || hand?.variant === 'ocean') ? 6 : 5;
-    if (activeBoardLen < 3 || activeBoardLen >= targetBoardLen) {
-      return null;
-    }
-
-    const cardsToRender = outEntry?.outs || [];
-
-    if (cardsToRender && cardsToRender.length > 0) {
-      const isChopOnly = outEntry?.isChopOnly;
-      const cleanCount = (outEntry?.winOuts || []).length;
-      const chopCount = (outEntry?.chopOuts || []).length;
-
-      let labelText = '';
-      if (isChopOnly) {
-        labelText = `${chopCount} ${chopCount === 1 ? 'CHOP OUT' : 'CHOP OUTS'}`;
-      } else if (cleanCount > 0 && chopCount > 0) {
-        labelText = `${cleanCount} OUTS · ${chopCount} CHOP`;
-      } else if (cleanCount > 0) {
-        labelText = `${cleanCount} ${cleanCount === 1 ? 'OUT' : 'OUTS'}`;
-      } else {
-        labelText = `${cardsToRender.length} OUTS`;
-      }
-
-      return (
-        <div className="flex flex-col gap-1 max-w-[340px] items-start shrink-0">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className={`text-[11px] font-black tabular-nums ${isChopOnly ? 'text-amber-300' : 'text-amber-400'}`}>
-              {labelText}
-            </span>
-          </div>
-          {/* Multi-row wrap with NO scrollbar */}
-          <div className="flex flex-wrap gap-1 justify-start">
-            {cardsToRender.map((c, ci) => (
-              <AllInOutCard key={ci} card={c} suitColors={suitColors} />
-            ))}
-          </div>
+    const outEntry = outsByPlayerId[item.player.id];
+    if (!outEntry || !outEntry.outs || outEntry.outs.length === 0) return null;
+    const isSingular = outEntry.outs.length === 1;
+    const labelText = outEntry.isChopOnly
+      ? (isSingular ? 'Chop out' : 'Chop outs')
+      : (isSingular ? 'Out' : 'Outs');
+    const visibleOuts = outEntry.outs.slice(0, 12);
+    const overflow = outEntry.outs.length - visibleOuts.length;
+    return (
+      <div className="flex flex-col items-start gap-1 max-w-[230px]">
+        <span className={`text-[10px] font-extrabold uppercase tracking-wider leading-none ${
+          outEntry.isChopOnly ? 'text-amber-300' : 'text-emerald-300'
+        }`}>
+          {outEntry.outs.length} {labelText}
+        </span>
+        <div className="flex flex-wrap items-center gap-1">
+          {visibleOuts.map((c, idx) => (
+            <AllInOutCard key={`${c.rank}${c.suit}-${idx}`} card={c} suitColors={suitColors} />
+          ))}
+          {overflow > 0 && (
+            <span className="text-[10px] font-bold text-slate-300 px-1">+{overflow}</span>
+          )}
         </div>
-      );
-    }
-
-    return null;
+      </div>
+    );
   };
 
   // Split into left and right sides when 5+ players
@@ -986,7 +989,10 @@ export default function AllInView({
             All-In View
           </span>
           <span className="text-xs font-semibold text-slate-400 truncate">
-            Street: <span className="text-emerald-400 font-bold">{STREET_LABEL[hand?.street] || 'Preflop'}</span>
+            {isIndianPoker ? 'Round:' : 'Street:'}{' '}
+            <span className="text-emerald-400 font-bold">
+              {isIndianPoker ? 'Forehead Betting' : (STREET_LABEL[hand?.street] || 'Preflop')}
+            </span>
           </span>
           {computedEquity && Number(computedEquity.split) > 0 && (
             <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/50 bg-amber-950/60 px-2 py-0.5 text-[10px] font-bold text-amber-300 ml-1">
@@ -1000,7 +1006,7 @@ export default function AllInView({
       {/* WHEN ACTION HAS ENDED: Redesigned Layout (Graphics slide to new position) */}
       {actionEnded ? (
         <div className={`relative z-10 flex-1 flex flex-col justify-between ${matchTableHeight ? 'mt-2 gap-2' : 'mt-3 gap-4'} min-h-0 transition-all duration-700 ease-in-out`}>
-          {/* TOP / MIDDLE SECTION: Player Tags and Outs Area */}
+          {/* TOP / MIDDLE SECTION: Player Tags */}
           <div className={`flex-1 flex flex-row items-stretch justify-between gap-6 overflow-x-auto py-1 ${matchTableHeight ? 'min-h-0 overflow-y-auto' : 'min-h-[280px]'}`}>
             {/* Left Side: Player Tags (or Left half if 5+) */}
             <div className={`flex flex-col justify-start ${matchTableHeight ? 'gap-1.5' : 'gap-2.5'} shrink-0`}>
@@ -1048,37 +1054,39 @@ export default function AllInView({
             </div>
 
             {/* Bottom-Center: Active Board */}
-            <div className="flex flex-col items-center gap-1.5 shrink-0">
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                  {currentActiveName}
-                </span>
-                <span className="text-[11px] font-black text-emerald-400 uppercase">
-                  {STREET_LABEL[hand?.street] || 'Preflop'}
-                </span>
+            {!noBoardGame && (
+              <div className="flex flex-col items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                    {currentActiveName}
+                  </span>
+                  <span className="text-[11px] font-black text-emerald-400 uppercase">
+                    {STREET_LABEL[hand?.street] || 'Preflop'}
+                  </span>
+                </div>
+                <div className="flex gap-1.5 items-center justify-center">
+                  {(() => {
+                    const maxSlots = (hand?.variant === 'three_two_one' || hand?.variant === 'ocean') ? 6 : Math.max(5, (currentActiveBoard || []).length);
+                    const slots = Array.from({ length: maxSlots }, (_, idx) => idx);
+                    return slots.map((i) => {
+                      const c = currentActiveBoard?.[i];
+                      const cardKey = c && !c.hidden ? `card-${i}-${c.rank}${c.suit}` : c?.hidden ? `hidden-${i}` : `empty-${i}`;
+                      return (
+                        <div key={i} className="w-12 h-14 flex items-center justify-center">
+                          <AllInBoardCard
+                            key={cardKey}
+                            card={c}
+                            highlight={highlightKeys}
+                            delay={Math.min(i, 4) * 55}
+                            suitColors={suitColors}
+                          />
+                        </div>
+                      );
+                    });
+                  })()}
+                </div>
               </div>
-              <div className="flex gap-1.5 items-center justify-center">
-                {(() => {
-                  const maxSlots = (hand?.variant === 'three_two_one' || hand?.variant === 'ocean') ? 6 : Math.max(5, (currentActiveBoard || []).length);
-                  const slots = Array.from({ length: maxSlots }, (_, idx) => idx);
-                  return slots.map((i) => {
-                    const c = currentActiveBoard?.[i];
-                    const cardKey = c && !c.hidden ? `card-${i}-${c.rank}${c.suit}` : c?.hidden ? `hidden-${i}` : `empty-${i}`;
-                    return (
-                      <div key={i} className="w-12 h-14 flex items-center justify-center">
-                        <AllInBoardCard
-                          key={cardKey}
-                          card={c}
-                          highlight={highlightKeys}
-                          delay={Math.min(i, 4) * 55}
-                          suitColors={suitColors}
-                        />
-                      </div>
-                    );
-                  });
-                })()}
-              </div>
-            </div>
+            )}
 
             {/* Bottom-Right: Saved Previous Completed Boards (when running multiple times) */}
             <div className="flex items-center justify-end min-w-[140px] xl:min-w-[180px] shrink-0">
@@ -1128,6 +1136,7 @@ export default function AllInView({
                     {col1.map((item) => (
                       <div key={item.player.id} className="flex items-center gap-2">
                         {renderPlayerTag(item)}
+                        {renderPlayerOuts(item)}
                       </div>
                     ))}
                   </div>
@@ -1137,6 +1146,7 @@ export default function AllInView({
                       {col2.map((item) => (
                         <div key={item.player.id} className="flex items-center gap-2">
                           {renderPlayerTag(item)}
+                          {renderPlayerOuts(item)}
                         </div>
                       ))}
                     </div>
@@ -1161,44 +1171,46 @@ export default function AllInView({
                 </span>
               </div>
             )}
-            <div className="flex flex-col items-end gap-1.5">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Board</span>
-                <span className="text-[11px] font-bold text-emerald-400">
-                  {STREET_LABEL[hand?.street] || 'Preflop'}
-                </span>
-              </div>
-              <div className="flex gap-1.5">
-                {Array.from({ length: targetBoardLen }, (_, i) => i).map((i) => {
-                  const c = hand?.communityCards?.[i];
-                  const cardKey = c && !c.hidden ? `card-${i}-${c.rank}${c.suit}` : c?.hidden ? `hidden-${i}` : `empty-${i}`;
-                  return (
-                    <div key={i} className="w-12 h-14 flex items-center justify-center">
-                      <AllInBoardCard
-                        key={cardKey}
-                        card={c}
-                        highlight={highlightKeys}
-                        delay={Math.min(i, 4) * 55}
-                        suitColors={suitColors}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-              {hand?.doubleBoard && (
-                <div className="flex gap-1.5 mt-1">
+            {!noBoardGame && (
+              <div className="flex flex-col items-end gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Board</span>
+                  <span className="text-[11px] font-bold text-emerald-400">
+                    {STREET_LABEL[hand?.street] || 'Preflop'}
+                  </span>
+                </div>
+                <div className="flex gap-1.5">
                   {Array.from({ length: targetBoardLen }, (_, i) => i).map((i) => {
-                    const c = (hand?.boardB || [])[i];
-                    const cardKey = c && !c.hidden ? `b-card-${i}-${c.rank}${c.suit}` : c?.hidden ? `b-hidden-${i}` : `b-empty-${i}`;
+                    const c = hand?.communityCards?.[i];
+                    const cardKey = c && !c.hidden ? `card-${i}-${c.rank}${c.suit}` : c?.hidden ? `hidden-${i}` : `empty-${i}`;
                     return (
-                      <div key={`b-${i}`} className="w-12 h-14 flex items-center justify-center">
-                        <AllInBoardCard key={cardKey} card={c} highlight={highlightKeys} delay={Math.min(i, 4) * 55} suitColors={suitColors} />
+                      <div key={i} className="w-12 h-14 flex items-center justify-center">
+                        <AllInBoardCard
+                          key={cardKey}
+                          card={c}
+                          highlight={highlightKeys}
+                          delay={Math.min(i, 4) * 55}
+                          suitColors={suitColors}
+                        />
                       </div>
                     );
                   })}
                 </div>
-              )}
-            </div>
+                {hand?.doubleBoard && (
+                  <div className="flex gap-1.5 mt-1">
+                    {Array.from({ length: targetBoardLen }, (_, i) => i).map((i) => {
+                      const c = (hand?.boardB || [])[i];
+                      const cardKey = c && !c.hidden ? `b-card-${i}-${c.rank}${c.suit}` : c?.hidden ? `b-hidden-${i}` : `b-empty-${i}`;
+                      return (
+                        <div key={`b-${i}`} className="w-12 h-14 flex items-center justify-center">
+                          <AllInBoardCard key={cardKey} card={c} highlight={highlightKeys} delay={Math.min(i, 4) * 55} suitColors={suitColors} />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-col items-end rounded-xl border border-[#2a3442] bg-[#161d26]/95 px-4 py-2.5 shadow-xl min-w-[190px]">
               <div className="text-[9px] font-bold uppercase tracking-widest text-slate-400">

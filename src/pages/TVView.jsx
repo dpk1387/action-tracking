@@ -28,12 +28,17 @@ import {
   potTotal as getContestedPotTotal,
   computePots,
   bbaPotOpts,
+  isNoBoardVariant,
+  isIndianPokerVariant,
+  indianPokerRankDisplay,
 } from '@/lib/poker';
 import { getTableTheme, deckSuitColorClass, loadTableAppearance } from '@/lib/tableAppearance';
 import { levelTimerState, formatTimer, scheduledLevelNumber } from '@/lib/levelTimer';
 import { Maximize2, Minimize2, Tv } from 'lucide-react';
 import TournamentClockView from '@/components/poker/TournamentClockView';
 import PokerTable from '@/components/poker/PokerTable';
+import BroadcastEquityBar from '@/components/poker/BroadcastEquityBar';
+import { computeBroadcastEquity } from '@/lib/broadcastEquity';
 import { useMTT } from '@/lib/mttStore';
 
 function raiseLabelLocal(level) {
@@ -49,6 +54,7 @@ function BroadcastCard({
   themeObj = null,
   size = 'md',
   placeholderLabel = null,
+  hand = null,
 }) {
   const sizeCls =
     size === 'lg'
@@ -90,7 +96,9 @@ function BroadcastCard({
     );
   }
 
-  const suitColor = deckSuitColorClass(card.suit, suitColors, deckStyle);
+  const suitColor = card.suit
+    ? deckSuitColorClass(card.suit, suitColors, deckStyle)
+    : (deckStyle === 'dark' ? 'text-slate-100' : 'text-slate-900');
   const faceCls =
     deckStyle === 'dark'
       ? 'deck-dark-card bg-gradient-to-b from-[#232730] to-[#15181e] border border-slate-600/80 shadow-xl'
@@ -114,12 +122,13 @@ function BroadcastCard({
       ? 'text-sm sm:text-base leading-none'
       : 'text-xs sm:text-sm leading-none';
 
+  const rankLabel = hand ? indianPokerRankDisplay(card.rank, hand) : rankDisplay(card.rank);
   return (
     <div
       className={`${sizeCls} rounded-md flex flex-col items-center justify-center leading-none select-none px-1 shrink-0 ${faceCls} ${suitColor}`}
     >
-      <span className={rankCls}>{rankDisplay(card.rank)}</span>
-      <span className={`${suitCls} suit-glyph`}>{SUIT_SYMBOL[card.suit]}</span>
+      <span className={rankCls}>{rankLabel}</span>
+      {card.suit ? <span className={`${suitCls} suit-glyph`}>{SUIT_SYMBOL[card.suit]}</span> : null}
     </div>
   );
 }
@@ -156,6 +165,13 @@ function getPlayerEquity(equity, p, hand, holeCards) {
     if (Math.round(pct) === 67 || Math.round(pct) === 66) return '67%';
     if (Math.round(pct) === 50) return '50%';
     return `${Math.round(pct)}%`;
+  }
+  const tieRaw = equity.tieById ? (equity.tieById[p.id] ?? equity.tieById[p.seat]) : null;
+  const tieNum = tieRaw != null && !isNaN(Number(tieRaw)) ? (Number(tieRaw) <= 1 && Number(tieRaw) > 0 ? Number(tieRaw) * 100 : Number(tieRaw)) : null;
+  const splitRaw = equity.split != null && !isNaN(Number(equity.split)) ? Number(equity.split) : null;
+  const splitPct = splitRaw != null ? (splitRaw <= 1 && splitRaw > 0 ? splitRaw * 100 : splitRaw) : null;
+  if (pct <= 0.05 && ((tieNum != null && tieNum >= 99.9) || (splitPct != null && splitPct >= 99.9))) {
+    return 'S';
   }
   return `${Math.round(pct)}%`;
 }
@@ -205,6 +221,9 @@ function getBroadcastActionText(p, isTurn, hand, cur, isSoleDeepest, actionEnded
     }
     if (la.type === 'sb' || la.type === 'bb' || la.type === '3b' || la.type === '4b') {
       return `${la.type.toUpperCase()} ${formatBetAmount(la.amount, cur, hand, activeUnit)}`;
+    }
+    if (la.type === 'btn_blind') {
+      return `BTN BLIND ${formatBetAmount(la.amount, cur, hand, activeUnit)}`;
     }
     if (la.type === 'straddle') {
       if (!hideAmounts && !(Number(la.amount) > 0)) return '';
@@ -333,6 +352,33 @@ export default function TVView() {
     return wins;
   }, [hand]);
 
+  const equityCacheKey = useMemo(() => {
+    if (!hand) return '';
+    const boardKey = (hand.communityCards || []).map((c) => (c && !c.hidden ? `${c.rank}${c.suit}` : '?')).join('');
+    const holeKey = (hand.players || [])
+      .map((p) => `${p.id}:${p.status}:${(holeCards?.[p.id] ?? holeCards?.[String(p.id)] ?? []).map((c) => (c && !c.hidden ? `${c.rank}${c.suit}` : '?')).join('')}`)
+      .join('|');
+    return `${hand.handNumber || 0}:${hand.variant || 'nlh'}:${hand.phase}:${hand.currentPlayer}:${hand.currentBet || 0}:${boardKey}:${holeKey}`;
+  }, [hand, holeCards]);
+
+  const broadcastEquity = useMemo(() => {
+    if (!hand || hand.phase === 'awarded') return null;
+    return computeBroadcastEquity({
+      hand,
+      holeCards,
+      incomingEquity: equity,
+      iterations: 3500,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [equityCacheKey, equity]);
+
+  const effectiveEquity = useMemo(() => {
+    if (broadcastEquity?.byId && Object.keys(broadcastEquity.byId).length >= 2) {
+      return { byId: broadcastEquity.byId, tieById: broadcastEquity.tieById, split: broadcastEquity.splitPct };
+    }
+    return equity;
+  }, [broadcastEquity, equity]);
+
   if (director) {
     return (
       <div className="relative min-h-screen bg-[#0a0a12]">
@@ -373,7 +419,7 @@ export default function TVView() {
           </div>
           <h1 className="text-2xl font-bold mb-2">Poker TV Display Ready</h1>
           <p className="text-slate-300 max-w-md text-sm">
-            Waiting for active game broadcast. Start or resume a session from Action Tracking to mirror the table and board here.
+            Waiting for active game broadcast. Start or resume a session from Action Tracker to mirror the table and board here.
           </p>
           <div className="mt-4 font-mono text-xs text-slate-400 bg-black/35 px-3 py-1.5 rounded-lg border border-white/10">
             Session Code: {shareCodeFromUrl || 'local'}
@@ -433,7 +479,8 @@ export default function TVView() {
           .sort((a, b) => (b.eligible?.length || 0) - (a.eligible?.length || 0))
       : [];
   const actionEnded = bettingFrozen(hand) || hand.phase === 'ended' || hand.phase === 'awarded';
-  const lowGame = variantMeta(hand.variant).group === 'low';
+  const noBoardGame = isNoBoardVariant(hand.variant);
+  const isIndianPoker = isIndianPokerVariant(hand.variant);
 
   const boardAAll = (hand.communityCards || []).filter(Boolean);
   const boardBAll = (hand.boardB || []).filter(Boolean);
@@ -442,7 +489,7 @@ export default function TVView() {
   const isDouble = !isTriple && (boardBAll.length > 0 || hand.doubleBoard || Number(hand.runTimes) >= 2);
   const numBoards = isTriple ? 3 : isDouble ? 2 : 1;
 
-  const showAllInView = actionEnded && inAllIn;
+  const showAllInView = !isIndianPoker && actionEnded && inAllIn;
   const broadcastPlayers = orderedPlayers.filter(
     ({ p }) => !inAllIn || (p.status !== 'folded' && p.status !== 'eliminated' && p.status !== 'out')
   );
@@ -504,9 +551,9 @@ export default function TVView() {
               </div>
               <span className="text-white/25 hidden sm:inline">|</span>
               <div className="flex items-center gap-1.5">
-                <span className="text-xs uppercase font-bold text-slate-300/80">Street</span>
+                <span className="text-xs uppercase font-bold text-slate-300/80">{isIndianPoker ? 'Round' : 'Street'}</span>
                 <span className="text-sm sm:text-base font-extrabold text-amber-300 uppercase">
-                  {STREET_LABEL[hand.street] || 'Preflop'}
+                  {isIndianPoker ? 'Forehead Betting' : (STREET_LABEL[hand.street] || 'Preflop')}
                 </span>
               </div>
             </div>
@@ -568,7 +615,7 @@ export default function TVView() {
                 <PokerTable
                   hand={{ ...hand, displayUnit: activeUnit }}
                   holeCards={holeCards}
-                  equity={equity}
+                  equity={effectiveEquity}
                   sidePots={sidePotsTV}
                   pot={mainPot}
                   positions={positions(hand)}
@@ -613,7 +660,7 @@ export default function TVView() {
                   </div>
 
                   {/* Right/Center: Live Community Board(s) */}
-                  {!lowGame && (
+                  {!noBoardGame && (
                     <div className="flex flex-col items-center lg:items-end gap-2">
                       <BoardStrip
                         cards={boardAAll}
@@ -653,6 +700,12 @@ export default function TVView() {
                   )}
                 </div>
 
+                {broadcastEquity && (
+                  <div className="w-full max-w-5xl mx-auto shrink-0">
+                    <BroadcastEquityBar equityData={broadcastEquity} compact={false} hideAmounts={hideAmounts} />
+                  </div>
+                )}
+
                 {showAllInView ? (
                   /* ALL-IN CONTESTANTS LIST */
                   <div className="w-full max-w-4xl mx-auto space-y-2 overflow-y-auto pr-0.5">
@@ -660,7 +713,9 @@ export default function TVView() {
                       .filter(({ p }) => p.status !== 'folded' && p.status !== 'eliminated' && p.status !== 'out')
                       .map(({ p, posLabel }) => {
                         const pCards = holeCards[p.id] ?? holeCards[String(p.id)] ?? [];
-                        const playerEquity = getPlayerEquity(equity, p, hand, holeCards);
+                        const playerEquity = getPlayerEquity(effectiveEquity, p, hand, holeCards);
+                        const outsRow = broadcastEquity?.outsById?.[p.id];
+                        const isDead = Boolean(broadcastEquity?.rows?.find((r) => r.id === p.id)?.drawingDead);
                         const isAllInPlayer = p.status === 'allin' || p.stack <= 0;
                         const laTV = getDisplayLastAction(hand, p, { hideAmounts });
                         const isSoleDeepestTV = hasSoleDeepestStack(hand, p.id);
@@ -717,8 +772,24 @@ export default function TVView() {
                             </div>
 
                             <div className="flex items-center gap-2.5 shrink-0 ml-auto">
+                              {isDead ? (
+                                <span className="px-2 py-1 rounded-lg bg-rose-950/90 border border-rose-500/80 text-rose-200 font-mono text-xs font-black uppercase tracking-wider shadow">
+                                  Drawing Dead
+                                </span>
+                              ) : outsRow && outsRow.count > 0 ? (
+                                <span className="px-2 py-1 rounded-lg bg-amber-950/85 border border-amber-400/60 text-amber-200 font-mono text-xs font-bold shadow tabular-nums">
+                                  {outsRow.count} {outsRow.count === 1 ? 'out' : 'outs'}
+                                </span>
+                              ) : null}
                               {playerEquity && (
-                                <span className="px-2.5 py-1 rounded-lg bg-emerald-950/90 border border-emerald-500/80 text-emerald-300 font-mono text-sm sm:text-base font-black shadow tabular-nums">
+                                <span
+                                  title={playerEquity === 'S' ? 'Guaranteed chop / split' : undefined}
+                                  className={`px-2.5 py-1 rounded-lg border font-mono text-sm sm:text-base font-black shadow tabular-nums ${
+                                    playerEquity === 'S'
+                                      ? 'bg-amber-950/90 border-amber-400/80 text-amber-300'
+                                      : 'bg-emerald-950/90 border-emerald-500/80 text-emerald-300'
+                                  }`}
+                                >
                                   {playerEquity}
                                 </span>
                               )}
@@ -731,6 +802,7 @@ export default function TVView() {
                                     deckStyle={deckStyle}
                                     themeObj={themeObj}
                                     size="md"
+                                    hand={hand}
                                   />
                                 ))}
                               </div>
@@ -773,7 +845,7 @@ export default function TVView() {
 
                       const pCards = (!isFolded && !isOut) ? (holeCards[p.id] ?? holeCards[String(p.id)] ?? []) : [];
                       const showCardsAndEquity = inAllIn && !isFolded && !isOut;
-                      const playerEquity = showCardsAndEquity ? getPlayerEquity(equity, p, hand, holeCards) : null;
+                      const playerEquity = showCardsAndEquity ? getPlayerEquity(effectiveEquity, p, hand, holeCards) : null;
 
                       return (
                         <div
@@ -817,6 +889,7 @@ export default function TVView() {
                                     deckStyle={deckStyle}
                                     themeObj={themeObj}
                                     size="sm"
+                                    hand={hand}
                                   />
                                 ))}
                               </div>

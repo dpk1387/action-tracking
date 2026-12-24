@@ -3,8 +3,8 @@ import { minChipInPlay, isMakeableBet } from './chipMath.js';
 
 export const RANKS = ['2','3','4','5','6','7','8','9','T','J','Q','K','A'];
 export const SUITS = ['s','h','d','c'];
-export const SUIT_SYMBOL = { s: '♠', h: '♥', d: '♦', c: '♣' };
-export const SUIT_RED = { s: false, h: true, d: true, c: false };
+export const SUIT_SYMBOL = { s: '♠', h: '♥', d: '♦', c: '♣', r: '★', b: '☆' };
+export const SUIT_RED = { s: false, h: true, d: true, c: false, r: true, b: false };
 
 export const POS = {
   2: ['BTN', 'BB'],
@@ -79,6 +79,7 @@ export const VARIANTS = {
   red_river: { label: 'Red River', group: 'degen', holeSize: 2, deck: 'full' },
   win_button: { label: 'Win the Button', group: 'degen', holeSize: 2, deck: 'full' },
   deuces_wild: { label: 'Deuces Wild', group: 'degen', holeSize: 2, deck: 'full' },
+  indian_poker: { label: 'Indian Poker', group: 'degen', holeSize: 1, deck: 'full', singleStreet: true, noBoard: true },
 };
 
 export const GAME_TYPES = { nl: 'No Limit', pl: 'Pot Limit' };
@@ -90,6 +91,143 @@ export function variantMeta(v) {
 
 export function isBombPotVariant(v) {
   return v === 'bomb_pot' || v === 'double_board_bomb_pot';
+}
+
+export function isIndianPokerVariant(v) {
+  return v === 'indian_poker';
+}
+
+export function isNoBoardVariant(v) {
+  const meta = variantMeta(v);
+  return meta.group === 'low' || !!meta.noBoard;
+}
+
+export const INDIAN_POKER_DEFAULT_CONFIG = {
+  deckType: 'standard_52', // 'standard_52' | 'short_20'
+  reshuffleTiming: 'every_hand',
+  jokers: 'off', // 'off' | 'highest' | 'lowest'
+  foldPenaltyEnabled: false,
+  foldPenaltyMode: 'multiplier', // 'multiplier' | 'fixed'
+  foldPenaltyMultiplier: 5,
+  foldPenaltyFixed: 10,
+  foldPenaltyDestination: 'rollover', // 'rollover' | 'direct'
+  tieBreaker: 'split', // 'split' | 'rollover' | 'suit_rank'
+  headsUpAutoSwitch: false,
+};
+
+export function normalizeIndianPokerConfig(raw = {}) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const deckType = src.deckType === 'short_20' ? 'short_20' : 'standard_52';
+  const reshuffleTiming = 'every_hand';
+  const jokers = (src.jokers === 'highest' || src.jokers === 'lowest') ? src.jokers : 'off';
+  const foldPenaltyEnabled = !!src.foldPenaltyEnabled;
+  const foldPenaltyMode = src.foldPenaltyMode === 'fixed' ? 'fixed' : 'multiplier';
+  const multNum = Number(src.foldPenaltyMultiplier);
+  const foldPenaltyMultiplier = Number.isFinite(multNum) && multNum > 0 ? multNum : 5;
+  const fixedNum = Number(src.foldPenaltyFixed);
+  const foldPenaltyFixed = Number.isFinite(fixedNum) && fixedNum >= 0 ? fixedNum : 10;
+  const foldPenaltyDestination = src.foldPenaltyDestination === 'direct' ? 'direct' : 'rollover';
+  let tieBreaker = (src.tieBreaker === 'rollover' || src.tieBreaker === 'suit_rank') ? src.tieBreaker : 'split';
+  if (deckType === 'short_20' && tieBreaker === 'suit_rank') {
+    tieBreaker = 'split';
+  }
+  const headsUpAutoSwitch = !!src.headsUpAutoSwitch;
+  return {
+    deckType,
+    reshuffleTiming,
+    jokers,
+    foldPenaltyEnabled,
+    foldPenaltyMode,
+    foldPenaltyMultiplier,
+    foldPenaltyFixed,
+    foldPenaltyDestination,
+    tieBreaker,
+    headsUpAutoSwitch,
+  };
+}
+
+export const INDIAN_POKER_SHORT_20_RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', 'T'];
+export const INDIAN_POKER_SHORT_20_SUITS = ['s', 'h']; // Set 1 ('s') & Set 2 ('h')
+
+export function buildIndianPokerDeck(ipConfig = {}) {
+  const cfg = normalizeIndianPokerConfig(ipConfig);
+  const deck = [];
+  if (cfg.deckType === 'short_20') {
+    for (const r of INDIAN_POKER_SHORT_20_RANKS) {
+      for (const s of INDIAN_POKER_SHORT_20_SUITS) {
+        deck.push({ rank: r, suit: s });
+      }
+    }
+  } else {
+    for (const r of RANKS) {
+      for (const s of SUITS) {
+        deck.push({ rank: r, suit: s });
+      }
+    }
+  }
+  if (cfg.jokers !== 'off') {
+    deck.push({ rank: 'JK', suit: 'r' });
+    deck.push({ rank: 'JK', suit: 'b' });
+  }
+  return deck;
+}
+
+export function indianPokerRemainingDeck(hand, extraUsedCards = []) {
+  const ipCfg = normalizeIndianPokerConfig(hand?.indianPokerConfig);
+  const deck = buildIndianPokerDeck(ipCfg);
+  const used = new Set();
+  if (ipCfg.reshuffleTiming === 'burn_used' && Array.isArray(hand?.burnedCards)) {
+    for (const c of hand.burnedCards) {
+      if (c && c.rank && c.suit) used.add(c.rank + c.suit);
+    }
+  }
+  if (Array.isArray(extraUsedCards)) {
+    for (const c of extraUsedCards) {
+      if (c && c.rank && c.suit) used.add(c.rank + c.suit);
+    }
+  }
+  return deck.filter((c) => !used.has(c.rank + c.suit));
+}
+
+export function indianPokerRankDisplay(r, handOrCfg) {
+  if (r === 'JK') return 'JKR';
+  if (r === 'T') return '10';
+  const cfg = handOrCfg?.indianPokerConfig || handOrCfg;
+  if (r === 'A' && (cfg?.deckType === 'short_20' || handOrCfg === 'short_20')) return '1';
+  return r;
+}
+
+const INDIAN_SUIT_RANK = { s: 4, h: 3, d: 2, c: 1 };
+
+export function indianPokerCardScore(card, ipConfig = {}) {
+  const cfg = normalizeIndianPokerConfig(ipConfig);
+  if (!card) return [0, 0];
+  if (card.rank === 'JK') {
+    const rv = cfg.jokers === 'highest' ? 100 : (cfg.jokers === 'lowest' ? 0 : -1);
+    return [rv, 0];
+  }
+  const rv = cfg.deckType === 'short_20'
+    ? (card.rank === 'A' ? 1 : (RV[card.rank] || 0))
+    : (RV[card.rank] || 0);
+  const sv = (cfg.tieBreaker === 'suit_rank' && cfg.deckType === 'standard_52')
+    ? (INDIAN_SUIT_RANK[card.suit] || 0)
+    : 0;
+  return [rv, sv];
+}
+
+export function isIndianPokerTopCard(card, ipConfig = {}) {
+  const cfg = normalizeIndianPokerConfig(ipConfig);
+  if (!card) return false;
+  if (cfg.jokers === 'highest') return card.rank === 'JK';
+  if (cfg.deckType === 'short_20') return card.rank === 'T' || card.rank === '10';
+  return card.rank === 'A';
+}
+
+export function indianPokerTopCardLabel(ipConfig = {}) {
+  const cfg = normalizeIndianPokerConfig(ipConfig);
+  if (cfg.jokers === 'highest') return 'Joker';
+  if (cfg.deckType === 'short_20') return '10';
+  return 'Ace';
 }
 
 // Omaha-family (non-AoF) and Dramaha games are always played pot limit.
@@ -243,6 +381,15 @@ export function formatBlinds(hand) {
       ? 'Double Board Bomb Pot'
       : 'Bomb Pot';
     return `${fmt(bombAmt)} Ante (${label})`;
+  }
+  if (hand.variant === 'indian_poker') {
+    const anteAmt = Number(hand.anteAmount) || 0;
+    const ipCfg = normalizeIndianPokerConfig(hand.indianPokerConfig);
+    const huBtn = !!(hand.headsUpAutoSwitchActive || (ipCfg.headsUpAutoSwitch && (hand.players || []).length === 2));
+    if (huBtn) {
+      return `${fmt(anteAmt)} BTN Blind (Indian Poker)`;
+    }
+    return `${fmt(anteAmt)} Ante (Indian Poker)`;
   }
   if (hand.variant === 'short_deck') {
     const { ante, btnTotal } = shortDeckPosting(hand);
@@ -623,7 +770,11 @@ export function holeCardsComplete(hand, cards) {
   return cards.length === need;
 }
 
-export function variantRanks(variant) {
+export function variantRanks(variant, indianPokerConfig = null) {
+  if (variant === 'indian_poker') {
+    const cfg = normalizeIndianPokerConfig(indianPokerConfig);
+    return cfg.deckType === 'short_20' ? INDIAN_POKER_SHORT_20_RANKS : RANKS;
+  }
   const meta = variantMeta(variant);
   return meta.deck === 'short' ? ['6', '7', '8', '9', 'T', 'J', 'Q', 'K', 'A'] : RANKS;
 }
@@ -633,9 +784,13 @@ export const SUIT_COLOR_CLASS = {
   h: 'text-rose-600 font-bold',
   d: 'text-blue-600 font-bold',
   c: 'text-emerald-600 font-bold',
+  r: 'text-rose-600 font-bold',
+  b: 'text-slate-900 font-bold',
 };
 
 export function suitColorClass(suit, suitColors = 2) {
+  if (suit === 'r') return 'text-rose-600';
+  if (suit === 'b') return 'text-slate-900';
   if (suitColors === 2) {
     if (suit === 'h' || suit === 'd') return 'text-rose-600';
     return 'text-slate-900';
@@ -643,24 +798,52 @@ export function suitColorClass(suit, suitColors = 2) {
   return SUIT_COLOR_CLASS[suit] || 'text-slate-900 font-bold';
 }
 
-export function parseCards(text, allowedRanks) {
+export function parseCards(text, allowedRanks, opts = {}) {
   const ranks = allowedRanks || RANKS;
   const rankSet = new Set(ranks);
+  const allowJokers = !!opts.allowJokers;
+  const oneAsAce = !!opts.oneAsAce;
+  const allowRankOnly = !!opts.allowRankOnly;
+  const allowedSuits = Array.isArray(opts.allowedSuits) && opts.allowedSuits.length
+    ? new Set(opts.allowedSuits)
+    : null;
   // Accept space-separated tokens ("As Kd") and glued pairs ("AsKd2c") alike —
   // fast typing during an all-in runout rarely hits the space bar.
   const tokens = [];
   for (const raw of text.trim().split(/\s+/).filter(Boolean)) {
-    if (/^[2-9TJQKA][shdc]$/i.test(raw)) tokens.push(raw);
+    if (allowJokers && /^(jkr|jk|j1|j2|jkr?[rb★☆]?)$/i.test(raw)) tokens.push(raw);
+    else if (/^(10|[1-9TJQKA])[shdc]$/i.test(raw)) tokens.push(raw);
     else if (raw.length >= 4 && raw.length % 2 === 0 && /^[2-9TJQKA][shdc]([2-9TJQKA][shdc])+$/i.test(raw)) {
       for (let i = 0; i < raw.length; i += 2) tokens.push(raw.slice(i, i + 2));
     } else tokens.push(raw);
   }
   const cards = [];
   for (const t of tokens) {
-    if (!/^[2-9TJQKA][shdc]$/i.test(t)) return { error: `Invalid card: "${t}"` };
-    const r = t[0].toUpperCase();
+    if (allowJokers) {
+      const up = t.toUpperCase();
+      if (up === 'JKR' || up === 'JK' || up === 'J1' || up === 'JK★' || up === 'JKR★') {
+        cards.push({ rank: 'JK', suit: allowRankOnly ? '' : 'r' });
+        continue;
+      }
+      if (up === 'JKB' || up === 'J2' || up === 'JK☆' || up === 'JKR☆') {
+        cards.push({ rank: 'JK', suit: allowRankOnly ? '' : 'b' });
+        continue;
+      }
+    }
+    const mSuit = t.match(/^(10|[1-9TJQKA])([shdc])$/i);
+    const mRank = !mSuit && allowRankOnly ? t.match(/^(10|[1-9TJQKA])$/i) : null;
+    if (!mSuit && !mRank) return { error: `Invalid card: "${t}"` };
+    let r = (mSuit ? mSuit[1] : mRank[1]).toUpperCase();
+    if (r === '10') r = 'T';
+    if (r === '1' && oneAsAce) r = 'A';
     if (!rankSet.has(r)) return { error: `"${t}" is not a valid card for this variant` };
-    cards.push({ rank: r, suit: t[1].toLowerCase() });
+    if (mSuit) {
+      const s = mSuit[2].toLowerCase();
+      if (allowedSuits && !allowedSuits.has(s)) return { error: `"${t}" suit is not active in this deck` };
+      cards.push({ rank: r, suit: allowRankOnly ? '' : s });
+    } else {
+      cards.push({ rank: r, suit: '' });
+    }
   }
   return { cards };
 }
@@ -793,7 +976,7 @@ export function getUncalledExcess(h) {
   // Fallback for hands after street bets reset or when checking full-hand live contributions
   const opts = bbaPotOpts(h);
   const liveEntries = h.players.map((p, idx) => {
-    const contrib = Math.max(0, (p.initialStack ?? p.stack ?? 0) - (p.stack ?? 0));
+    const contrib = Math.max(0, (p.initialStack ?? p.stack ?? 0) - (p.stack ?? 0) - (p.penaltyPaid || 0) + (p.penaltyReceived || 0));
     const deadAnte = Math.min(contrib, getDeadAnte(p, idx, opts));
     return { p, live: Math.max(0, contrib - deadAnte) };
   });
@@ -816,7 +999,7 @@ export function potTotal(h) {
   // Everything players have committed stays in the pot until the hand ends; an
   // uncalled bet is handed back by refundUncontestedPots, which lowers totalBet.
   if (!h || !Array.isArray(h.players)) return 0;
-  const raw = h.players.reduce((s, p) => s + (Number(p.totalBet) || 0), 0);
+  const raw = h.players.reduce((s, p) => s + (Number(p.totalBet) || 0), 0) + (Number(h.rollOverPot) || 0);
   return Math.max(0, Math.round(raw * 100) / 100);
 }
 
@@ -878,6 +1061,8 @@ export function actionLabel(la, live = false) {
   if (la.type === 'sb') return 'SB';
   if (la.type === 'bb') return 'BB';
   if (la.type === 'ante') return 'Ante';
+  if (la.type === 'btn_ante') return 'BTN Ante';
+  if (la.type === 'btn_blind') return 'BTN Blind';
   if (la.type === '3b') return '3B';
   if (la.type === '4b') return '4B';
   if (la.type === 'straddle') return 'Straddle';
@@ -896,6 +1081,8 @@ export function startHand(config, buttonSeat, handNumber) {
     currentBet: 0,
     totalBet: 0,
     antePaid: 0,
+    penaltyPaid: 0,
+    penaltyReceived: 0,
     status: 'active',
     lastAction: null,
     hasActed: false,
@@ -945,6 +1132,11 @@ export function startHand(config, buttonSeat, handNumber) {
     : (config.anteAmount || 0);
   const variant = config.variant || 'holdem';
   const isPermBomb = isBombPotVariant(variant);
+  const isIndianPoker = isIndianPokerVariant(variant);
+  const isBlindFree = isPermBomb || isIndianPoker;
+  const ipCfg = isIndianPoker ? normalizeIndianPokerConfig(config.indianPokerConfig) : null;
+  const ipAnteVal = Math.max(0, Number(config.anteAmount) || 0);
+  const ipRollOverPot = Math.max(0, Math.round((Number(config.rollOverPot) || 0) * 100) / 100);
   const bombPot = isPermBomb || !!config.bombPot;
   const bombAmount = Number(config.bombAmount) || (isPermBomb ? (Number(config.anteAmount) || 10) : 0) || config.bigBlind || 10;
   const permBoards = variant === 'double_board_bomb_pot' ? 2 : 1;
@@ -956,18 +1148,20 @@ export function startHand(config, buttonSeat, handNumber) {
     buttonSeat,
     sbSeat: sbIndex >= 0 ? players[sbIndex].seat : (blindCfg ? Number(blindCfg.sbSeat) : null),
     bbSeat: bbIndex >= 0 ? players[bbIndex].seat : (blindCfg ? Number(blindCfg.bbSeat) : null),
-    smallBlind: isPermBomb ? 0 : config.smallBlind,
-    bigBlind: isPermBomb ? 0 : config.bigBlind,
+    smallBlind: isBlindFree ? 0 : config.smallBlind,
+    bigBlind: isBlindFree ? 0 : config.bigBlind,
     thirdBlind: config.thirdBlind != null ? Number(config.thirdBlind) : (config.bigBlind * 2),
     fourthBlind: config.fourthBlind != null ? Number(config.fourthBlind) : (config.bigBlind * 4),
-    anteType: isPermBomb ? 'traditional' : config.anteType,
-    effectiveAnteType: isPermBomb ? 'traditional' : effectiveAnteType,
+    anteType: isBlindFree ? 'traditional' : config.anteType,
+    effectiveAnteType: isBlindFree ? 'traditional' : effectiveAnteType,
     sbHalfAnteShortHanded: !!config.sbHalfAnteShortHanded,
     shortHandedThreshold: Number(config.shortHandedThreshold) || 5,
     bbaEarlyHalfAnte: !!config.bbaEarlyHalfAnte,
     bbaEarlyHalfAnteLevel: Number(config.bbaEarlyHalfAnteLevel) || 2,
     anteAmount: isPermBomb
       ? bombAmount
+      : isIndianPoker
+      ? ipAnteVal
       : variant === 'short_deck'
       ? (Number(config.anteAmount) || Number(config.smallBlind) || Math.max(1, Number(config.bigBlind) / 2))
       : isEarlyNoAnte
@@ -1021,12 +1215,12 @@ export function startHand(config, buttonSeat, handNumber) {
     runTimes: 1,
     boardB: [],
     boardC: [],
-    straddleType: normalizeStraddleType(config),
-    mississippiStraddle: normalizeStraddleType(config) === 'mississippi',
-    straddleAmount: config.straddleAmount != null ? Number(config.straddleAmount) : null,
-    mandatoryStraddleAmount: config.mandatoryStraddleAmount != null ? Number(config.mandatoryStraddleAmount) : null,
-    mandatoryDoubleStraddle: !!config.mandatoryDoubleStraddle,
-    mandatoryDoubleStraddleAmount: config.mandatoryDoubleStraddleAmount != null ? Number(config.mandatoryDoubleStraddleAmount) : null,
+    straddleType: isBlindFree ? 'none' : normalizeStraddleType(config),
+    mississippiStraddle: !isBlindFree && normalizeStraddleType(config) === 'mississippi',
+    straddleAmount: isBlindFree ? null : (config.straddleAmount != null ? Number(config.straddleAmount) : null),
+    mandatoryStraddleAmount: isBlindFree ? null : (config.mandatoryStraddleAmount != null ? Number(config.mandatoryStraddleAmount) : null),
+    mandatoryDoubleStraddle: !isBlindFree && !!config.mandatoryDoubleStraddle,
+    mandatoryDoubleStraddleAmount: isBlindFree ? null : (config.mandatoryDoubleStraddleAmount != null ? Number(config.mandatoryDoubleStraddleAmount) : null),
     smallBet: Number(config.smallBet) || config.bigBlind,
     bigBet: Number(config.bigBet) || (config.bigBlind * 2),
     flMaxRaises: Number(config.flMaxRaises) || 4,
@@ -1047,6 +1241,18 @@ export function startHand(config, buttonSeat, handNumber) {
     simultaneousEliminationRule: config.simultaneousEliminationRule || 'equal',
     clockConfig: config.clockConfig || { clockSystem: 'call_clock', callClockSeconds: 30 },
     shotClockEnabled: config.shotClockEnabled !== undefined ? config.shotClockEnabled : true,
+    ...(isIndianPoker ? {
+      indianPokerConfig: ipCfg,
+      headsUpAutoSwitchActive: !!(ipCfg.headsUpAutoSwitch && players.length === 2),
+      rollOverPot: ipRollOverPot,
+      nextRollOverPot: 0,
+      pendingPenaltyRollover: 0,
+      penalties: [],
+      handFoldedCards: [],
+      burnedCards: ipCfg.reshuffleTiming === 'burn_used' && Array.isArray(config.burnedCards) ? config.burnedCards.slice() : [],
+      indianPokerShuffleCount: Number(config.indianPokerShuffleCount) || 1,
+      deckReshuffledThisHand: !!config.deckReshuffledThisHand,
+    } : {}),
   };
 
   if (config.inBreak && config.mode === 'tournament') {
@@ -1054,24 +1260,80 @@ export function startHand(config, buttonSeat, handNumber) {
       ...common,
       street: 'preflop',
       currentBet: 0,
-      lastRaiseAmount: isPermBomb ? bombAmount : config.bigBlind,
+      lastRaiseAmount: isPermBomb ? bombAmount : (isIndianPoker ? Math.max(1, ipAnteVal) : config.bigBlind),
       communityCards: [],
       currentPlayer: -1,
       message: isPermBomb
         ? 'Break in progress – resume play to post antes and start the hand'
+        : isIndianPoker
+        ? 'Break in progress – resume play to post antes and start the hand'
         : 'Break in progress – resume play to post blinds and start the hand',
       raiseLevel: 0,
-      allowStraddle: !bombPot && normalizeStraddleType(config) !== 'none',
-      allowMultiStraddle: !bombPot && !!config.allowMultiStraddle,
-      mandatoryStraddle: !bombPot && !!config.mandatoryStraddle,
-      straddleType: bombPot ? 'none' : normalizeStraddleType(config),
-      mississippiStraddle: !bombPot && normalizeStraddleType(config) === 'mississippi',
-      maxStraddles: (!bombPot && (normalizeStraddleType(config) !== 'none' || config.mandatoryStraddle)) ? (config.allowMultiStraddle ? 99 : 1) : 0,
+      allowStraddle: !isBlindFree && !bombPot && normalizeStraddleType(config) !== 'none',
+      allowMultiStraddle: !isBlindFree && !bombPot && !!config.allowMultiStraddle,
+      mandatoryStraddle: !isBlindFree && !bombPot && !!config.mandatoryStraddle,
+      straddleType: isBlindFree || bombPot ? 'none' : normalizeStraddleType(config),
+      mississippiStraddle: !isBlindFree && !bombPot && normalizeStraddleType(config) === 'mississippi',
+      maxStraddles: (!isBlindFree && !bombPot && (normalizeStraddleType(config) !== 'none' || config.mandatoryStraddle)) ? (config.allowMultiStraddle ? 99 : 1) : 0,
       straddleLevel: 0,
-      straddleOpen: !bombPot && (normalizeStraddleType(config) !== 'none' || !!config.mandatoryStraddle),
+      straddleOpen: !isBlindFree && !bombPot && (normalizeStraddleType(config) !== 'none' || !!config.mandatoryStraddle),
       killIdx: -1,
       killDeferred: false,
       blindsPosted: false,
+    };
+  }
+
+  if (isIndianPoker) {
+    const huButtonBlind = !!(ipCfg.headsUpAutoSwitch && players.length === 2);
+    if (huButtonBlind) {
+      if (ipAnteVal > 0 && buttonIndex >= 0) {
+        const bPay = Math.min(ipAnteVal, players[buttonIndex].stack);
+        players[buttonIndex].stack = Math.max(0, Math.round((players[buttonIndex].stack - bPay) * 100) / 100);
+        players[buttonIndex].currentBet = 0;
+        players[buttonIndex].totalBet = bPay;
+        players[buttonIndex].antePaid = bPay;
+        players[buttonIndex].lastAction = { type: 'btn_blind', amount: bPay };
+      }
+    } else if (ipAnteVal > 0) {
+      players.forEach((p) => {
+        const a = Math.min(ipAnteVal, p.stack);
+        p.stack = Math.max(0, Math.round((p.stack - a) * 100) / 100);
+        p.totalBet = a;
+        p.antePaid = a;
+        p.currentBet = 0;
+        p.lastAction = { type: 'ante', amount: a };
+      });
+    }
+    players.forEach((p) => { if (p.stack === 0) p.status = 'allin'; });
+    const currentBet = 0;
+    const lastRaiseAmount = Math.max(1, ipAnteVal || 1);
+    const firstIdx = bettingFrozen({ players, currentBet })
+      ? -1
+      : firstActiveAfter(players, buttonIndex >= 0 ? buttonIndex : 0);
+    const rollMsg = ipRollOverPot > 0 ? ` · ${money(ipRollOverPot, config.currency)} roll-over pot` : '';
+    const deckMsg = common.deckReshuffledThisHand ? ' · Deck reshuffled' : '';
+    return {
+      ...common,
+      street: 'preflop',
+      currentBet,
+      lastRaiseAmount,
+      raiseLevel: 0,
+      communityCards: [],
+      currentPlayer: firstIdx,
+      blindsPosted: true,
+      pots: computePots(players, { rollOverPot: ipRollOverPot }),
+      message: huButtonBlind
+        ? `Indian Poker (HU Button Blind ${money(ipAnteVal, config.currency)})${rollMsg}${deckMsg}`
+        : `Indian Poker${ipAnteVal > 0 ? ` (${money(ipAnteVal, config.currency)} ante)` : ' (No ante)'}${rollMsg}${deckMsg}`,
+      allowStraddle: false,
+      allowMultiStraddle: false,
+      mandatoryStraddle: false,
+      straddleType: 'none',
+      mississippiStraddle: false,
+      mandatoryDoubleStraddle: false,
+      maxStraddles: 0,
+      straddleLevel: 0,
+      straddleOpen: false,
     };
   }
 
@@ -1351,7 +1613,7 @@ export function startHand(config, buttonSeat, handNumber) {
 }
 
 const NORM_STREET_ORDER = ['preflop', 'flop', 'turn', 'river', 'ocean'];
-const NORM_BLIND_TYPES = new Set(['sb', 'bb', 'bba', '3b', '4b', 'straddle', 'ante', 'btn_ante', 'kill']);
+const NORM_BLIND_TYPES = new Set(['sb', 'bb', 'bba', '3b', '4b', 'straddle', 'ante', 'btn_ante', 'btn_blind', 'kill']);
 
 function inferRawTypeFromAction(act) {
   if (act?.rawType) return String(act.rawType).toLowerCase();
@@ -1529,9 +1791,10 @@ export function normalizeActionsForDisplay(hand, rawHistory, seatedPlayersInput,
       }
     }
 
+    const isIndianPoker = isIndianPokerVariant(hand.variant);
     const initialStreetDisplayBet = { ...committed };
     let runningMaxBet = Math.max(0, ...Object.values(committed));
-    let runningRaiseLevel = st === 'preflop' && !isBombPot ? (hand.straddleLevel > 0 ? 1 : 1) : 0;
+    let runningRaiseLevel = st === 'preflop' && !isBombPot && !isIndianPoker ? 1 : 0;
 
     const parsedActions = [];
     list.forEach(({ act, seqIdx }) => {
@@ -1579,7 +1842,7 @@ export function normalizeActionsForDisplay(hand, rawHistory, seatedPlayersInput,
       const facingBefore = act.facingBet != null ? Number(act.facingBet) : runningMaxBet;
       let rawRaiseLevel = inferRaiseLevelFromAction(act, rawType, runningRaiseLevel);
       if (rawType === 'allin' && rawBetTo > runningMaxBet) {
-        const isRaiseSeq = runningMaxBet > 0 || st === 'preflop';
+        const isRaiseSeq = runningMaxBet > 0;
         if (!(Number.isFinite(Number(act?.rawRaiseLevel)) && Number(act.rawRaiseLevel) > 0)) {
           rawRaiseLevel = isRaiseSeq ? Math.max(2, runningRaiseLevel + 1) : 1;
         }
@@ -1754,7 +2017,7 @@ export function normalizeActionsForDisplay(hand, rawHistory, seatedPlayersInput,
         if (effectivelyAllIn) {
           displayType = 'allin';
           displayAction = isLive ? 'All in' : 'All-in';
-        } else if (rawType === 'bet' || (facingBefore <= 0 && st !== 'preflop' && rawRaiseLevel <= 1)) {
+        } else if (rawType === 'bet' || (facingBefore <= 0 && (st !== 'preflop' || isIndianPoker) && rawRaiseLevel <= 1)) {
           displayType = 'bet';
           displayRaiseLevel = 1;
           displayAction = 'Bet';
@@ -2035,7 +2298,8 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
   const prevPlayerBet = p.currentBet || 0;
   const prevPlayerStack = p.stack || 0;
   const prevGlobalBet = h.currentBet || 0;
-  const prevGlobalRaiseLevel = h.raiseLevel || (h.street === 'preflop' ? 1 : 0);
+  const isIndianAction = isIndianPokerVariant(h.variant);
+  const prevGlobalRaiseLevel = h.raiseLevel || (h.street === 'preflop' && !isIndianAction && !isBombPotVariant(h.variant) ? 1 : 0);
   const otherNonFolded = h.players.filter((o) => o.id !== p.id && o.status !== 'folded');
   const otherMaxBet = otherNonFolded.length > 0 ? Math.max(...otherNonFolded.map((o) => o.currentBet || 0)) : 0;
   const toCall = Math.max(0, prevGlobalBet - prevPlayerBet);
@@ -2050,7 +2314,7 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
     : 0;
   const rawWentAllIn = (rawInputType === 'allin' && prevPlayerStack > 0)
     || ((rawInputType === 'bet' || rawInputType === 'raise' || rawInputType === 'call') && prevPlayerStack > 0 && rawDesiredTotal >= prevPlayerBet + prevPlayerStack - 1e-6);
-  const rawIsRaise = prevGlobalBet > 0 || h.street === 'preflop';
+  const rawIsRaise = prevGlobalBet > 0;
   const rawIncreased = (rawInputType === 'bet' || rawInputType === 'raise' || rawInputType === 'allin') && rawDesiredTotal > prevGlobalBet;
   const rawLevelGuess = rawIncreased ? (rawIsRaise ? (prevGlobalRaiseLevel || 1) + 1 : 1) : prevGlobalRaiseLevel;
 
@@ -2101,6 +2365,62 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
     p.status = 'folded';
     p.lastAction = { type: 'fold' };
     p.hasActed = true;
+    if (h.variant === 'indian_poker') {
+      const ipCfg = normalizeIndianPokerConfig(h.indianPokerConfig);
+      if (opts.foldedCard && opts.foldedCard.rank) {
+        if (!Array.isArray(h.handFoldedCards)) h.handFoldedCards = [];
+        h.handFoldedCards.push(opts.foldedCard);
+      }
+      const triggered = ipCfg.foldPenaltyEnabled && (
+        Boolean(opts.isTopCardFold) ||
+        (opts.foldedCard ? isIndianPokerTopCard(opts.foldedCard, ipCfg) : false)
+      );
+      if (triggered) {
+        const rawPen = ipCfg.foldPenaltyMode === 'fixed'
+          ? ipCfg.foldPenaltyFixed
+          : ((Number(h.anteAmount) || 0) * ipCfg.foldPenaltyMultiplier);
+        const pen = Math.min(Math.max(0, Math.round(rawPen * 100) / 100), p.stack);
+        if (pen > 0) {
+          p.stack = Math.max(0, Math.round((p.stack - pen) * 100) / 100);
+          p.penaltyPaid = Math.round(((p.penaltyPaid || 0) + pen) * 100) / 100;
+          const dest = (ipCfg.headsUpAutoSwitch && h.players.length === 2)
+            ? 'direct'
+            : ipCfg.foldPenaltyDestination;
+          const recipients = dest === 'direct'
+            ? h.players.filter((o) => o.id !== p.id && o.status !== 'folded')
+            : [];
+          if (dest === 'direct' && recipients.length > 0) {
+            const shares = chopSplit(pen, recipients.map((r) => r.id), h.players, h.buttonSeat, minChipInPlay(h) || 1);
+            shares.forEach((s) => {
+              const rec = h.players.find((o) => o.id === s.playerId);
+              if (rec) {
+                rec.stack = Math.round((rec.stack + s.amount) * 100) / 100;
+                rec.penaltyReceived = Math.round(((rec.penaltyReceived || 0) + s.amount) * 100) / 100;
+              }
+            });
+            h.penalties = [...(h.penalties || []), {
+              playerId: p.id,
+              playerName: p.name,
+              amount: pen,
+              destination: 'direct',
+              recipientNames: recipients.map((r) => r.name),
+            }];
+            p.lastAction.penalty = pen;
+            p.lastAction.penaltyDest = 'direct';
+          } else {
+            h.pendingPenaltyRollover = Math.round(((h.pendingPenaltyRollover || 0) + pen) * 100) / 100;
+            h.penalties = [...(h.penalties || []), {
+              playerId: p.id,
+              playerName: p.name,
+              amount: pen,
+              destination: 'rollover',
+            }];
+            p.lastAction.penalty = pen;
+            p.lastAction.penaltyDest = 'rollover';
+          }
+        }
+      }
+    }
   } else if (type === 'check') {
     p.lastAction = { type: 'check' };
     p.hasActed = true;
@@ -2125,12 +2445,25 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
   } else if (type === 'bet' || type === 'raise') {
     const potBeforeAction = h.players.reduce((s, pl) => s + (Number(pl.totalBet) || 0), 0);
     const raiseTo = Math.max(prevPlayerBet, Number(amount) || 0);
+    const isIndian = isIndianPokerVariant(h.variant);
+    const minOpenBet = isIndian
+      ? (h.gameType === 'fl' ? (Number(h.smallBet) || Number(h.anteAmount) || 1) : (Number(h.anteAmount) || 1))
+      : (h.bigBlind || h.bombAmount || h.anteAmount || 1);
+    const minReq = prevGlobalBet === 0
+      ? minOpenBet
+      : (h.street === 'preflop' && !isIndian && (!h.raiseLevel || h.raiseLevel <= 1))
+      ? Math.max(prevGlobalBet * 2, prevGlobalBet + (h.lastRaiseAmount || minOpenBet))
+      : (prevGlobalBet + Math.max(h.lastRaiseAmount || 0, minOpenBet));
+    const isAllin = raiseTo >= prevPlayerBet + prevPlayerStack - 1e-6;
+    if (raiseTo < minReq && !isAllin) {
+      return { error: prevGlobalBet === 0 ? `Minimum bet is ${money(minReq, h.currency)}.` : `Minimum raise is ${money(minReq, h.currency)}.` };
+    }
     const pay = Math.max(0, raiseTo - p.currentBet);
     const actual = Math.min(pay, p.stack);
     p.stack = Math.max(0, Math.round((p.stack - actual) * 100) / 100);
     p.currentBet = Math.round((p.currentBet + actual) * 100) / 100;
     p.totalBet = Math.round((p.totalBet + actual) * 100) / 100;
-    const isRaise = prevGlobalBet > 0 || h.street === 'preflop';
+    const isRaise = prevGlobalBet > 0;
     const increased = p.currentBet > prevGlobalBet;
     const wentAllin = p.stack === 0;
     const prevLastRaise = h.lastRaiseAmount || h.bigBlind || h.bombAmount || 10;
@@ -2180,7 +2513,7 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
     const increased = newBet > prevGlobalBet;
     const isShortRaise = increased && (newBet - prevGlobalBet) < prevLastRaise;
     const isCoveredCall = newBet <= prevGlobalBet && prevGlobalBet > 0;
-    const isRaise = prevGlobalBet > 0 || h.street === 'preflop';
+    const isRaise = prevGlobalBet > 0;
     let level = h.raiseLevel;
     if (increased && !isCoveredCall) {
       h.raiseLevel = isRaise ? (h.raiseLevel || 1) + 1 : 1;
@@ -2256,7 +2589,7 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
     });
   }
 
-  const rawPotAfter = h.players.reduce((s, pl) => s + (Number(pl.totalBet) || 0), 0);
+  const rawPotAfter = h.players.reduce((s, pl) => s + (Number(pl.totalBet) || 0), 0) + (Number(h.rollOverPot) || 0);
   const potAfter = potTotal(h);
   const chips = p.lastAction && (p.lastAction.type === 'fold' || p.lastAction.type === 'check')
     ? 0
@@ -2349,7 +2682,7 @@ export function applyAction(hand, playerId, type, amount, opts = {}) {
   const nextPlayer = nextToAct(h.players, playerId, h.killIdx, h.killDeferred, h.shortAllinOpen);
   if (streetComplete(h) || nextPlayer === -1 || bettingFrozen(h)) {
     h.currentPlayer = -1;
-    const isLastStreet = h.street === 'ocean' || (h.street === 'river' && h.variant !== 'ocean');
+    const isLastStreet = h.street === 'ocean' || (h.street === 'river' && h.variant !== 'ocean') || !!variantMeta(h.variant).singleStreet;
     if (isLastStreet) {
       if (h.variant === 'red_river') {
         const cards = (h.communityCards || []).filter((c) => c && !c.hidden);
@@ -2640,6 +2973,46 @@ export function postBlinds(hand) {
   }
   const buttonIndex = h.players.findIndex((p) => p.seat === h.buttonSeat);
   if (buttonIndex === -1) return h;
+  if (h.variant === 'indian_poker') {
+    const ipCfg = normalizeIndianPokerConfig(h.indianPokerConfig);
+    const ipAnte = Math.max(0, Number(h.anteAmount) || 0);
+    const huButtonBlind = !!(ipCfg.headsUpAutoSwitch && h.players.length === 2);
+    h.headsUpAutoSwitchActive = huButtonBlind;
+    if (huButtonBlind) {
+      if (ipAnte > 0) {
+        const bPay = Math.min(ipAnte, h.players[buttonIndex].stack);
+        h.players[buttonIndex].stack = Math.max(0, Math.round((h.players[buttonIndex].stack - bPay) * 100) / 100);
+        h.players[buttonIndex].currentBet = 0;
+        h.players[buttonIndex].totalBet += bPay;
+        h.players[buttonIndex].antePaid = (h.players[buttonIndex].antePaid || 0) + bPay;
+        h.players[buttonIndex].lastAction = { type: 'btn_blind', amount: bPay };
+      }
+    } else if (ipAnte > 0) {
+      h.players.forEach((p) => {
+        const a = Math.min(ipAnte, p.stack);
+        p.stack = Math.max(0, Math.round((p.stack - a) * 100) / 100);
+        p.totalBet += a;
+        p.antePaid = (p.antePaid || 0) + a;
+        p.currentBet = 0;
+        p.lastAction = { type: 'ante', amount: a };
+      });
+    }
+    h.players.forEach((p) => { if (p.stack === 0) p.status = 'allin'; });
+    h.pots = computePots(h.players, { rollOverPot: h.rollOverPot || 0 });
+    h.anteAmount = ipAnte;
+    h.currentBet = 0;
+    h.lastRaiseAmount = Math.max(1, ipAnte || 1);
+    h.raiseLevel = 0;
+    h.currentPlayer = bettingFrozen({ players: h.players, currentBet: h.currentBet })
+      ? -1
+      : firstActiveAfter(h.players, buttonIndex);
+    h.blindsPosted = true;
+    const rollMsg = (Number(h.rollOverPot) || 0) > 0 ? ` · ${money(h.rollOverPot, h.currency)} roll-over pot` : '';
+    h.message = huButtonBlind
+      ? `Indian Poker (HU Button Blind ${money(ipAnte, h.currency)})${rollMsg}`
+      : `Indian Poker${ipAnte > 0 ? ` (${money(ipAnte, h.currency)} ante)` : ' (No ante)'}${rollMsg}`;
+    return h;
+  }
   if (h.variant === 'short_deck') {
     const { ante, btnExtra } = shortDeckPosting(h);
     h.players.forEach((p) => {
@@ -2850,11 +3223,51 @@ export function recomputeBlindsForLevel(hand, newSmallBlind, newBigBlind, newAnt
     p.currentBet = 0;
     p.totalBet = 0;
     p.antePaid = 0;
+    p.penaltyPaid = 0;
+    p.penaltyReceived = 0;
     p.lastAction = null;
     p.hasActed = false;
     p.status = 'active';
     p._wasCapped = false;
   });
+  if (h.variant === 'indian_poker') {
+    const ipCfg = normalizeIndianPokerConfig(h.indianPokerConfig);
+    const anteVal = Math.max(0, Number(newAnte != null ? newAnte : h.anteAmount) || 0);
+    const huButtonBlind = !!(ipCfg.headsUpAutoSwitch && h.players.length === 2);
+    h.headsUpAutoSwitchActive = huButtonBlind;
+    if (h.blindsPosted !== false) {
+      if (huButtonBlind) {
+        if (anteVal > 0) {
+          const bPay = Math.min(anteVal, h.players[buttonIndex].stack);
+          h.players[buttonIndex].stack = Math.max(0, Math.round((h.players[buttonIndex].stack - bPay) * 100) / 100);
+          h.players[buttonIndex].currentBet = 0;
+          h.players[buttonIndex].totalBet = bPay;
+          h.players[buttonIndex].antePaid = bPay;
+          h.players[buttonIndex].lastAction = { type: 'btn_blind', amount: bPay };
+        }
+      } else if (anteVal > 0) {
+        h.players.forEach((p) => {
+          const a = Math.min(anteVal, p.stack);
+          p.stack = Math.max(0, Math.round((p.stack - a) * 100) / 100);
+          p.totalBet = a;
+          p.antePaid = a;
+          p.lastAction = { type: 'ante', amount: a };
+        });
+      }
+      h.players.forEach((p) => { if (p.stack === 0) p.status = 'allin'; });
+      h.pots = computePots(h.players, { rollOverPot: h.rollOverPot || 0 });
+    }
+    h.smallBlind = 0;
+    h.bigBlind = 0;
+    h.anteAmount = anteVal;
+    h.currentBet = 0;
+    h.lastRaiseAmount = Math.max(1, anteVal || 1);
+    h.raiseLevel = 0;
+    h.currentPlayer = (h.blindsPosted === false || bettingFrozen({ players: h.players, currentBet: h.currentBet }))
+      ? -1
+      : firstActiveAfter(h.players, buttonIndex);
+    return h;
+  }
   if (h.variant === 'short_deck') {
     // The sheet's small blind is the per-player ante; the big blind is the button's total.
     const anteVal = Number(newSmallBlind) > 0
@@ -3012,13 +3425,14 @@ export function recomputeBlindsForLevel(hand, newSmallBlind, newBigBlind, newAnt
 
 export function bbaPotOpts(hand) {
   if (!hand) return {};
+  const rollOverPot = Math.max(0, Number(hand.rollOverPot) || 0);
   const n = hand.players.length;
   const buttonIndex = hand.players.findIndex((p) => p.seat === hand.buttonSeat);
-  if (buttonIndex === -1) return {};
+  if (buttonIndex === -1) return rollOverPot > 0 ? { rollOverPot } : {};
 
   const curLevelNum = playableLevelNumber(hand.blindSchedule, hand.blindLevel);
   const isEarlyNoAnte = hand.anteType === 'bba' && hand.bbaEarlyHalfAnte && curLevelNum <= (Number(hand.bbaEarlyHalfAnteLevel) || 2);
-  if (isEarlyNoAnte) return {};
+  if (isEarlyNoAnte) return rollOverPot > 0 ? { rollOverPot } : {};
 
   const activeCount = (hand.players || []).filter((p) => p.status !== 'eliminated' && p.status !== 'out').length;
   const isShortHandedSB = hand.sbHalfAnteShortHanded && activeCount < (Number(hand.shortHandedThreshold) || 5);
@@ -3027,20 +3441,20 @@ export function bbaPotOpts(hand) {
   if (effectiveAnte === 'bba') {
     const bbIndex = n === 2 ? (buttonIndex + 1) % n : (buttonIndex + 2) % n;
     const bbaAmount = Number(hand.bigBlind) || 0;
-    return { bbaAmount, bbIndex, bigBlind: Number(hand.bigBlind) || 0 };
+    return { bbaAmount, bbIndex, bigBlind: Number(hand.bigBlind) || 0, rollOverPot };
   }
   if (effectiveAnte === 'btn_ante') {
-    return { bbaAmount: Number(hand.bigBlind) || 0, bbIndex: buttonIndex, bigBlind: Number(hand.bigBlind) || 0 };
+    return { bbaAmount: Number(hand.bigBlind) || 0, bbIndex: buttonIndex, bigBlind: Number(hand.bigBlind) || 0, rollOverPot };
   }
   if (effectiveAnte === 'sb_half_ante') {
     const bbIndex = n === 2 ? (buttonIndex + 1) % n : (buttonIndex + 2) % n;
-    return { bbaAmount: Math.round((Number(hand.bigBlind) || 0) * 0.5 * 100) / 100, bbIndex, bigBlind: Number(hand.bigBlind) || 0 };
+    return { bbaAmount: Math.round((Number(hand.bigBlind) || 0) * 0.5 * 100) / 100, bbIndex, bigBlind: Number(hand.bigBlind) || 0, rollOverPot };
   }
-  return {};
+  return rollOverPot > 0 ? { rollOverPot } : {};
 }
 
 function getDeadAnte(p, idx, opts = {}) {
-  const contrib = Math.max(0, (p.initialStack ?? p.stack ?? 0) - (p.stack ?? 0));
+  const contrib = Math.max(0, (p.initialStack ?? p.stack ?? 0) - (p.stack ?? 0) - (p.penaltyPaid || 0) + (p.penaltyReceived || 0));
   if (p.antePaid != null) return Math.min(contrib, Math.max(0, Number(p.antePaid) || 0));
   if (opts?.bbaAmount > 0 && idx === opts.bbIndex) {
     const bbCap = Number(opts.bigBlind) || 0;
@@ -3052,12 +3466,12 @@ function getDeadAnte(p, idx, opts = {}) {
 export function computePots(players, opts = {}) {
   // Side pots are sliced ONLY at non-folded all-in players' live chip caps
   // (never at active players' partial blinds/limps or dead antes). Dead antes
-  // (traditional antes, BBA, short deck antes) always go straight into the main
-  // pot without creating phantom betting layers. Only an uncalled live bet —
-  // money no opponent could match — is stripped from the deepest contributor.
+  // (traditional antes, BBA, short deck antes) and roll-over center pots always go
+  // straight into the main pot without creating phantom betting layers.
   const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+  const rollOverPot = Math.max(0, r2(opts?.rollOverPot || 0));
   const entries = (players || []).map((p, idx) => {
-    const total = Math.max(0, r2((p.initialStack ?? p.stack ?? 0) - (p.stack ?? 0)));
+    const total = Math.max(0, r2((p.initialStack ?? p.stack ?? 0) - (p.stack ?? 0) - (p.penaltyPaid || 0) + (p.penaltyReceived || 0)));
     const deadAnte = Math.min(total, r2(getDeadAnte(p, idx, opts)));
     const live = Math.max(0, r2(total - deadAnte));
     const isAllIn = p.status === 'allin' || (Number(p.stack) || 0) <= 0;
@@ -3072,13 +3486,13 @@ export function computePots(players, opts = {}) {
   });
 
   const nonFolded = entries.filter((e) => e.status !== 'folded');
-  const totalDeadAntes = r2(entries.reduce((s, e) => s + e.deadAnte, 0));
+  const totalDeadAntes = r2(entries.reduce((s, e) => s + e.deadAnte, 0) + rollOverPot);
 
   if (nonFolded.length === 0) {
-    return [{ amount: r2(entries.reduce((s, e) => s + e.deadAnte + e.live, 0)), eligible: [] }];
+    return [{ amount: r2(entries.reduce((s, e) => s + e.deadAnte + e.live, 0) + rollOverPot), eligible: [] }];
   }
   if (nonFolded.length <= 1) {
-    return [{ amount: r2(entries.reduce((s, e) => s + e.deadAnte + e.live, 0)), eligible: nonFolded.map((e) => e.id) }];
+    return [{ amount: r2(entries.reduce((s, e) => s + e.deadAnte + e.live, 0) + rollOverPot), eligible: nonFolded.map((e) => e.id) }];
   }
 
   // Strip a live bet no opponent could match. Dead antes stay in the main pot.
@@ -3100,7 +3514,7 @@ export function computePots(players, opts = {}) {
   const totalLive = r2(entries.reduce((s, e) => s + e.live, 0));
   const totalContestedPot = r2(totalDeadAntes + totalLive);
   const allNonFoldedWithContrib = entries
-    .filter((e) => e.status !== 'folded' && (e.live > 0 || e.deadAnte > 0 || nonFolded.length === 1))
+    .filter((e) => e.status !== 'folded' && (e.live > 0 || e.deadAnte > 0 || rollOverPot > 0 || nonFolded.length === 1))
     .map((e) => e.id);
 
   const topLive = nonFolded.reduce((m, e) => Math.max(m, e.live), 0);
@@ -3134,7 +3548,7 @@ export function computePots(players, opts = {}) {
     return [{ amount: totalContestedPot, eligible: allNonFoldedWithContrib }];
   }
 
-  // Dead antes always go directly into the Main Pot (never create a side pot).
+  // Dead antes & roll-over pot always go directly into the Main Pot (never create a side pot).
   if (totalDeadAntes > 0) {
     pots[0].amount = r2(pots[0].amount + totalDeadAntes);
   }
@@ -3174,7 +3588,7 @@ export function refundUncontestedPots(hand) {
   }
   const opts = bbaPotOpts(h);
   const entries = h.players.map((p, idx) => {
-    const contrib = Math.max(0, (p.initialStack ?? p.stack ?? 0) - (p.stack ?? 0));
+    const contrib = Math.max(0, (p.initialStack ?? p.stack ?? 0) - (p.stack ?? 0) - (p.penaltyPaid || 0) + (p.penaltyReceived || 0));
     const deadAnte = Math.min(contrib, getDeadAnte(p, idx, opts));
     const live = Math.max(0, Math.round((contrib - deadAnte) * 100) / 100);
     return { p, live };
@@ -3305,6 +3719,8 @@ export function awardPots(hand, winnersMap, options = {}) {
   const pots = computePots(h.players, bbaPotOpts(h));
   h.pots = pots;
   h.winners = [];
+  h.nextRollOverPot = 0;
+  const ipCfg = h.variant === 'indian_poker' ? normalizeIndianPokerConfig(h.indianPokerConfig) : null;
   const arrOf = (val) => Array.isArray(val) ? val : (val == null ? [] : [val]);
   const denoms = (h.chipDenominations || []).map(Number).filter((d) => d > 0);
   const unit = minChipInPlay(h) || (denoms.length ? Math.min(...denoms) : 1);
@@ -3314,6 +3730,17 @@ export function awardPots(hand, winnersMap, options = {}) {
     const bArr = options.winnersB ? arrOf(options.winnersB[i]) : null;
     const cArr = options.winnersC ? arrOf(options.winnersC[i]) : null;
     const lowArr = options.winnersLow ? arrOf(options.winnersLow[i]) : null;
+
+    if (h.variant === 'indian_poker' && aArr.length > 1) {
+      const shouldRollover = options.rollOverPots?.[i] !== undefined
+        ? !!options.rollOverPots[i]
+        : (ipCfg?.tieBreaker === 'rollover');
+      if (shouldRollover) {
+        h.nextRollOverPot = Math.round(((h.nextRollOverPot || 0) + pot.amount) * 100) / 100;
+        h.winners.push({ potIndex: i, rollover: true, amount: pot.amount, tiedPlayerIds: aArr.slice() });
+        return;
+      }
+    }
 
     if (cArr && cArr.length && bArr && bArr.length) {
       const effUnit = effectiveSplitUnit(pot.amount, unit);
@@ -3395,6 +3822,20 @@ export function awardPots(hand, winnersMap, options = {}) {
   if (h.bombPot) h.sideNotes.push('Bomb pot – flop dealt immediately, no preflop action');
   if (sg.killPot) h.sideNotes.push('Kill pot');
   if (sg.halfKill) h.sideNotes.push('Half-kill pot');
+  if (h.variant === 'indian_poker') {
+    if (h.nextRollOverPot > 0) {
+      h.sideNotes.push(`Tie roll-over: ${money(h.nextRollOverPot, h.currency)} carries into next hand`);
+    }
+    if (Array.isArray(h.penalties)) {
+      h.penalties.forEach((pen) => {
+        if (pen.destination === 'direct') {
+          h.sideNotes.push(`Top-card fold penalty: ${pen.playerName} paid ${money(pen.amount, h.currency)} directly to ${(pen.recipientNames || []).join(' & ') || 'opponents'}`);
+        } else {
+          h.sideNotes.push(`Top-card fold penalty: ${pen.playerName} added ${money(pen.amount, h.currency)} to next pot`);
+        }
+      });
+    }
+  }
 
   if (Array.isArray(options.bonuses)) {
     for (const b of options.bonuses) {
@@ -3750,6 +4191,44 @@ export function nextHand(hand) {
     killActive: hand.killActive,
     killSeat: hand.killSeat,
     killType: hand.killType,
+    ...(hand.variant === 'indian_poker' ? (() => {
+      const ipCfg = normalizeIndianPokerConfig(hand.indianPokerConfig);
+      const rollOverPot = Math.round(((Number(hand.nextRollOverPot) || 0) + (Number(hand.pendingPenaltyRollover) || 0)) * 100) / 100;
+      let burnedCards = [];
+      let indianPokerShuffleCount = Number(hand.indianPokerShuffleCount) || 1;
+      let deckReshuffledThisHand = false;
+      if (ipCfg.reshuffleTiming === 'every_hand') {
+        burnedCards = [];
+        indianPokerShuffleCount += 1;
+      } else {
+        const seen = new Set();
+        for (const c of (hand.burnedCards || [])) {
+          if (c && c.rank && c.suit) {
+            const k = c.rank + c.suit;
+            if (!seen.has(k)) { seen.add(k); burnedCards.push({ rank: c.rank, suit: c.suit }); }
+          }
+        }
+        for (const c of (hand.handFoldedCards || [])) {
+          if (c && c.rank && c.suit) {
+            const k = c.rank + c.suit;
+            if (!seen.has(k)) { seen.add(k); burnedCards.push({ rank: c.rank, suit: c.suit }); }
+          }
+        }
+        const deckSize = buildIndianPokerDeck(ipCfg).length;
+        if (deckSize - burnedCards.length < remaining.length) {
+          burnedCards = [];
+          indianPokerShuffleCount += 1;
+          deckReshuffledThisHand = true;
+        }
+      }
+      return {
+        indianPokerConfig: ipCfg,
+        rollOverPot,
+        burnedCards,
+        indianPokerShuffleCount,
+        deckReshuffledThisHand,
+      };
+    })() : {}),
   };
   return { hand: startHand(config, newButtonSeat, hand.handNumber + 1) };
 }
@@ -3840,6 +4319,11 @@ export function formatPotOutcome(pot, potIndex, winners = [], players = [], curr
   const potWinners = (winners || []).filter((w) => w.potIndex === potIndex);
   if (!potWinners.length) return null;
 
+  const potFormatted = money(pot.amount, currency);
+  if (potWinners.some((w) => w.rollover)) {
+    return `${potLabel}: Tie — ${potFormatted} rolls over to next hand`;
+  }
+
   const playerCounts = {};
   potWinners.forEach((w) => {
     playerCounts[w.playerId] = (playerCounts[w.playerId] || 0) + 1;
@@ -3847,7 +4331,6 @@ export function formatPotOutcome(pot, potIndex, winners = [], players = [], curr
 
   const uniquePids = Object.keys(playerCounts);
   const totalShares = potWinners.length;
-  const potFormatted = money(pot.amount, currency);
 
   const getPlayerName = (pid) => {
     const byId = (players || []).find((p) => String(p.id) === String(pid));
@@ -3890,8 +4373,14 @@ export function formatPotOutcome(pot, potIndex, winners = [], players = [], curr
   return `${potLabel}: ${names} split ${potFormatted}`;
 }
 
-export function rankDisplay(r) {
-  return r === 'T' ? '10' : r;
+export function rankDisplay(r, handOrCfg = null) {
+  if (r === 'JK') return 'JKR';
+  if (r === 'T') return '10';
+  if (r === 'A' && handOrCfg) {
+    const cfg = handOrCfg?.indianPokerConfig || handOrCfg;
+    if (cfg?.deckType === 'short_20' || handOrCfg === 'short_20') return '1';
+  }
+  return r;
 }
 
 const RV = { 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, T: 10, J: 11, Q: 12, K: 13, A: 14 };
@@ -4404,10 +4893,84 @@ export function best5OfDeucesWild(cards) {
   return bestCards || cards.slice(0, 5);
 }
 
-export function calcEquity(holes, board, iterations = 20000, variant = 'nlh', holeSizeOverride, deadCards = []) {
+export function calcEquity(holes, board, iterations = 20000, variant = 'nlh', holeSizeOverride, deadCards = [], indianPokerConfig = null) {
   const meta = variantMeta(variant);
   const holeSize = holeSizeOverride || (variant === 'pineapple' ? 2 : meta.holeSize);
   const numPlayers = holes.length;
+  if (variant === 'indian_poker') {
+    const ipCfg = normalizeIndianPokerConfig(indianPokerConfig);
+    const deck = buildIndianPokerDeck(ipCfg);
+    const consumeCard = (c) => {
+      if (!c || c.hidden || !c.rank) return;
+      let idx = -1;
+      if (c.suit) {
+        idx = deck.findIndex((d) => d.rank === c.rank && d.suit === c.suit);
+      }
+      if (idx < 0) {
+        idx = deck.findIndex((d) => d.rank === c.rank);
+      }
+      if (idx >= 0) deck.splice(idx, 1);
+    };
+    for (const h of holes) if (h) for (const c of h) consumeCard(c);
+    if (Array.isArray(deadCards)) {
+      for (const c of deadCards) consumeCard(c);
+    }
+    const unknownIndices = [];
+    for (let i = 0; i < numPlayers; i++) if (!holes[i] || holes[i].length < 1) unknownIndices.push(i);
+    const wins = new Array(numPlayers).fill(0);
+    const ties = new Array(numPlayers).fill(0);
+    let splits = 0;
+    const scoreSample = (playerCards) => {
+      const scores = playerCards.map((c) => indianPokerCardScore(c, ipCfg));
+      let best = scores[0];
+      for (let i = 1; i < scores.length; i++) {
+        if (cmpScore(scores[i], best) > 0) best = scores[i];
+      }
+      const winners = [];
+      for (let i = 0; i < scores.length; i++) if (cmpScore(scores[i], best) === 0) winners.push(i);
+      if (winners.length === 1) wins[winners[0]]++;
+      else {
+        splits++;
+        for (const w of winners) ties[w]++;
+      }
+    };
+    if (unknownIndices.length === 0) {
+      scoreSample(holes.map((h) => h[0]));
+      return {
+        results: wins.map((w, i) => ({ win: w * 100, tie: ties[i] * 100 })),
+        split: splits * 100,
+      };
+    }
+    if (unknownIndices.length === 1 && deck.length > 0) {
+      const uIdx = unknownIndices[0];
+      for (const dCard of deck) {
+        const sample = holes.map((h, i) => (i === uIdx ? dCard : h[0]));
+        scoreSample(sample);
+      }
+      return {
+        results: wins.map((w, i) => ({ win: (w / deck.length) * 100, tie: (ties[i] / deck.length) * 100 })),
+        split: (splits / deck.length) * 100,
+      };
+    }
+    const drawCount = unknownIndices.length;
+    if (deck.length < drawCount) {
+      return { results: holes.map(() => ({ win: 0, tie: 0 })), split: 0 };
+    }
+    const iters = Math.min(iterations, 6000);
+    for (let it = 0; it < iters; it++) {
+      for (let i = 0; i < drawCount; i++) {
+        const j = i + Math.floor(Math.random() * (deck.length - i));
+        const tmp = deck[i]; deck[i] = deck[j]; deck[j] = tmp;
+      }
+      let di = 0;
+      const sample = holes.map((h) => (h && h.length >= 1 ? h[0] : deck[di++]));
+      scoreSample(sample);
+    }
+    return {
+      results: wins.map((w, i) => ({ win: (w / iters) * 100, tie: (ties[i] / iters) * 100 })),
+      split: (splits / iters) * 100,
+    };
+  }
   const realBoard = Array.isArray(board) ? board.filter((c) => c && !c.hidden) : [];
   const lowGame = meta.group === 'low';
   let effectiveIters = variant === 'deuces_wild' ? Math.min(iterations, 3000) : iterations;
@@ -4466,6 +5029,7 @@ export function calcEquity(holes, board, iterations = 20000, variant = 'nlh', ho
   const cmp = numericEval ? (a, b) => (a < b ? -1 : a > b ? 1 : 0) : cmpScore;
   const isSecondBest = variant === 'second_best';
   const wins = new Array(numPlayers).fill(0);
+  const ties = new Array(numPlayers).fill(0);
   let splits = 0;
   for (let it = 0; it < effectiveIters; it++) {
     for (let i = 0; i < totalDraw; i++) {
@@ -4504,10 +5068,18 @@ export function calcEquity(holes, board, iterations = 20000, variant = 'nlh', ho
     const winners = [];
     for (let i = 0; i < numPlayers; i++) if (cmp(scores[i], targetScore) === 0) winners.push(i);
     if (winners.length === 1) wins[winners[0]]++;
-    else splits++;
+    else {
+      splits++;
+      for (let w = 0; w < winners.length; w++) ties[winners[w]]++;
+    }
   }
   const results = [];
-  for (let i = 0; i < numPlayers; i++) results.push({ win: (wins[i] / effectiveIters) * 100 });
+  for (let i = 0; i < numPlayers; i++) {
+    results.push({
+      win: (wins[i] / effectiveIters) * 100,
+      tie: (ties[i] / effectiveIters) * 100,
+    });
+  }
   return { results, split: (splits / effectiveIters) * 100 };
 }
 
@@ -4554,6 +5126,7 @@ export function calculateAllInOuts(hand, holeCards) {
   if (!hasAllIn && hand.currentPlayer !== -1) return [];
 
   const variant = hand.variant || 'nlh';
+  if (isNoBoardVariant(variant)) return [];
   const meta = variantMeta(variant);
   const lowGame = meta.group === 'low';
 
@@ -4892,6 +5465,7 @@ function evaluateLazyPineapple(hole, board, shortDeck) {
 export function winningHandCards(hole, board, variant = 'nlh') {
   if (!hole || hole.length === 0) return null;
   const meta = variantMeta(variant);
+  if (variant === 'indian_poker') return hole.slice(0, 1);
   if (meta.group === 'low') return hole.slice(0, 5);
   const realBoard = (board || []).filter((c) => !c.hidden);
   if (realBoard.length < 5) return null;
@@ -4926,12 +5500,24 @@ function bestLazyPineapple5(hole, board, shortDeck) {
   return bestCards;
 }
 
-export function evaluateWinners(eligible, holeCards, board, variant = 'nlh', holeSize) {
+export function evaluateWinners(eligible, holeCards, board, variant = 'nlh', holeSize, opts = {}) {
   const meta = variantMeta(variant);
+  const noBoard = isNoBoardVariant(variant);
+  if (variant === 'indian_poker') {
+    const ipCfg = normalizeIndianPokerConfig(opts?.indianPokerConfig || opts);
+    const scoreable = eligible.filter((pid) => Array.isArray(holeCards[pid]) && holeCards[pid].length === 1);
+    if (scoreable.length !== eligible.length) return null;
+    const scores = eligible.map((pid) => ({ pid, score: indianPokerCardScore(holeCards[pid][0], ipCfg) }));
+    let best = scores[0].score;
+    for (const s of scores) {
+      if (cmpScore(s.score, best) > 0) best = s.score;
+    }
+    return scores.filter((s) => cmpScore(s.score, best) === 0).map((s) => s.pid);
+  }
   const lowGame = meta.group === 'low';
-  const realBoard = lowGame ? [] : (board ? board.filter((c) => !c.hidden) : []);
+  const realBoard = noBoard ? [] : (board ? board.filter((c) => !c.hidden) : []);
   const minBoard = (variant === 'three_two_one' || variant === 'ocean') ? 6 : 5;
-  if (!lowGame && realBoard.length < minBoard) return null;
+  if (!noBoard && realBoard.length < minBoard) return null;
   const hs = holeSize || meta.holeSize;
   const accepts = (pid) => {
     const c = holeCards[pid];
@@ -4974,11 +5560,11 @@ export function tryAutoWinners(hand, holeCards) {
   const nonFolded = hand.players.filter((p) => p.status !== 'folded');
   if (nonFolded.length < 2) return null;
   if (['pineapple', 'crazy_pineapple', 'lazy_pineapple'].includes(variant) && hand.cpNeedsDiscard && !hand.cpDiscarded) return null;
-  const lowGame = meta.group === 'low';
+  const noBoard = isNoBoardVariant(variant);
   const isTriple = (Number(hand.bombBoards) >= 3) || (hand.boardC && hand.boardC.length > 0) || (Number(hand.runTimes) >= 3);
   const isDouble = hand.doubleBoard || isTriple || (Number(hand.runTimes) >= 2);
   const targetLen = (variant === 'three_two_one' || variant === 'ocean') ? 6 : 5;
-  if (!lowGame) {
+  if (!noBoard) {
     const boardComplete = (hand.communityCards || []).length >= targetLen && (hand.communityCards || []).every((c) => !c.hidden);
     if (!boardComplete) return null;
     if (isDouble) {
@@ -4995,6 +5581,7 @@ export function tryAutoWinners(hand, holeCards) {
   const winnersA = {};
   let winnersB = isDouble ? {} : null;
   let winnersC = isTriple ? {} : null;
+  const evalOpts = variant === 'indian_poker' ? { indianPokerConfig: hand.indianPokerConfig } : {};
   for (let i = 0; i < pots.length; i++) {
     if (pots[i].eligible.length === 1) {
       winnersA[i] = [pots[i].eligible[0]];
@@ -5002,7 +5589,7 @@ export function tryAutoWinners(hand, holeCards) {
       if (winnersC) winnersC[i] = [pots[i].eligible[0]];
       continue;
     }
-    const wa = evaluateWinners(pots[i].eligible, holeCards, hand.communityCards, variant, holeSize);
+    const wa = evaluateWinners(pots[i].eligible, holeCards, hand.communityCards, variant, holeSize, evalOpts);
     if (!wa) return null;
     winnersA[i] = wa;
     if (winnersB) {
@@ -5159,8 +5746,21 @@ export function describeHandShort(hole) {
   return `${r(hole[0])}${r(hole[1])}`;
 }
 
-export function describeHand(hole, board, variant = 'nlh') {
+export function describeHand(hole, board, variant = 'nlh', opts = {}) {
   const meta = variantMeta(variant);
+  if (variant === 'indian_poker') {
+    if (!hole || !hole.length) return '';
+    const card = hole[0];
+    if (!card) return '';
+    if (card.rank === 'JK') return `Joker ${SUIT_SYMBOL[card.suit] || ''}`.trim();
+    const r = indianPokerRankDisplay(card.rank, opts);
+    const label = r === 'A' ? 'Ace' : r;
+    const cfg = normalizeIndianPokerConfig(opts?.indianPokerConfig || opts);
+    if (cfg.deckType === 'short_20') {
+      return card.suit ? `${label}-high (${card.suit === 'h' ? 'Set 2' : 'Set 1'})` : `${label}-high`;
+    }
+    return `${label}${SUIT_SYMBOL[card.suit] || ''} High`;
+  }
   if (meta.group === 'low') return describeLowHand(hole, meta);
   const realBoard = (board || []).filter((c) => !c.hidden);
   const all = [...(hole || []), ...realBoard];
@@ -5187,8 +5787,9 @@ export function describeHand(hole, board, variant = 'nlh') {
   return labelFromScore(score, hole, best, meta.deck === 'short');
 }
 
-export function evalPlayerHand(hole, board, variant = 'nlh') {
+export function evalPlayerHand(hole, board, variant = 'nlh', opts = {}) {
   if (!hole || !hole.length) return null;
+  if (variant === 'indian_poker') return indianPokerCardScore(hole[0], opts?.indianPokerConfig || opts);
   const meta = variantMeta(variant);
   const realBoard = (board || []).filter((c) => !c.hidden);
   if (variant === 'lazy_pineapple') {

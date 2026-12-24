@@ -21,6 +21,9 @@ import BotsMode from '@/pages/BotsMode';
 import Calculators from '@/pages/Calculators';
 import ClubMultiplayer from '@/pages/ClubMultiplayer';
 import RangeTrainer from '@/pages/RangeTrainer';
+import HandClipView from '@/pages/HandClipView';
+import BankrollProfile from '@/pages/BankrollProfile';
+import OfflineBanner from '@/components/OfflineBanner';
 
 const AuthenticatedApp = () => {
   const auth = useAuth() as {
@@ -64,6 +67,9 @@ const AuthenticatedApp = () => {
       <Route path="/calculators" element={<Calculators />} />
       <Route path="/club" element={<ClubMultiplayer />} />
       <Route path="/trainer" element={<RangeTrainer />} />
+      <Route path="/range-trainer" element={<RangeTrainer />} />
+      <Route path="/bankroll" element={<BankrollProfile />} />
+      <Route path="/clip/:id" element={<HandClipView />} />
       <Route path="*" element={<PageNotFound />} />
     </Routes>
   );
@@ -78,6 +84,7 @@ export default function App() {
             <ScrollToTop />
             <AuthenticatedApp />
             <GlobalFloatingThemeToggle />
+            <OfflineBanner />
           </Router>
           <Toaster />
         </QueryClientProvider>

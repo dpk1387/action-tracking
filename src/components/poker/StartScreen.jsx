@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LogIn, LogOut, Play, Clock, Users, Spade, Trash2, Trophy, FolderOpen, Calendar, Eye, Zap, Flame, ChevronRight, Smartphone, History, Bot, Layers, Calculator, BookOpen, Globe } from 'lucide-react';
+import { LogIn, LogOut, Play, Clock, Users, Spade, Trash2, Trophy, FolderOpen, Calendar, Eye, Zap, Flame, ChevronRight, Smartphone, History, Bot, Layers, Calculator, BookOpen, Globe, Activity, Sparkles, Wallet, Award, Crosshair, X } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { money, VARIANTS, formatSessionName } from '@/lib/poker';
 import { discardSavedSession, discardAllSavedSessions, getShareCode } from '@/lib/liveSync';
@@ -29,10 +29,9 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [listError, setListError] = useState('');
   const [deletingCode, setDeletingCode] = useState(null);
-  const [showModeModal, setShowModeModal] = useState(false);
-  const [showDegenSubmenu, setShowDegenSubmenu] = useState(false);
-  const [showMultiplayerSubmenu, setShowMultiplayerSubmenu] = useState(false);
-  const [showGoVariants, setShowGoVariants] = useState(false);
+  const [showDegenModal, setShowDegenModal] = useState(false);
+  const [showMultiplayerModal, setShowMultiplayerModal] = useState(false);
+  const [showGoModal, setShowGoModal] = useState(false);
   const [degenCategory, setDegenCategory] = useState(null);
   const [showDirectorTournamentsModal, setShowDirectorTournamentsModal] = useState(false);
   const [activeTournaments, setActiveTournaments] = useState(() => mttStore.getTournaments().filter((t) => t.active));
@@ -52,6 +51,7 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
     { key: 'second_best', title: '2nd Best', desc: '2nd best hand AT SHOWDOWN wins the pot.' },
     { key: 'win_button', title: 'Win the Button', desc: 'The winner of each hand takes the Button position for the next hand.' },
     { key: 'deuces_wild', title: 'Deuces Wild', desc: 'All 2s are wild! Dealt 22 forces instant reveal, redeal, and collects blinds/antes.' },
+    { key: 'indian_poker', title: 'Indian Poker', desc: '1 card held to the forehead facing outward, single betting round, highest card wins.' },
   ];
 
   // Variants that share a theme live behind one card with its own submenu.
@@ -167,9 +167,9 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
     if (e) e.stopPropagation();
     const target = completedList.find((cs) => cs.id === id);
     setPendingConfirm({
-      title: 'Delete completed session?',
-      message: `"${target?.sessionName || 'This session'}" and its hand history will be permanently deleted.`,
-      confirmLabel: 'Delete session',
+      title: 'Delete completed game?',
+      message: `"${target?.sessionName || 'This game'}" and its hand history will be permanently deleted.`,
+      confirmLabel: 'Delete game',
       onConfirm: () => deleteCompletedSession(id),
     });
   };
@@ -191,7 +191,7 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
   const handleClearAllActive = () => {
     setPendingConfirm({
       title: 'Clear all in-progress sessions?',
-      message: `All ${sessions.length} in-progress saved session${sessions.length === 1 ? '' : 's'} will be deleted. Completed sessions, bot sessions, and hand histories are untouched.`,
+      message: `All ${sessions.length} in-progress saved session${sessions.length === 1 ? '' : 's'} will be deleted. Complete games, bot games, and hand histories are untouched.`,
       confirmLabel: 'Clear all',
       onConfirm: async () => {
         setLoadingSessions(true);
@@ -209,8 +209,8 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
 
   const handleClearAllBots = () => {
     setPendingConfirm({
-      title: 'Clear all bot sessions?',
-      message: `All ${botsSessions.length} saved Play Bots session${botsSessions.length === 1 ? '' : 's'} and their hand histories will be permanently deleted.`,
+      title: 'Clear all bot games?',
+      message: `All ${botsSessions.length} saved Play Bots game${botsSessions.length === 1 ? '' : 's'} and their hand histories will be permanently deleted.`,
       confirmLabel: 'Clear all',
       onConfirm: () => {
         botsSessions.forEach((b) => deleteBotsSession(b.id));
@@ -220,18 +220,6 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
   };
 
   const login = () => { db.auth.redirectToLogin(window.location.href); };
-
-  const handleLaunchDirector = () => {
-    setShowModeModal(false);
-    setShowDegenSubmenu(false);
-    navigate('/director');
-  };
-
-  const handleLaunchTracker = () => {
-    setShowModeModal(false);
-    setShowDegenSubmenu(false);
-    onNewSession();
-  };
 
   // Every variant the GO engine can deal (see goModeSupported in poker.js).
   const goVariants = [
@@ -247,20 +235,23 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
     { key: 'super_holdem', title: "Super Hold\u2019em", gameType: 'nl', desc: '3 hole cards; may use any two, one or all three.' },
   ];
 
-  const handleLaunchGoMode = () => {
-    setShowDegenSubmenu(false);
-    setShowGoVariants(true);
+  const handleLaunchTracker = () => {
+    setShowDegenModal(false);
+    setShowMultiplayerModal(false);
+    setShowGoModal(false);
+    setDegenCategory(null);
+    onNewSession();
   };
 
   const handleLaunchGoVariant = (v) => {
-    setShowModeModal(false);
-    setShowGoVariants(false);
+    setShowGoModal(false);
+    setShowMultiplayerModal(false);
     onNewSession({ isGoMode: true, variant: v.key, gameType: v.gameType });
   };
 
   const handleLaunchDegen = (variantKey) => {
-    setShowModeModal(false);
-    setShowDegenSubmenu(false);
+    setShowDegenModal(false);
+    setDegenCategory(null);
     onNewSession({ variant: variantKey });
   };
 
@@ -289,126 +280,221 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
   const totalInProgressCount = visibleSessions.length + activeTournaments.length + (hasGuestSaved ? 1 : 0);
 
   return (
-    <div className="min-h-screen bg-[#121417] flex items-center justify-center p-6 relative">
-      <div className="w-full max-w-2xl">
-        {/* Header with Title, Docs link, and Sign Out button */}
+    <div className="min-h-screen bg-[#121417] flex items-center justify-center p-4 sm:p-6 relative">
+      <div className="w-full max-w-4xl">
+        {/* Header with Brand, Bankroll/Sync, Docs, and Sign Out */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6 pb-4 border-b border-slate-800">
-          <div className="flex items-center gap-2.5">
-            <Spade size={24} className="text-emerald-400 shrink-0" />
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center shrink-0">
+              <Spade size={22} className="text-emerald-400" />
+            </div>
             <div>
-              <h1 className="text-2xl font-bold text-white">
-                {isAuthenticated ? `Welcome back, ${firstName}` : 'Poker Action Tracker & Tournament Director'}
+              <h1 className="text-xl sm:text-2xl font-bold text-white leading-tight">
+                {isAuthenticated ? `Welcome back, ${firstName}` : 'Poker Command Center'}
               </h1>
               <p className="text-xs text-slate-400 mt-0.5">
-                {isAuthenticated ? 'Manage in-progress sessions or review completed hand histories.' : 'Run a full hand action tracker or direct a tournament with broadcast clock and payouts.'}
+                Pick your lane — live table hosting, multiplayer &amp; GO Mode, solo practice, or bankroll tracking.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate('/bankroll')}
+              className="px-3 py-1.5 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/40 text-emerald-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+              title="Open unified Bankroll & ROI Profile"
+            >
+              <Wallet size={13} className="text-emerald-400" /> Bankroll
+            </button>
             <a
               href="https://poker.mintlify.site"
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
               title="Open documentation"
             >
-              <BookOpen size={14} className="text-emerald-400" /> Docs
+              <BookOpen size={13} className="text-sky-400" /> Docs
             </a>
 
-            {isAuthenticated && (
+            {isAuthenticated ? (
               <button
                 type="button"
                 onClick={() => logout()}
-                className="px-3.5 py-1.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/80 border border-rose-800/50 text-rose-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 shadow whitespace-nowrap"
+                className="px-3 py-1.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/80 border border-rose-800/50 text-rose-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 shadow whitespace-nowrap"
                 title="Sign out of your account"
               >
-                <LogOut size={14} /> Sign out
+                <LogOut size={13} /> Sign out
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={login}
+                className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+              >
+                <LogIn size={13} /> Sign in
               </button>
             )}
           </div>
         </div>
 
-        {/* Primary Action Buttons */}
-        <div className="space-y-3 mb-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => { setShowModeModal(true); setShowDegenSubmenu(false); setShowMultiplayerSubmenu(false); setShowGoVariants(false); }}
-              className="rounded-xl bg-[#162721] hover:bg-[#1c332b] border border-emerald-500/50 hover:border-emerald-400 text-white py-3.5 px-4 flex items-center justify-between gap-3 cursor-pointer shadow-lg transition-all group"
-            >
-              <span className="flex items-center gap-2.5">
-                <span className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 group-hover:scale-105 transition-transform">
-                  <Spade size={17} />
+        {/* Four Clear Mode Lanes */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 mb-6">
+          {/* Lane 1: Live Home-Game Host */}
+          <div className="rounded-2xl border border-emerald-500/30 bg-[#161c1a] p-4 flex flex-col gap-2.5 shadow-lg">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-[10px] uppercase tracking-wider font-black text-emerald-400">Live Table Host</div>
+                <div className="text-xs text-slate-400">Run a physical table, broadcast TV &amp; clock</div>
+              </div>
+              <Spade size={16} className="text-emerald-400/70" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={handleLaunchTracker}
+                className="rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/45 text-white py-2.5 px-3 flex items-center justify-between gap-1.5 cursor-pointer transition-colors text-left"
+              >
+                <span>
+                  <span className="block text-xs font-bold">Action Tracker</span>
+                  <span className="block text-[10px] text-emerald-200/75">Cash &amp; Tourney</span>
                 </span>
-                <span className="text-left">
-                  <span className="block text-sm font-bold leading-tight">Action Tracking</span>
-                  <span className="block text-[11px] text-emerald-300/75 font-medium">Tracker &amp; Degen Variants</span>
+                <Spade size={14} className="text-emerald-300 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={() => { setShowDegenModal(true); setDegenCategory(null); }}
+                className="rounded-xl bg-amber-950/35 hover:bg-amber-900/45 border border-amber-500/45 text-white py-2.5 px-3 flex items-center justify-between gap-1.5 cursor-pointer transition-colors text-left"
+              >
+                <span>
+                  <span className="block text-xs font-bold text-amber-100">Degen Variants</span>
+                  <span className="block text-[10px] text-amber-300/80">{degenVariantCount} NLH Rules</span>
                 </span>
-              </span>
-              <ChevronRight size={16} className="text-emerald-300/80 shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => { setShowModeModal(true); setShowDegenSubmenu(false); setShowMultiplayerSubmenu(true); setShowGoVariants(false); }}
-              className="rounded-xl bg-[#142031] hover:bg-[#192940] border border-sky-500/50 hover:border-sky-400 text-white py-3.5 px-4 flex items-center justify-between gap-3 cursor-pointer shadow-lg transition-all group"
-            >
-              <span className="flex items-center gap-2.5">
-                <span className="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 group-hover:scale-105 transition-transform">
-                  <Globe size={17} />
+                <Flame size={14} className="text-amber-400 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const list = mttStore.getTournaments().filter((t) => t.active);
+                  if (list.length > 0) setShowDirectorTournamentsModal(true);
+                  else navigate('/director');
+                }}
+                className="rounded-xl bg-[#1a1d22] hover:bg-slate-800 border border-[#2a2f37] text-white py-2.5 px-3 flex items-center justify-between gap-1.5 cursor-pointer transition-colors text-left"
+              >
+                <span>
+                  <span className="block text-xs font-bold">Director</span>
+                  <span className="block text-[10px] text-amber-300/80">Clock &amp; Payouts</span>
                 </span>
-                <span className="text-left">
-                  <span className="block text-sm font-bold leading-tight">Multiplayer</span>
-                  <span className="block text-[11px] text-sky-300/75 font-medium">Club Tables &amp; GO Mode</span>
-                </span>
-              </span>
-              <ChevronRight size={16} className="text-sky-300/80 shrink-0" />
-            </button>
+                <Trophy size={14} className="text-amber-400 shrink-0" />
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <button
-              type="button"
-              onClick={() => navigate('/bots')}
-              className="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white py-3 px-3 flex items-center justify-center gap-2 font-semibold cursor-pointer transition-colors text-sm"
-            >
-              <Bot size={17} className="text-sky-400 shrink-0" /> Play Bots
-            </button>
+          {/* Lane 2: Multiplayer & GO Mode */}
+          <div className="rounded-2xl border border-sky-500/30 bg-[#141a24] p-4 flex flex-col gap-2.5 shadow-lg">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-[10px] uppercase tracking-wider font-black text-sky-400">Multiplayer</div>
+                <div className="text-xs text-slate-400">Online club rooms, MTTs, leagues &amp; 1-device GO Mode</div>
+              </div>
+              <Globe size={16} className="text-sky-400/70" />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setShowMultiplayerModal(true)}
+                className="rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/45 text-white py-2.5 px-3 flex items-center justify-between gap-1.5 cursor-pointer transition-colors text-left"
+              >
+                <span>
+                  <span className="block text-xs font-bold">Multiplayer</span>
+                  <span className="block text-[10px] text-sky-200/75">Tables, MTTs &amp; Leagues</span>
+                </span>
+                <Globe size={14} className="text-sky-300 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowGoModal(true)}
+                className="rounded-xl bg-amber-950/35 hover:bg-amber-900/45 border border-amber-500/45 text-white py-2.5 px-3 flex items-center justify-between gap-1.5 cursor-pointer transition-colors text-left"
+              >
+                <span>
+                  <span className="block text-xs font-bold text-amber-100">GO Mode</span>
+                  <span className="block text-[10px] text-amber-300/80">1-Device Pass &amp; Play</span>
+                </span>
+                <Smartphone size={14} className="text-amber-400 shrink-0" />
+              </button>
+            </div>
+          </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                const list = mttStore.getTournaments().filter((t) => t.active);
-                if (list.length > 0) {
-                  setShowDirectorTournamentsModal(true);
-                } else {
-                  navigate('/director');
-                }
-              }}
-              className="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white py-3 px-3 flex items-center justify-center gap-2 font-semibold cursor-pointer transition-colors text-sm"
-            >
-              <Trophy size={17} className="text-amber-400 shrink-0" /> Tournament Director
-            </button>
+          {/* Lane 3: Solo Practice & Study */}
+          <div className="rounded-2xl border border-indigo-500/30 bg-[#181722] p-4 flex flex-col gap-2.5 shadow-lg">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-[10px] uppercase tracking-wider font-black text-indigo-300">Solo &amp; Study</div>
+                <div className="text-xs text-slate-400">Practice spots, custom bots &amp; preflop ranges</div>
+              </div>
+              <Bot size={16} className="text-indigo-300/70" />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/bots')}
+                className="rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/45 text-white py-2.5 px-3 flex items-center justify-between gap-1.5 cursor-pointer transition-colors text-left"
+              >
+                <span>
+                  <span className="block text-xs font-bold">Play Bots</span>
+                  <span className="block text-[10px] text-indigo-200/75">Custom Profiles &amp; Leaks</span>
+                </span>
+                <Bot size={14} className="text-indigo-300 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/trainer')}
+                className="rounded-xl bg-[#1a1d22] hover:bg-slate-800 border border-[#2a2f37] text-white py-2.5 px-3 flex items-center justify-between gap-1.5 cursor-pointer transition-colors text-left"
+              >
+                <span>
+                  <span className="block text-xs font-bold">Range Trainer</span>
+                  <span className="block text-[10px] text-slate-400">GTO Charts &amp; Drills</span>
+                </span>
+                <Crosshair size={14} className="text-sky-300 shrink-0" />
+              </button>
+            </div>
+          </div>
 
-            <button
-              type="button"
-              onClick={() => navigate('/calculators')}
-              className="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white py-3 px-3 flex items-center justify-center gap-2 font-semibold cursor-pointer transition-colors text-sm"
-            >
-              <Calculator size={17} className="text-emerald-400 shrink-0" /> Calculators & Tools
-            </button>
+          {/* Lane 4: Bankroll & Tools */}
+          <div className="rounded-2xl border border-amber-500/30 bg-[#1b1915] p-4 flex flex-col gap-2.5 shadow-lg">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-[10px] uppercase tracking-wider font-black text-amber-300">Bankroll &amp; Tools</div>
+                <div className="text-xs text-slate-400">Cross-device profit curve, ROI &amp; poker math</div>
+              </div>
+              <Wallet size={16} className="text-amber-300/70" />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/bankroll')}
+                className="rounded-xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/45 text-white py-2.5 px-3 flex items-center justify-between gap-1.5 cursor-pointer transition-colors text-left"
+              >
+                <span>
+                  <span className="block text-xs font-bold">Bankroll &amp; ROI</span>
+                  <span className="block text-[10px] text-amber-200/75">Profit Curve &amp; Sync</span>
+                </span>
+                <Wallet size={14} className="text-amber-300 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/calculators')}
+                className="rounded-xl bg-[#1a1d22] hover:bg-slate-800 border border-[#2a2f37] text-white py-2.5 px-3 flex items-center justify-between gap-1.5 cursor-pointer transition-colors text-left"
+              >
+                <span>
+                  <span className="block text-xs font-bold">Calculators</span>
+                  <span className="block text-[10px] text-slate-400">ICM, Equity &amp; Odds</span>
+                </span>
+                <Calculator size={14} className="text-emerald-400 shrink-0" />
+              </button>
+            </div>
           </div>
         </div>
-
-        {!isAuthenticated && (
-          <button
-            onClick={login}
-            className="w-full mb-6 rounded-xl bg-[#2a2f37] hover:bg-[#363c45] text-white py-3 flex items-center justify-center gap-2 font-medium cursor-pointer"
-          >
-            <LogIn size={18} /> Sign in to access cloud saved sessions
-          </button>
-        )}
 
         {/* Saved Sessions Section with Tabs */}
         <div className="rounded-xl border border-[#2a2f37] bg-[#1a1d22] p-4 shadow-xl">
@@ -435,7 +521,7 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                <FolderOpen size={13} /> Complete Sessions {completedList.length > 0 ? `(${completedList.length})` : ''}
+                <FolderOpen size={13} /> Complete Games {completedList.length > 0 ? `(${completedList.length})` : ''}
               </button>
               <button
                 type="button"
@@ -446,7 +532,7 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                <Bot size={13} /> Bot Sessions {botsSessions.length > 0 ? `(${botsSessions.length})` : ''}
+                <Bot size={13} /> Bot Games {botsSessions.length > 0 ? `(${botsSessions.length})` : ''}
               </button>
             </div>
 
@@ -466,7 +552,7 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                 type="button"
                 onClick={handleClearAllBots}
                 className="text-[11px] text-rose-400 hover:text-rose-300 flex items-center gap-1 cursor-pointer"
-                title="Delete all saved bot sessions"
+                title="Delete all saved bot games"
               >
                 <Trash2 size={12} /> Clear all
               </button>
@@ -628,21 +714,21 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
             </div>
           )}
 
-          {/* TAB 2: COMPLETE SESSIONS */}
+          {/* TAB 2: COMPLETE GAMES */}
           {sessionTab === 'completed' && (
             <div className="space-y-2.5">
               {completedList.length === 0 ? (
                 <div className="py-10 text-center text-xs text-slate-500">
-                  No completed sessions saved yet. When you end a session, save it to view its complete hand history here.
+                  No completed games saved yet. When you end a game, save it to view its history, leak finder, and AI coach report here.
                 </div>
               ) : (
                 completedList.map((cs) => (
                   <div
                     key={cs.id}
-                    onClick={() => setViewingCompleted(cs)}
+                    onClick={() => setViewingCompleted({ session: cs, initialView: 'hands' })}
                     className="group relative rounded-lg border border-[#2a2f37] bg-[#1e2227] hover:bg-[#242a30] hover:border-emerald-500/50 p-3.5 transition-colors cursor-pointer"
                   >
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="min-w-0 pr-10">
                         <div className="text-sm font-bold text-white truncate flex items-center gap-2 mb-1">
                           {cs.mode === 'tournament' ? (
@@ -654,7 +740,7 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                               Cash
                             </span>
                           )}
-                          <span className="truncate">{cs.sessionName || 'Completed Session'}</span>
+                          <span className="truncate">{cs.sessionName || 'Completed Game'}</span>
                         </div>
 
                         <div className="text-xs text-slate-400 flex items-center gap-3 flex-wrap">
@@ -677,16 +763,36 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 flex-wrap shrink-0 sm:pr-7">
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setViewingCompleted(cs);
+                            setViewingCompleted({ session: cs, initialView: 'leaks' });
                           }}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-600/50 text-emerald-300 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                          className="px-2.5 py-1.5 rounded-lg bg-[#151b23] hover:bg-[#1f2937] border border-slate-700 text-emerald-300 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
                         >
-                          <Eye size={13} /> View History
+                          <Activity size={13} /> Leaks
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setViewingCompleted({ session: cs, initialView: 'coach' });
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 border border-indigo-500/50 text-indigo-200 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          <Sparkles size={13} /> AI Coach
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setViewingCompleted({ session: cs, initialView: 'hands' });
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-600/50 text-emerald-300 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          <Eye size={13} /> History
                         </button>
                       </div>
                     </div>
@@ -694,7 +800,7 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                     <button
                       type="button"
                       onClick={(e) => handleDeleteCompleted(cs.id, e)}
-                      title="Delete completed session"
+                      title="Delete completed game"
                       className="absolute top-3 right-3 p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-[#2a2f37] transition-colors cursor-pointer"
                     >
                       <Trash2 size={14} />
@@ -705,12 +811,12 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
             </div>
           )}
 
-          {/* TAB 3: BOT SESSIONS */}
+          {/* TAB 3: BOT GAMES */}
           {sessionTab === 'bots' && (
             <div className="space-y-2.5">
               {botsSessions.length === 0 ? (
                 <div className="py-10 text-center text-xs text-slate-500">
-                  No bot sessions saved yet. Start a Play Bots session to track your games and stats here.
+                  No bot games saved yet. Start a Play Bots game to track your stats, leak finder, and AI coach reports here.
                 </div>
               ) : (
                 <>
@@ -756,8 +862,8 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                           type="button"
                           onClick={() => {
                             setPendingConfirm({
-                              title: 'Delete bots session',
-                              message: 'This saved Play Bots session and its recorded hands will be permanently deleted.',
+                              title: 'Delete bot game?',
+                              message: 'This saved Play Bots game and its recorded hands will be permanently deleted.',
                               confirmLabel: 'Delete',
                               onConfirm: () => {
                                 deleteBotsSession(b.id);
@@ -776,10 +882,10 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                   {botsCompleted.map((b) => (
                     <div
                       key={b.id}
-                      onClick={() => setViewingBotsSession(b)}
+                      onClick={() => setViewingBotsSession({ session: b, initialView: 'stats' })}
                       className="group relative rounded-lg border border-[#2a2f37] bg-[#1e2227] hover:bg-[#242a30] hover:border-sky-500/50 p-3.5 transition-colors cursor-pointer"
                     >
-                      <div className="flex items-center justify-between gap-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="min-w-0 pr-10">
                           <div className="text-sm font-bold text-white truncate flex items-center gap-2 mb-1">
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-950 border border-emerald-500/40 text-emerald-300 uppercase">Complete</span>
@@ -799,16 +905,36 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                             )}
                           </div>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-1.5 flex-wrap shrink-0 sm:pr-7">
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setViewingBotsSession(b);
+                              setViewingBotsSession({ session: b, initialView: 'leaks' });
                             }}
-                            className="px-3 py-1.5 rounded-lg bg-sky-950/80 hover:bg-sky-900 border border-sky-600/50 text-sky-300 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                            className="px-2.5 py-1.5 rounded-lg bg-[#151b23] hover:bg-[#1f2937] border border-slate-700 text-emerald-300 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
                           >
-                            <Eye size={13} /> View Stats
+                            <Activity size={13} /> Leaks
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setViewingBotsSession({ session: b, initialView: 'coach' });
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 border border-indigo-500/50 text-indigo-200 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <Sparkles size={13} /> AI Coach
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setViewingBotsSession({ session: b, initialView: 'stats' });
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-sky-950/80 hover:bg-sky-900 border border-sky-600/50 text-sky-300 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <Eye size={13} /> Stats
                           </button>
                         </div>
                       </div>
@@ -817,8 +943,8 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                         onClick={(e) => {
                           e.stopPropagation();
                           setPendingConfirm({
-                            title: 'Delete bots session',
-                            message: 'This completed Play Bots session, its stats and its hand history will be permanently deleted.',
+                            title: 'Delete bot game',
+                            message: 'This completed Play Bots game, its stats, and its hand history will be permanently deleted.',
                             confirmLabel: 'Delete',
                             onConfirm: () => {
                               deleteBotsSession(b.id);
@@ -826,7 +952,7 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                             },
                           });
                         }}
-                        title="Delete bots session"
+                        title="Delete bot game"
                         className="absolute top-3 right-3 p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-[#2a2f37] transition-colors cursor-pointer"
                       >
                         <Trash2 size={14} />
@@ -841,182 +967,241 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
         </div>
       </div>
 
-      {/* Mode Choice Modal */}
-      {showModeModal && (
+      {/* Multiplayer Hub Modal (Tables, MTTs, Leagues) */}
+      {showMultiplayerModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
           <div className="bg-[#12161f] border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl p-6 text-slate-200 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-5">
-              <div>
-                <h2 className="text-lg font-bold text-white">
-                  {showGoVariants
-                    ? 'Select GO Variant'
-                    : showMultiplayerSubmenu
-                    ? 'Multiplayer'
-                    : showDegenSubmenu
-                    ? 'Select Degen Variant'
-                    : 'Action Tracking Mode'}
-                </h2>
-                <p className="text-xs text-slate-400">
-                  {showGoVariants
-                    ? 'Play any of these games on one shared device'
-                    : showMultiplayerSubmenu
-                    ? 'Play together on one shared device or online at a private club table'
-                    : showDegenSubmenu
-                    ? 'Pick a No-Limit Hold\'em variant rule'
-                    : 'Choose standard action tracking or a Degen variant'}
-                </p>
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-300 shrink-0">
+                  <Globe size={18} />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-white">Multiplayer</h2>
+                  <p className="text-xs text-slate-400">
+                    Choose Club Tables, Multi-Table Tournaments, or Elo Leagues
+                  </p>
+                </div>
               </div>
               <button
-                onClick={() => { setShowModeModal(false); setShowDegenSubmenu(false); setShowMultiplayerSubmenu(false); setShowGoVariants(false); }}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                type="button"
+                onClick={() => setShowMultiplayerModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
               >
-                <Trash2 size={18} />
+                <X size={18} />
               </button>
             </div>
 
-            {showGoVariants ? (
-              <div className="space-y-2.5" data-testid="go-variant-list">
+            <div className="space-y-3" data-testid="multiplayer-submenu">
+              <div
+                onClick={() => { setShowMultiplayerModal(false); navigate('/club'); }}
+                className="p-4 rounded-xl bg-sky-950/40 hover:bg-sky-900/50 border border-sky-500/50 hover:border-sky-400 transition-all cursor-pointer group shadow-lg"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-300 group-hover:scale-105 transition-transform shrink-0">
+                    <Globe size={20} />
+                  </div>
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold text-sky-100 group-hover:text-white transition-colors">
+                        Club Tables
+                      </span>
+                      <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30 flex items-center gap-1">
+                        Online <ChevronRight size={12} />
+                      </span>
+                    </div>
+                    <p className="text-xs text-sky-200/75 mt-1 leading-relaxed">
+                      Host or join real-time cash and tournament tables with a 6-character code, voice/video chat, felt themes, reactions, and cashout settlement.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                onClick={() => { setShowMultiplayerModal(false); navigate('/club?tab=mtt'); }}
+                className="p-4 rounded-xl bg-amber-950/35 hover:bg-amber-900/45 border border-amber-500/45 hover:border-amber-400 transition-all cursor-pointer group shadow-lg"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-300 group-hover:scale-105 transition-transform shrink-0">
+                    <Layers size={20} />
+                  </div>
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold text-amber-100 group-hover:text-white transition-colors">
+                        MTTs
+                      </span>
+                      <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
+                        Club Events <ChevronRight size={12} />
+                      </span>
+                    </div>
+                    <p className="text-xs text-amber-200/75 mt-1 leading-relaxed">
+                      Run multi-table club tournaments with shared blind clocks, auto-balancing, custom payout ladders, and final-table ICM deals.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                onClick={() => { setShowMultiplayerModal(false); navigate('/club?tab=leagues'); }}
+                className="p-4 rounded-xl bg-indigo-950/40 hover:bg-indigo-900/50 border border-indigo-500/45 hover:border-indigo-400 transition-all cursor-pointer group shadow-lg"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center text-indigo-300 group-hover:scale-105 transition-transform shrink-0">
+                    <Award size={20} />
+                  </div>
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold text-indigo-100 group-hover:text-white transition-colors">
+                        Leagues
+                      </span>
+                      <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 flex items-center gap-1">
+                        Elo &amp; Standings <ChevronRight size={12} />
+                      </span>
+                    </div>
+                    <p className="text-xs text-indigo-200/75 mt-1 leading-relaxed">
+                      Track club seasons, Elo ratings, leaderboard points, and results across tournaments and cash games.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 pt-4 border-t border-slate-800 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowMultiplayerModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Standalone GO Mode Variant Modal */}
+      {showGoModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="bg-[#12161f] border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl p-6 text-slate-200 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-300 shrink-0">
+                  <Smartphone size={18} />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-white">GO Mode (Deckless Pass &amp; Play)</h2>
+                  <p className="text-xs text-slate-400">
+                    Pick a variant to play together on one shared device
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGoModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-2.5" data-testid="go-variant-list">
+              {goVariants.map((v) => (
+                <div
+                  key={v.key}
+                  data-testid={`go-variant-${v.key}`}
+                  onClick={() => handleLaunchGoVariant(v)}
+                  className="p-3.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 hover:border-amber-500/60 transition-all cursor-pointer group"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold text-white group-hover:text-amber-300 flex items-center gap-2">
+                      <Smartphone size={14} className="text-amber-400" />
+                      {v.title}
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-950 border border-amber-500/40 text-amber-300 uppercase">
+                      GO
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-1 leading-relaxed">{v.desc}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-5 pt-4 border-t border-slate-800 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowGoModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Standalone Degen Variants Modal */}
+      {showDegenModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="bg-[#12161f] border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl p-6 text-slate-200 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-300 shrink-0">
+                  <Flame size={18} />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-white">
+                    {degenCategory
+                      ? degenCategories.find((c) => c.key === degenCategory)?.title || 'Degen Variants'
+                      : 'Degen Variants (NLH)'}
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    {degenCategory
+                      ? degenCategories.find((c) => c.key === degenCategory)?.desc || "Pick a variant rule"
+                      : "Pick a standalone No-Limit Hold'em variant rule"}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => { setShowDegenModal(false); setDegenCategory(null); }}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {degenCategory && (
                 <button
                   type="button"
-                  onClick={() => { setShowGoVariants(false); setShowMultiplayerSubmenu(true); }}
+                  onClick={() => setDegenCategory(null)}
                   className="text-xs text-amber-400 hover:text-amber-300 mb-2 font-semibold flex items-center gap-1 cursor-pointer"
                 >
-                  ← Back to Multiplayer
+                  ← Back to Degen Variants
                 </button>
-                {goVariants.map((v) => (
+              )}
+              {degenCategory ? (
+                degenCategories.filter((c) => c.key === degenCategory).map((cat) => cat.variants.map((v) => (
                   <div
                     key={v.key}
-                    data-testid={`go-variant-${v.key}`}
-                    onClick={() => handleLaunchGoVariant(v)}
+                    onClick={() => handleLaunchDegen(v.key)}
                     className="p-3.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 hover:border-amber-500/60 transition-all cursor-pointer group"
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-sm font-bold text-white group-hover:text-amber-300 flex items-center gap-2">
-                        <Smartphone size={14} className="text-amber-400" />
+                        <Zap size={14} className="text-amber-400" />
                         {v.title}
                       </span>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-950 border border-amber-500/40 text-amber-300 uppercase">
-                        GO
+                        {cat.title}
                       </span>
                     </div>
                     <p className="text-xs text-slate-400 mt-1 leading-relaxed">{v.desc}</p>
                   </div>
-                ))}
-              </div>
-            ) : showMultiplayerSubmenu ? (
-              <div className="space-y-3" data-testid="multiplayer-submenu">
-                <div
-                  onClick={() => { setShowMultiplayerSubmenu(false); handleLaunchGoMode(); }}
-                  className="p-4 rounded-xl bg-amber-950/40 hover:bg-amber-900/60 border border-amber-500/50 hover:border-amber-400 transition-all cursor-pointer group shadow-lg"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-300 group-hover:scale-105 transition-transform shrink-0">
-                      <Smartphone size={20} />
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-bold text-amber-200 group-hover:text-amber-100 transition-colors">
-                          GO Mode (Deckless Pass & Play)
-                        </span>
-                        <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
-                          1 Device <ChevronRight size={12} />
-                        </span>
-                      </div>
-                      <p className="text-xs text-amber-200/70 mt-1 leading-relaxed">
-                        Play home games on 1 phone without a physical deck — auto-dealt hole cards, pot tracking, and privacy protection.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  onClick={() => { setShowModeModal(false); setShowMultiplayerSubmenu(false); navigate('/club'); }}
-                  className="p-4 rounded-xl bg-sky-950/40 hover:bg-sky-900/50 border border-sky-500/50 hover:border-sky-400 transition-all cursor-pointer group shadow-lg"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-300 group-hover:scale-105 transition-transform shrink-0">
-                      <Globe size={20} />
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-bold text-sky-100 group-hover:text-white transition-colors">
-                          Private Club Tables
-                        </span>
-                        <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30 flex items-center gap-1">
-                          Online <ChevronRight size={12} />
-                        </span>
-                      </div>
-                      <p className="text-xs text-sky-200/75 mt-1 leading-relaxed">
-                        Host or join real-time cash and tournament tables with a 6-character code, custom blind structures, buy-in approvals, and cashout settlement.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : !showDegenSubmenu ? (
-              <div className="space-y-3">
-                <div
-                  onClick={handleLaunchTracker}
-                  className="p-4 rounded-xl bg-slate-900/60 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-500/50 transition-all cursor-pointer group"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 group-hover:scale-105 transition-transform shrink-0">
-                      <Spade size={20} />
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-bold text-white group-hover:text-emerald-400 transition-colors">
-                          Action Tracker Mode
-                        </span>
-                        <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                          Full Hand Tracking
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                        Track hands street-by-street with individual hole cards, chip stacks, pots, and actions.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  onClick={() => setShowDegenSubmenu(true)}
-                  className="p-4 rounded-xl bg-amber-950/30 hover:bg-amber-900/40 border border-amber-600/40 hover:border-amber-400 transition-all cursor-pointer group shadow"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-300 group-hover:scale-105 transition-transform shrink-0">
-                      <Flame size={20} />
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-bold text-amber-200 group-hover:text-amber-100 transition-colors flex items-center gap-1.5">
-                          Degen Variants (NLH)
-                        </span>
-                        <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
-                          {degenVariantCount} Variants <ChevronRight size={12} />
-                        </span>
-                      </div>
-                      <p className="text-xs text-amber-200/70 mt-1 leading-relaxed">
-                        Play wild NLH variants: 2nd Best, Win the Button, Deuces Wild, plus More Cards, Bomb Pots, Extra Information, Mandatory Action, and All-In or Fold games!
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (degenCategory) { setDegenCategory(null); return; }
-                    setShowDegenSubmenu(false);
-                  }}
-                  className="text-xs text-amber-400 hover:text-amber-300 mb-2 font-semibold flex items-center gap-1 cursor-pointer"
-                >
-                  ← {degenCategory ? 'Back to Degen Variants' : 'Back to Modes'}
-                </button>
-                {degenCategory ? (
-                  degenCategories.filter((c) => c.key === degenCategory).map((cat) => cat.variants.map((v) => (
+                )))
+              ) : (
+                <>
+                  {degenVariants.map((v) => (
                     <div
                       key={v.key}
                       onClick={() => handleLaunchDegen(v.key)}
@@ -1028,62 +1213,41 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
                           {v.title}
                         </span>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-950 border border-amber-500/40 text-amber-300 uppercase">
-                          {cat.title}
+                          NLH Variant
                         </span>
                       </div>
-                      <p className="text-xs text-slate-400 mt-1 leading-relaxed">{v.desc}</p>
+                      <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                        {v.desc}
+                      </p>
                     </div>
-                  )))
-                ) : (
-                  <>
-                    {degenVariants.map((v) => (
-                      <div
-                        key={v.key}
-                        onClick={() => handleLaunchDegen(v.key)}
-                        className="p-3.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 hover:border-amber-500/60 transition-all cursor-pointer group"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-bold text-white group-hover:text-amber-300 flex items-center gap-2">
-                            <Zap size={14} className="text-amber-400" />
-                            {v.title}
-                          </span>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-950 border border-amber-500/40 text-amber-300 uppercase">
-                            NLH Variant
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                          {v.desc}
-                        </p>
+                  ))}
+                  {degenCategories.map((cat) => (
+                    <div
+                      key={cat.key}
+                      data-testid={`degen-cat-${cat.key}`}
+                      onClick={() => setDegenCategory(cat.key)}
+                      className="p-3.5 rounded-xl bg-amber-950/40 hover:bg-amber-900/50 border border-amber-600/50 hover:border-amber-400 transition-all cursor-pointer group"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-bold text-amber-200 group-hover:text-amber-100 flex items-center gap-2">
+                          <Layers size={14} className="text-amber-300" />
+                          {cat.title}
+                        </span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200 uppercase flex items-center gap-1">
+                          {cat.variants.length} Games <ChevronRight size={10} />
+                        </span>
                       </div>
-                    ))}
-                    {degenCategories.map((cat) => (
-                      <div
-                        key={cat.key}
-                        data-testid={`degen-cat-${cat.key}`}
-                        onClick={() => setDegenCategory(cat.key)}
-                        className="p-3.5 rounded-xl bg-amber-950/40 hover:bg-amber-900/50 border border-amber-600/50 hover:border-amber-400 transition-all cursor-pointer group"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-bold text-amber-200 group-hover:text-amber-100 flex items-center gap-2">
-                            <Layers size={14} className="text-amber-300" />
-                            {cat.title}
-                          </span>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200 uppercase flex items-center gap-1">
-                            {cat.variants.length} Games <ChevronRight size={10} />
-                          </span>
-                        </div>
-                        <p className="text-xs text-amber-200/70 mt-1 leading-relaxed">{cat.desc}</p>
-                      </div>
-                    ))}
-                  </>
-                )}
-              </div>
-            )}
+                      <p className="text-xs text-amber-200/70 mt-1 leading-relaxed">{cat.desc}</p>
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
 
             <div className="mt-5 pt-4 border-t border-slate-800 flex justify-end">
               <button
                 type="button"
-                onClick={() => { setShowModeModal(false); setShowDegenSubmenu(false); setShowGoVariants(false); setDegenCategory(null); }}
+                onClick={() => { setShowDegenModal(false); setDegenCategory(null); }}
                 className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 cursor-pointer"
               >
                 Cancel
@@ -1101,16 +1265,18 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
         onStartNewTournament={() => navigate('/director?new=true')}
       />
 
-      {/* Completed Session View Modal */}
+      {/* Completed Game View Modal */}
       {viewingCompleted && (
         <CompletedSessionModal
-          session={viewingCompleted}
+          session={viewingCompleted.session || viewingCompleted}
+          initialView={viewingCompleted.initialView || 'hands'}
           onClose={() => setViewingCompleted(null)}
           onDelete={(id) => {
+            const target = viewingCompleted.session || viewingCompleted;
             setPendingConfirm({
-              title: 'Delete completed session?',
-              message: `"${viewingCompleted?.sessionName || 'This session'}" and its hand history will be permanently deleted.`,
-              confirmLabel: 'Delete session',
+              title: 'Delete completed game?',
+              message: `"${target?.sessionName || 'This game'}" and its hand history will be permanently deleted.`,
+              confirmLabel: 'Delete game',
               onConfirm: () => deleteCompletedSession(id),
             });
             setViewingCompleted(null);
@@ -1131,7 +1297,11 @@ export default function StartScreen({ onNewSession, onResumeSession, savedGuestS
       )}
 
       {viewingBotsSession && (
-        <BotsSessionModal session={viewingBotsSession} onClose={() => setViewingBotsSession(null)} />
+        <BotsSessionModal
+          session={viewingBotsSession.session || viewingBotsSession}
+          initialView={viewingBotsSession.initialView || 'stats'}
+          onClose={() => setViewingBotsSession(null)}
+        />
       )}
 
       {/* Shared confirmation for destructive actions */}

@@ -1,7 +1,19 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Grid3x3 } from 'lucide-react';
-import { parseCards, variantRanks, effectiveHoleSize, SUIT_SYMBOL, rankDisplay } from '@/lib/poker';
+import { Grid3x3, Camera } from 'lucide-react';
+import {
+  parseCards,
+  variantRanks,
+  effectiveHoleSize,
+  SUIT_SYMBOL,
+  rankDisplay,
+  isIndianPokerVariant,
+  normalizeIndianPokerConfig,
+  indianPokerRankDisplay,
+  INDIAN_POKER_SHORT_20_RANKS,
+  INDIAN_POKER_SHORT_20_SUITS,
+} from '@/lib/poker';
 import StartingGridModal from './StartingGridModal';
+import ScanBoardModal from './ScanBoardModal';
 import { parseSpokenCards, supportsSuitedRuns } from '@/lib/spokenCards';
 
 const SUIT_INFO = {
@@ -14,16 +26,29 @@ const SUIT_INFO = {
 // Short deck has no 2-5, so those ranks are not offered at all.
 const ranksForVariant = (v) => [...variantRanks(v)].reverse();
 
-export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleChange }) {
+export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleChange, onSetBoardCards }) {
+  const [scanOpen, setScanOpen] = useState(false);
   const variant = hand.variant || 'nlh';
   const street = hand?.street || 'preflop';
+  const isIndianPoker = isIndianPokerVariant(variant);
+  const ipCfg = useMemo(
+    () => (isIndianPoker ? normalizeIndianPokerConfig(hand?.indianPokerConfig) : null),
+    [isIndianPoker, hand?.indianPokerConfig]
+  );
+  const hasSuitTiebreaker = isIndianPoker && ipCfg?.deckType === 'standard_52' && ipCfg?.tieBreaker === 'suit_rank';
+  const isRankOnly = isIndianPoker && !hasSuitTiebreaker;
   const canUseStartingGrid =
     variant === 'nlh' ||
     variant === 'holdem' ||
     variant === 'short_deck' ||
     variant === 'pineapple' ||
     (variant === 'crazy_pineapple' && ['flop', 'turn', 'river'].includes(street));
-  const RANKS = useMemo(() => ranksForVariant(variant), [variant]);
+  const RANKS = useMemo(() => {
+    if (isIndianPoker && ipCfg?.deckType === 'short_20') {
+      return [...INDIAN_POKER_SHORT_20_RANKS].reverse();
+    }
+    return ranksForVariant(variant);
+  }, [variant, isIndianPoker, ipCfg?.deckType]);
   const holeSize = effectiveHoleSize(hand);
   const [text, setText] = useState({});
   const [activeSlot, setActiveSlot] = useState(null); // { pid, idx }
@@ -73,21 +98,30 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
 
   const usedCardsSet = useMemo(() => {
     const set = new Set();
+    if (isRankOnly) return set;
     // Community cards on all boards
     (hand.communityCards || []).forEach((c) => { if (c && !c.hidden) set.add(c.rank + c.suit); });
     (hand.boardB || []).forEach((c) => { if (c && !c.hidden) set.add(c.rank + c.suit); });
     (hand.boardC || []).forEach((c) => { if (c && !c.hidden) set.add(c.rank + c.suit); });
     // Player hole cards
-    displayPlayers.forEach((p) => {
+    allPlayers.forEach((p) => {
       const cards = holeCards[p.id] || [];
       cards.forEach((c) => { if (c) set.add(c.rank + c.suit); });
     });
     return set;
-  }, [hand.communityCards, hand.boardB, hand.boardC, displayPlayers, holeCards]);
+  }, [hand.communityCards, hand.boardB, hand.boardC, isRankOnly, allPlayers, holeCards]);
 
   const onText = (pid, val) => {
     setText((prev) => ({ ...prev, [pid]: val }));
-    const { cards, error: perr } = parseCards(val, variantRanks(variant));
+    const parseOpts = isIndianPoker && ipCfg
+      ? {
+          allowJokers: ipCfg.jokers !== 'off',
+          oneAsAce: ipCfg.deckType === 'short_20',
+          allowRankOnly: isRankOnly,
+          allowedSuits: (!isRankOnly && ipCfg.deckType === 'short_20') ? INDIAN_POKER_SHORT_20_SUITS : undefined,
+        }
+      : undefined;
+    const { cards, error: perr } = parseCards(val, variantRanks(variant, ipCfg), parseOpts);
     if (perr && val.trim().length > 0) {
       setError(perr);
     } else {
@@ -174,7 +208,7 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
       setVoiceMsg("No card caught — say e.g. 'ace of spades, king of diamonds' or 'queen ten of diamonds'");
       return;
     }
-    const allowed = variantRanks(variant);
+    const allowed = variantRanks(variant, ipCfg);
     const used = new Set(usedCardsSet);
     const targetPid = voiceTargetPidRef.current;
     // Targeted mode: a player's own mic button — cards land on THAT player
@@ -186,11 +220,11 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
       const skipped = [];
       for (const cardStr of cards) {
         const rank = cardStr[0];
-        const suit = cardStr[1];
+        const suit = isRankOnly ? '' : cardStr[1];
         const idx = arr.findIndex((x, xi) => xi < holeSize && !x);
-        if (!allowed.includes(rank) || used.has(cardStr) || idx < 0) { skipped.push(cardStr); continue; }
+        if (!allowed.includes(rank) || (!isRankOnly && used.has(cardStr)) || idx < 0) { skipped.push(cardStr); continue; }
         arr[idx] = { rank, suit };
-        used.add(cardStr);
+        if (!isRankOnly) used.add(cardStr);
         added += 1;
       }
       if (!added) {
@@ -230,10 +264,10 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
     const changed = new Set();
     for (const cardStr of cards) {
       const rank = cardStr[0];
-      const suit = cardStr[1];
-      if (!allowed.includes(rank) || used.has(cardStr) || !cursor) { skipped.push(cardStr); continue; }
+      const suit = isRankOnly ? '' : cardStr[1];
+      if (!allowed.includes(rank) || (!isRankOnly && used.has(cardStr)) || !cursor) { skipped.push(cardStr); continue; }
       nextHole[cursor.pid][cursor.idx] = { rank, suit };
-      used.add(cardStr);
+      if (!isRankOnly) used.add(cardStr);
       changed.add(cursor.pid);
       added += 1;
       cursor = findSlot(cursor.pid);
@@ -328,19 +362,36 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
   }, []);
 
   const activePlayer = displayPlayers.find((p) => p.id === activeSlot?.pid);
-  const placeholder = 'e.g. ' + ['As', 'Kd', 'Qh', '2c', '3s', '4d'].slice(0, Math.max(2, holeSize)).join(' ');
+  const placeholder = isIndianPoker
+    ? (isRankOnly
+        ? (ipCfg?.deckType === 'short_20' ? 'e.g. 10 or 1' : 'e.g. A or K')
+        : 'e.g. As')
+    : ('e.g. ' + ['As', 'Kd', 'Qh', '2c', '3s', '4d'].slice(0, Math.max(2, holeSize)).join(' '));
 
   return (
     <div className="rounded-xl border border-[#2a2f37] bg-[#1e2227] p-4 shadow-lg space-y-3">
       <div className="flex items-center justify-between border-b border-slate-800 pb-2.5 flex-wrap gap-2">
         <div>
           <div className="text-sm font-bold text-white flex items-center gap-2">
-            <span>Showdown Hole Cards</span>
-            <span className="text-xs text-amber-300 font-mono font-normal">({holeSize} per player)</span>
+            <span>{isIndianPoker ? 'Forehead Cards' : 'Showdown Hole Cards'}</span>
+            <span className="text-xs text-amber-300 font-mono font-normal">
+              {isIndianPoker ? '(1 outward per player)' : `(${holeSize} per player)`}
+            </span>
           </div>
-          <div className="text-[11px] text-slate-400">Click slots or type text cards (e.g. {placeholder})</div>
+          <div className="text-[11px] text-slate-400">
+            Click slots or type text cards ({placeholder})
+          </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setScanOpen(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold transition-all cursor-pointer border bg-amber-950/50 hover:bg-amber-900/50 text-amber-300 border-amber-500/50 whitespace-nowrap"
+            title="Take or upload a photo of the board and visible hole cards"
+          >
+            <Camera size={13} />
+            {isIndianPoker ? 'Scan Cards' : 'Scan Board'}
+          </button>
           <button
             type="button"
             onClick={() => { if (voiceOn) { voiceTargetPidRef.current = null; setVoiceTargetPid(null); } setVoiceOn((v) => !v); }}
@@ -422,7 +473,7 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
                     {Array.from({ length: holeSize }, (_, k) => {
                       const c = cards[k];
                       const isCurrent = activeSlot?.pid === p.id && activeSlot?.idx === k;
-                      const isHeart = c && c.suit === 'h';
+                      const isHeart = c && (c.suit === 'h' || c.suit === 'r');
                       const isDiamond = c && c.suit === 'd';
                       const isClub = c && c.suit === 'c';
                       const cardColor = isHeart
@@ -448,12 +499,14 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
                         >
                           {c ? (
                             <>
-                              <span className={`leading-none text-xs font-black font-bold ${cardColor}`}>
-                                <strong className="font-bold">{rankDisplay(c.rank)}</strong>
+                              <span className={`leading-none ${c.suit ? 'text-xs' : 'text-sm'} font-black font-bold ${cardColor}`}>
+                                <strong className="font-bold">{isIndianPoker ? indianPokerRankDisplay(c.rank, ipCfg) : rankDisplay(c.rank)}</strong>
                               </span>
-                              <span className={`leading-none text-xs font-bold ${cardColor}`}>
-                                {SUIT_SYMBOL[c.suit]}
-                              </span>
+                              {c.suit ? (
+                                <span className={`leading-none text-xs font-bold ${cardColor}`}>
+                                  {SUIT_SYMBOL[c.suit]}
+                                </span>
+                              ) : null}
                               <span
                                 role="button"
                                 tabIndex={0}
@@ -510,38 +563,99 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
                   {activePlayer ? `${activePlayer.name} (Card ${(activeSlot?.idx ?? 0) + 1})` : 'Select a card slot above'}
                 </span>
               </span>
-              <span className="text-[10px] text-slate-500">Tap a card</span>
+              <span className="text-[10px] text-slate-500">{isRankOnly ? 'Tap a rank (duplicates allowed)' : 'Tap a card'}</span>
             </div>
 
-            {/* Full 52-card grid: one tap picks rank+suit together */}
-            <div className="space-y-1.5">
-              {Object.entries(SUIT_INFO).map(([suitKey, info]) => {
-                const activeCard = activeSlot ? (holeCards[activeSlot.pid] || [])[activeSlot.idx] : null;
-                return (
-                  <div key={suitKey} className="flex items-center gap-1.5">
-                    <span className={`w-4 shrink-0 text-center text-sm font-black ${info.color}`}>{info.symbol}</span>
-                    <div className="grid gap-1 flex-1" style={{ gridTemplateColumns: `repeat(${RANKS.length}, minmax(0, 1fr))` }}>
-                      {RANKS.map((r) => {
-                        const cardKey = r + suitKey;
-                        const isCurrentActiveCard = activeCard && activeCard.rank === r && activeCard.suit === suitKey;
-                        const isUsed = usedCardsSet.has(cardKey) && !isCurrentActiveCard;
+            {/* Card grid: rank-only in Indian Poker without suit tiebreaker, otherwise rank+suit */}
+            {isRankOnly ? (
+              <div className="space-y-1.5">
+                <div className={`grid ${RANKS.length <= 10 ? 'grid-cols-5 sm:grid-cols-10' : 'grid-cols-7 sm:grid-cols-[repeat(13,minmax(0,1fr))]'} gap-1.5`}>
+                  {RANKS.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      disabled={!activeSlot}
+                      onClick={() => handlePickCard(r, '')}
+                      className="py-2 rounded-md font-black text-xs transition-all cursor-pointer border disabled:opacity-25 disabled:cursor-not-allowed hover:brightness-125 bg-slate-800 border-slate-600 text-white"
+                    >
+                      {indianPokerRankDisplay(r, ipCfg)}
+                    </button>
+                  ))}
+                </div>
+                {ipCfg?.jokers !== 'off' && (
+                  <div className="pt-1 border-t border-slate-800/80">
+                    <button
+                      type="button"
+                      disabled={!activeSlot}
+                      onClick={() => handlePickCard('JK', '')}
+                      className="w-full py-1.5 rounded-md font-black text-xs transition-all cursor-pointer border disabled:opacity-25 disabled:cursor-not-allowed hover:brightness-125 bg-amber-950/70 border-amber-500/60 text-amber-300"
+                    >
+                      Joker ({ipCfg.jokers === 'highest' ? 'Highest' : 'Lowest (0)'})
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {Object.entries(SUIT_INFO)
+                  .filter(([suitKey]) => !(isIndianPoker && ipCfg?.deckType === 'short_20') || INDIAN_POKER_SHORT_20_SUITS.includes(suitKey))
+                  .map(([suitKey, info]) => {
+                    const activeCard = activeSlot ? (holeCards[activeSlot.pid] || [])[activeSlot.idx] : null;
+                    const rowLabel = isIndianPoker && ipCfg?.deckType === 'short_20'
+                      ? (suitKey === 's' ? 'S1' : 'S2')
+                      : info.symbol;
+                    return (
+                      <div key={suitKey} className="flex items-center gap-1.5">
+                        <span className={`w-4 shrink-0 text-center text-xs font-black ${info.color}`}>{rowLabel}</span>
+                        <div className="grid gap-1 flex-1" style={{ gridTemplateColumns: `repeat(${RANKS.length}, minmax(0, 1fr))` }}>
+                          {RANKS.map((r) => {
+                            const cardKey = r + suitKey;
+                            const isCurrentActiveCard = activeCard && activeCard.rank === r && activeCard.suit === suitKey;
+                            const isUsed = usedCardsSet.has(cardKey) && !isCurrentActiveCard;
+                            return (
+                              <button
+                                key={r}
+                                type="button"
+                                disabled={!activeSlot || isUsed}
+                                onClick={() => handlePickCard(r, suitKey)}
+                                className={`py-1.5 rounded-md font-black text-xs transition-all cursor-pointer border disabled:opacity-25 disabled:cursor-not-allowed hover:brightness-125 ${info.bg} ${info.color}`}
+                              >
+                                {isIndianPoker ? indianPokerRankDisplay(r, ipCfg) : (r === 'T' ? '10' : r)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                {isIndianPoker && ipCfg?.jokers !== 'off' && (
+                  <div className="flex items-center gap-1.5 pt-1 border-t border-slate-800/80">
+                    <span className="w-4 shrink-0 text-center text-[10px] font-black text-amber-300">JK</span>
+                    <div className="grid grid-cols-2 gap-1.5 flex-1">
+                      {[
+                        { suit: 'r', label: 'Joker ★ (Red)', cls: 'bg-rose-950/80 border-rose-700/80 text-rose-400' },
+                        { suit: 'b', label: 'Joker ☆ (Black)', cls: 'bg-slate-800 border-slate-600 text-slate-200' },
+                      ].map((jk) => {
+                        const activeCard = activeSlot ? (holeCards[activeSlot.pid] || [])[activeSlot.idx] : null;
+                        const isCurr = activeCard && activeCard.rank === 'JK' && activeCard.suit === jk.suit;
+                        const isUsed = usedCardsSet.has('JK' + jk.suit) && !isCurr;
                         return (
                           <button
-                            key={r}
+                            key={jk.suit}
                             type="button"
                             disabled={!activeSlot || isUsed}
-                            onClick={() => handlePickCard(r, suitKey)}
-                            className={`py-1.5 rounded-md font-black text-xs transition-all cursor-pointer border disabled:opacity-25 disabled:cursor-not-allowed hover:brightness-125 ${info.bg} ${info.color}`}
+                            onClick={() => handlePickCard('JK', jk.suit)}
+                            className={`py-1.5 rounded-md font-black text-xs transition-all cursor-pointer border disabled:opacity-25 disabled:cursor-not-allowed hover:brightness-125 ${jk.cls}`}
                           >
-                            {r === 'T' ? '10' : r}
+                            {jk.label}
                           </button>
                         );
                       })}
                     </div>
                   </div>
-                );
-              })}
-            </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -558,6 +672,14 @@ export default function AllInEquity({ hand, nonFolded, holeCards = {}, onHoleCha
             onAssignCards={handleAssignFromGrid}
           />
         )}
+        <ScanBoardModal
+          open={scanOpen}
+          onClose={() => setScanOpen(false)}
+          hand={hand}
+          nonFolded={nonFolded}
+          onApplyBoard={onSetBoardCards}
+          onApplyHoleCards={onHoleChange}
+        />
       </div>
   );
 }

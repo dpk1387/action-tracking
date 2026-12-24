@@ -40,6 +40,19 @@ Folded hands stay exposed for the rest of the hand. Those dead cards are removed
 ### Pirate Poker
 Before the first preflop action you enter each active player's two cards and choose one per player to expose for the rest of the hand.
 
+### Indian Poker
+Single-card forehead betting game (no community board) played in **Action Tracker**:
+1. **Ante**: Every player posts the agreed ante (`>= 0`). Cash setup collects only the **Ante** amount (blinds, ante structure, and straddle settings are removed); tournament schedules use ante-only levels.
+2. **Deal & Forehead Lift**: Each player receives 1 card face down and holds it outward on their forehead (visible to opponents, hidden from themselves).
+3. **Betting Round**: Single clockwise betting round (`Check`, `Bet`, `Call`, `Raise`, `Fold`), resolving straight to showdown once betting completes.
+4. **Showdown**: Highest card wins the pot (`Split Pot` evenly by default on ties).
+
+Four custom rule mechanics live inside **Advanced Settings**:
+- **Deck & Jokers**: **Standard 52-Card** (2–Ace high) vs. **20-Card Short Deck** (two sets of `1–10`, `Ace = 1` low); **Jokers** (`Off`, `Highest Card`, or `Lowest Card (0)`). Card entry uses ranks only (allowing duplicate entries across players) unless **Suit Ranking** is enabled.
+- **Top-Card Fold Penalty**: Optional penalty (`Multiplier of Ante` or `Fixed Chip Count`) when folding the top card in play (Ace, 10 in Short 20, or Joker if Jokers = Highest), either **Roll Over to Next Pot** or **Direct to Remaining Players**.
+- **Tie-Breaker Resolution**: **Split Pot** (default), **Roll-Over Pot** (carries tied pot into next hand), or **Suit Ranking** (`Spades > Hearts > Diamonds > Clubs`, unavailable in 20-Card Short Deck).
+- **Heads-Up Adjustments**: Optional **Heads-Up Auto-Switch** when starting with or dropping to 2 players: switches forced bets to **Button Blind** (dealer posts `1x ante`, non-dealer acts first for free) and switches fold penalty payouts to **Direct to Opponent**.
+
 ## Mandatory action
 
 ### Mandatory 3-Bet

@@ -1,22 +1,26 @@
-import React, { useState } from 'react';
-import { X, Trash2, FileSpreadsheet, Calendar, Spade, Trophy, Download, Activity } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { X, Trash2, FileSpreadsheet, Calendar, Spade, Trophy, Download, Activity, Sparkles } from 'lucide-react';
 import HandHistoryCard from '@/components/poker/HandHistoryCard';
 import HandReplayerModal from '@/components/poker/HandReplayerModal';
 import LeakAnalyticsPanel from '@/components/poker/LeakAnalyticsPanel';
 import { exportHandsToGoogleSheet, exportHandsToCSV, exportHandsToXlsx } from '@/lib/googleSheetsExport';
 import { downloadPokerStarsTxt } from '@/lib/pokerStarsExport';
 
-export default function CompletedSessionModal({ session, onClose, onDelete }) {
+export default function CompletedSessionModal({ session, initialView = 'hands', onClose, onDelete }) {
   const [exporting, setExporting] = useState(false);
   const [exportResult, setExportResult] = useState(null);
   const [exportError, setExportError] = useState('');
   const [replayState, setReplayState] = useState(null);
-  const [showLeaks, setShowLeaks] = useState(false);
+  const [activeView, setActiveView] = useState(initialView || 'hands');
+
+  useEffect(() => {
+    setActiveView(initialView || 'hands');
+  }, [initialView, session?.id]);
 
   if (!session) return null;
 
   const hands = session.hands || [];
-  const sessionTitle = session.sessionName || session.title || 'Completed Session';
+  const sessionTitle = session.sessionName || session.title || 'Completed Game';
   const completedDate = session.completedAt ? new Date(session.completedAt).toLocaleString() : '';
 
   const handleExport = async () => {
@@ -112,17 +116,39 @@ export default function CompletedSessionModal({ session, onClose, onDelete }) {
         {/* Toolbar */}
         <div className="px-5 py-3 border-b border-slate-800/80 bg-[#12151c] flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowLeaks((v) => !v)}
-              disabled={hands.length === 0}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shadow disabled:opacity-40 ${
-                showLeaks ? 'bg-emerald-600 text-white' : 'bg-[#1f2630] hover:bg-[#2a3340] border border-slate-700 text-emerald-300'
-              }`}
-            >
-              <Activity size={14} />
-              {showLeaks ? 'View Hands' : 'Leak Finder'}
-            </button>
+            <div className="inline-flex items-center gap-1 rounded-xl bg-[#0b0e14] p-0.5 border border-slate-800">
+              <button
+                type="button"
+                onClick={() => setActiveView('hands')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                  activeView === 'hands' ? 'bg-slate-700 text-white shadow' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Hands
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('leaks')}
+                disabled={hands.length === 0}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40 ${
+                  activeView === 'leaks' ? 'bg-emerald-600 text-white shadow' : 'text-emerald-300 hover:text-white'
+                }`}
+              >
+                <Activity size={13} />
+                Leak Finder
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('coach')}
+                disabled={hands.length === 0}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40 ${
+                  activeView === 'coach' ? 'bg-amber-500 text-black shadow' : 'text-amber-300 hover:text-white'
+                }`}
+              >
+                <Sparkles size={13} />
+                AI Coach
+              </button>
+            </div>
             <button
               onClick={handleExportTxt}
               disabled={hands.length === 0}
@@ -162,14 +188,14 @@ export default function CompletedSessionModal({ session, onClose, onDelete }) {
           {onDelete && (
             <button
               onClick={() => {
-                if (window.confirm('Are you sure you want to delete this completed session?')) {
+                if (window.confirm('Are you sure you want to delete this completed game?')) {
                   onDelete(session.id);
                   onClose();
                 }
               }}
               className="px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/80 border border-rose-800/40 text-rose-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              <Trash2 size={14} /> Delete Session
+              <Trash2 size={14} /> Delete Game
             </button>
           )}
         </div>
@@ -200,10 +226,15 @@ export default function CompletedSessionModal({ session, onClose, onDelete }) {
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           {hands.length === 0 ? (
             <div className="text-center py-12 text-slate-500 text-sm">
-              No hands were recorded for this completed session.
+              No hands were recorded for this completed game.
             </div>
-          ) : showLeaks ? (
-            <LeakAnalyticsPanel clubHands={hands} title={`${sessionTitle} — Leak Finder`} />
+          ) : activeView === 'leaks' || activeView === 'coach' ? (
+            <LeakAnalyticsPanel
+              clubHands={hands}
+              title={sessionTitle}
+              initialTab={activeView === 'coach' ? 'coach' : 'leaks'}
+              scopeOnly
+            />
           ) : (
             hands.map((h, i) => (
               <HandHistoryCard

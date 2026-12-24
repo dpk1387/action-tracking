@@ -43,7 +43,9 @@ export default function VerifyTableTotalModal({ hand, onApplyStacks, onClose }) 
     const pending = hand.pendingPlayers || [];
     const stacksSum = players.reduce((s, p) => s + (Number(p?.stack) || 0), 0);
     const pendingSum = pending.reduce((s, p) => s + (Number(p?.stack) || 0), 0);
-    const inPot = hand.phase === 'awarded' ? 0 : (Number(potTotal(hand)) || 0);
+    const inPot = hand.phase === 'awarded'
+      ? (Number(hand.nextRollOverPot) || 0)
+      : ((Number(potTotal(hand)) || 0) + (Number(hand.pendingPenaltyRollover) || 0));
     const trackedTotal = Math.round((stacksSum + pendingSum + inPot) * 100) / 100;
 
     if (isCash) {
@@ -238,7 +240,7 @@ export default function VerifyTableTotalModal({ hand, onApplyStacks, onClose }) 
           )}
           {summary.inPot > 0 && (
             <div className="flex justify-between text-slate-300">
-              <span>Current pot (un-awarded)</span>
+              <span>{hand.phase === 'awarded' ? 'Roll-over pot (carried to next hand)' : 'Current pot (un-awarded)'}</span>
               <span className="font-mono">{fmt(summary.inPot)}</span>
             </div>
           )}

@@ -1,7 +1,8 @@
 import React from 'react';
 import { Settings, X, ShieldCheck, Sparkles } from 'lucide-react';
-import { TABLE_THEMES, DECK_STYLES, deckSuitColorClass } from '@/lib/tableAppearance';
+import { DECK_STYLES, deckSuitColorClass } from '@/lib/tableAppearance';
 import { ThemeToggleButton } from '@/lib/ThemeContext';
+import TableThemePicker from '@/components/poker/TableThemePicker';
 
 const shell = 'fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4';
 const card = 'bg-[#181d24] border border-slate-700/80 rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl animate-fade-in';
@@ -233,34 +234,14 @@ export default function SettingsModal({
         {/* Table Felt Theme Picker */}
         <div className={`${rowBorder} flex-col items-stretch gap-2`}>
           <div>
-            <div className="font-bold text-white">Table Theme</div>
-            <div className="text-[11px] text-slate-400">Pick a felt &amp; rail finish for the live table</div>
+            <div className="font-bold text-white">Table Felt Color</div>
+            <div className="text-[11px] text-slate-400">Pick a felt &amp; rail finish across all tables</div>
           </div>
-          <div className="grid grid-cols-5 gap-1.5">
-            {TABLE_THEMES.map((t) => {
-              const selected = activeTheme === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => onUpdateSettings({ tableTheme: t.id })}
-                  className={`flex flex-col items-center gap-1 rounded-xl p-1.5 border cursor-pointer transition-all ${
-                    selected
-                      ? 'border-amber-400 bg-amber-500/10 ring-1 ring-amber-400/50'
-                      : 'border-slate-700/80 bg-[#12161c] hover:border-slate-500'
-                  }`}
-                >
-                  <span
-                    className="w-full h-6 rounded-md border"
-                    style={{ background: t.swatch, borderColor: t.railBorder }}
-                  />
-                  <span className={`text-[9px] font-semibold truncate w-full text-center ${selected ? 'text-amber-300' : 'text-slate-400'}`}>
-                    {t.label.replace('Royal ', '')}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          <TableThemePicker
+            variant="grid"
+            value={activeTheme}
+            onChange={(id) => onUpdateSettings({ tableTheme: id })}
+          />
         </div>
 
         {/* Card Deck Style Picker with Live Mini Preview */}

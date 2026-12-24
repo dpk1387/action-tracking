@@ -31,5 +31,5 @@
 - Tournament breaks and color-ups are skipped, and the action clock does not run during handoffs.
 
 ## Launching
-- **Start Poker → Multiplayer → GO Mode**, pick a variant, set seats (2–10) and cash or tournament, then **Save & Start Game**.
-- A session stays in the mode it was started in; start a new GO Mode session from **Start Poker → Multiplayer → GO Mode**.
+- Under **Multiplayer** on the home screen, select **GO Mode**, pick a variant, set seats (2–10) and cash or tournament, then **Save & Start Game**.
+- A session stays in the mode it was started in; start a new GO Mode session from **Multiplayer → GO Mode**.

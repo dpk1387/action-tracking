@@ -1,23 +1,26 @@
 # Interface Overview
 
-## Home screen
-- **Start Poker** — choose Action Tracker, **Multiplayer** (GO Mode or Private Club Tables), Degen Variants, or Play Bots.
-- **Tournament Director** — open the clock, or the tournament manager if events already exist.
-- **Calculators & Tools** — open poker math calculators, equity/Nash tools, setup utilities, and the **GTO Range Trainer**.
-- Tabs: **In Progress**, **Complete Sessions**, **Bot Sessions**, **Hand Histories**.
-- Signed-in users see cloud sessions synced to their account (and the greeting uses your first name); guests see local ones. Signing in saves data to your account (an owner-scoped cloud mirror of the local stores) instead of keeping it only in this browser.
+## Home screen (Four Clear Lanes)
+The home command center organizes every tool into four lanes plus top-bar links for **Bankroll**, **Docs**, and **Sign in / Sign out**:
+- **Live Table Host** — **Action Tracker** (cash & single-table tournaments), **Degen Variants** (14 standalone NLH variant rules), and **Director** (Tournament Director clock & payouts).
+- **Multiplayer** — **Multiplayer** (opens a picker for **Club Tables**, **MTTs**, and **Leagues**) and **GO Mode** (1-device deckless pass & play).
+- **Solo & Study** — **Play Bots** (custom bot profiles & leak play) and **Range Trainer** (GTO charts & drills).
+- **Bankroll & Tools** — **Bankroll & ROI** (cross-device profit curve & session syncing) and **Calculators** (`Calculators`, `Tools`, and `GTO` suite).
+- Saved-session tabs below: **In Progress**, **Complete Games**, and **Bot Games**.
+- Signed-in users see cloud sessions synced to their account (and the greeting uses your first name); guests see local ones. Signing in mirrors local stores to the cloud (owner-scoped to your account) so data follows you across browsers and devices.
 
 ## Action Tracker table
 Top toolbar:
 - **Undo** — step back through actions, street changes and card entries.
 - **Level and blinds** — current level, blinds and countdown in tournaments.
 - **Rebuy / Cash out** (cash) or **Pause / Resume** (tournaments).
-- **Hand history**, **Verify total** (reconcile table chips and edit miscounted stacks), **Settings**, **Full screen**, and the **Advanced** menu.
+- **Hand history**, **Verify total** (reconcile table chips and edit miscounted stacks), **Settings** (including the **Table Felt Theme Picker**), **Full screen**, and the **Advanced** menu.
 
-The **Advanced** menu holds Compact Mode, Share & TV, Variant & side games, Add player, Bomb pot, tournament controls (late reg, re-entry, rebuy/add-on, structure setup, clock controls, level jumps), End hand and End session. (There is no Temp Game menu item; Bomb Pot is the remaining one-off degen game — see [Managing Hands](../action-tracking/managing-hands.md).)
+The **Advanced** menu holds Compact Mode, Share & TV, Variant & side games, Add player, Bomb pot, tournament controls (late reg, re-entry, rebuy/add-on, structure setup, clock controls, level jumps), End hand and End session.
 
 Table:
 - Seats show name, position badge, stack, last action, and hole cards.
+- Pick from shared felt themes (**Classic Green**, **Casino Blue**, **Midnight Black**, **Emerald**, **Midnight Pine**, **WSOP Teal**, **Royal Navy**, **Burgundy**, **Crimson Red**, **Royal Purple**, **Espresso Gold**, **Obsidian**) in **Settings**, synced across Action Tracker, Play Bots, Private Club Tables, TV/Spectator views, and Hand Replayers.
 - The pot and street actions sit in the middle with the community cards; click any empty card slot to open the card picker.
 - In short deck player tags show **Ante** and **BTN** for posted antes, and the small-blind seat acts first preflop.
 

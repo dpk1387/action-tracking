@@ -8,6 +8,7 @@
 - **Stacks row** — the strip of every player's stack under the table.
 - **Stack units** — chips or big blinds.
 - **Suit colors** — 2-color or 4-color deck.
+- **Table Felt Theme** — Choose from 12 felt presets (**Classic Green**, **Casino Blue**, **Midnight Black**, **Emerald**, **Midnight Pine**, **WSOP Teal**, **Royal Navy**, **Burgundy**, **Crimson Red**, **Royal Purple**, **Espresso Gold**, **Obsidian**) plus Warm Stone Light Mode pairings; syncs live to TV View and hand replayers.
 - **Action display** — full street history or last action only.
 
 ## Saving and resuming

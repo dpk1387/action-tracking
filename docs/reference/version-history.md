@@ -1,6 +1,29 @@
 # Version History
 
-## 1.17.0 — 2026-12-21 — Advanced Side Pot Logic, Light Mode Redesign, & Club All-In Runout Polish
+## 1.18.0 — 2026-12-24 — AI Photo Scanner, Voice Batch Controls, Command Center & Club MTT Custom Payouts
+- **AI Board & Hand Photo Scanner**:
+  - Snap or upload a table photo (`/api/scan-board` powered by Gemini `gemini-helium`) to automatically detect community board cards and visible player hole cards with player seat assignment and live in-app camera viewfinder support.
+- **Voice Batch & Skipping Commands**:
+  - Expanded voice control with time-saving multi-player skipping commands (*"Folds to [seat/position/name]"*, *"Limps to / Checks to [seat/position/name]"*, *"Check around"*, and *"Fold around"*).
+- **Session Persistence & Felt Chip Polish**:
+  - Added recursive `undefined` sanitization for Firestore completed session saves and ensured high-visibility golden felt bet chips remain visible through showdown and all-in awards.
+- **Four-Lane Home Command Center**:
+  - Organized home into four lanes: **Live Table Host** (**Action Tracker**, standalone **Degen Variants**, and **Director**), **Multiplayer** (**Multiplayer** opening **Club Tables**, **MTTs**, and **Leagues**, paired with **GO Mode** 1-device pass & play), **Solo & Study** (**Play Bots** and **Range Trainer**), and **Bankroll & Tools** (**Bankroll & ROI** and **Calculators**).
+- **Private Club Tables, MTTs & Leagues**:
+  - **Club MTT Custom Payout Ladders**: Create or live-edit per-place payout percentages (with quick presets Top 2/3/4/5, Winner Take All, live dollar previews, and automatic 100% normalization) before any ITM cash-out.
+  - **All-In Runout Mode**: Hosts can switch between **Timed** (default `4s` per street, adjustable `2s–15s`) and **Manual** street-by-street control.
+  - **WebRTC Audio Resilience & Reactions**: Resilient audio-first WebRTC voice/video calls plus expanded floating table reactions and animated seat throwables (`🍅`, `🥚`, `🧻`, `🐟`, `🫏`, `🍾`, `💸`, `💐`, `☕`, `🧨`).
+  - **Club Leagues**: Season Elo ratings, Points + Elo / Pure Elo / Cash Profit scoring, automated MTT/room result imports, and season trophies.
+- **Table Felt Theme Picker**:
+  - Added 12 shared felt presets (**Classic Green**, **Casino Blue**, **Midnight Black**, **Emerald**, **Midnight Pine**, **WSOP Teal**, **Royal Navy**, **Burgundy**, **Crimson Red**, **Royal Purple**, **Espresso Gold**, **Obsidian**) with Warm Stone Light Mode pairings across Action Tracker, Club Tables, Bots, TV View, and Hand Replayers.
+- **GTO Range Trainer, Leak Finder & Equity**:
+  - **Built-in GTO Library**: Added **Heads-Up** and **9-Max** ranges alongside **6-Max**, with scenario and stack depth filters (**100 BB**, **50 BB**, **25 BB**).
+  - **Table-Size-Aware Leak Finder**: Benchmarks VPIP/PFR/3-Bet/ATS/C-Bet stats dynamically by actual active players dealt in (**HU**, **6-Max**, **9-Max**), and fixed deep-link navigation from automated leaks into **Range Trainer** review/quiz drills.
+  - **Guaranteed Chop Equity (`S`)**: Shows `S` instead of `0%` when an all-in hand is guaranteed to split the pot.
+- **Bankroll & ROI Profile**:
+  - Added unified `/bankroll` equity curve, alias matching, and cross-device sync across Live Games, Bot Sessions, Club MTTs, and manual entries.
+
+## 1.17.0 — 2026-12-21 — Advanced Side Pot Logic, Cash Buy-In Defaults, Mississippi Straddle & Hotkeys
 - **Precision Side Pot & Dead Ante Engine**:
   - Completely overhauled `computePots` and Club Multiplayer side-pot calculations. Dead antes (traditional ante, BBA, short-deck ante, bomb ante) are now tracked and placed directly into the Main Pot without creating phantom layers.
   - Side pots now slice strictly at non-folded all-in players' live chip caps (ignoring active partial blinds/limps from non-all-in players). Uncontested 1-player top slices are excluded from live display while still conserving chips at showdown.
@@ -8,21 +31,11 @@
   - All-in raises now appear yellow/amber **if and only if** the shover is the sole deepest stack still in the hand (ignoring folded players). If a covered or tied stack goes all-in over a raise, it correctly displays as red/rose.
 - **Warm Stone & Charcoal Ink Light Mode**:
   - Added a complete Light Mode theme (`.light` DOM sync, `#dad6cc` theme color) with warm matte table themes, high-contrast text, dark inverted `<kbd>` keyboard shortcut keycaps, and an Appearance toggle in Settings.
-- **Private Club Multiplayer Polish**:
+- **Private Club Cash Defaults, Priority Mississippi Straddle & Hotkeys**:
+  - **Cash Buy-In & Bomb Pot Defaults**: Cash tables now default minimum buy-in to **50 BB** and maximum buy-in to **250 BB** (scaling automatically with Big Blind edits). Cash Bomb Pots default to **By Choice (Manual)** timing and **PLO6 Double Board**.
+  - **Priority Mississippi Straddle**: 3-second preflop priority window awarded automatically by position priority (`BTN → CO → HJ → … → UTG → BB → SB`).
+  - **Multiplayer Keyboard Shortcuts**: Full live-table hotkeys (`F`, `C`, `M`, `S`, `R`, `+`/`-`, `P`, `Shift+A`).
   - **Custom All-In Runout Timing**: Host can configure all-in runout speed between **2 seconds and 15 seconds** per street.
-  - **Felt Pot Breakdown & Pre-Action Rules**: Live Main and Side 1/2 pot counts on the felt; strict pre-action rules (`Check/Fold` preflop on BB only, `Call` only when facing a bet and clears on raise, `Check` postflop when not facing a bet).
-  - **Cash & Bomb Pot Defaults**: 50 BB min / 250 BB max cash buy-in scaling and manual PLO6 Double Board bomb pot defaults.
-  - **Priority Mississippi Straddle**: 3-second preflop window awarded by position priority (`BTN → CO → HJ → … → UTG → BB → SB`).
-  - **Multiplayer Hotkeys**: Full live-table hotkeys (`F`, `C`, `M`, `S`, `R`, `+`/`-`, `P`, `Shift+A`).
-
-## 1.16.1 — 2026-12-21 — Private Club Cash Defaults, Priority Mississippi Straddle, & Multiplayer Hotkeys
-- **Cash Buy-In & Bomb Pot Defaults**:
-  - Cash tables now default minimum buy-in to **50 BB** and maximum buy-in to **250 BB** (automatically scaling as you edit the Big Blind before manually overriding).
-  - Cash Bomb Pots now default to **By Choice (Manual)** timing and **PLO6 Double Board** without locking a forced variant—the **Run Bomb Pot** dialog lets the host choose the variant, **Single / Double Board**, and ante every time.
-- **Priority Mississippi Straddle (3s Window)**:
-  - Any position can request a Mississippi straddle during the **3-second** preflop window, awarded automatically to the highest-priority requester (**BTN → CO → HJ → … → UTG → BB → SB**).
-- **Multiplayer Keyboard Shortcuts**:
-  - Added full live-table hotkeys: `F` (Fold), `C` (Check/Call), `M` (Min), `S` (Straddle), `R` (Raise chips box amount), `+`/`-` (`±1 BB` in chips box), `P` (Pot in Pot-Limit games), and `Shift+A` (All-In, disabled in Pot-Limit when max Pot is less than All-In).
 
 ## 1.16.0 — 2026-12-21 — Home & GTO Navigation, Replayer Polish, Nit Start Game, & Expanded Club Formats
 - **Home Screen & Navigation**:

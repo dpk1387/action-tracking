@@ -3,10 +3,11 @@
 Play Bots is solo practice against computer opponents in **No-Limit Hold'em (NLH)**, **Pot-Limit Omaha (PLO4)**, **Pot-Limit Omaha 5 (PLO5)**, and **Short Deck (6+)** from heads-up to 10-max.
 
 ## Launching
-**Start Poker → Play Bots**, or resume from the **Bot Sessions** tab.
+Under **Solo & Study** on the home screen, select **Play Bots**, or resume from the **Bot Games** tab.
 
 ## Setup
 - **Session name** (optional) — saved sessions default to `{Variant} {Table Size} {Difficulty} - {Rank}` (for example `NLH 6-max Medium - 1st/6`).
+- **Custom Bots** — Build custom bot opponents or import real player stats from saved Action Tracker, Bot, or Club hands into custom profiles.
 - **Difficulty**:
   - **Easy** — wide, position-blind mistakes, overvalued pairs/draws, and loose-passive or erratic sizing.
   - **Medium** (default) — position-aware, respects pot odds, c-bets dry boards, reads extreme HUD leaks after 20 hands.

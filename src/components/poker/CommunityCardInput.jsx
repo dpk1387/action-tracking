@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { Camera } from 'lucide-react';
 import { parseCards, variantRanks, bettingFrozen, SUIT_SYMBOL, SUIT_RED } from '@/lib/poker';
 import { parseSpokenCards, supportsSuitedRuns } from '@/lib/spokenCards';
+import ScanBoardModal from './ScanBoardModal';
 
 const SUIT_INFO = {
   s: { symbol: '♠', color: 'text-slate-200', bg: 'bg-slate-800 border-slate-600' },
@@ -12,7 +14,7 @@ const SUIT_INFO = {
 // Short deck has no 2-5, so those ranks are not offered at all (descending, as shown in the keypad).
 const ranksForVariant = (variant) => [...variantRanks(variant)].reverse();
 
-export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillBoard, holeCards = {}, onRunIt, onDealBoard, onEndHand, onSetBoardCards, embedded = false }) {
+export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillBoard, holeCards = {}, onHoleChange, onRunIt, onDealBoard, onEndHand, onSetBoardCards, embedded = false }) {
   const [textA, setTextA] = useState('');
   const [textB, setTextB] = useState('');
   const [textC, setTextC] = useState('');
@@ -22,6 +24,7 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
   const [liveSlot, setLiveSlot] = useState({ boardIdx: 1, slotIdx: 0 });
   const RANKS = React.useMemo(() => ranksForVariant(hand?.variant), [hand?.variant]);
   const [error, setError] = useState('');
+  const [scanOpen, setScanOpen] = useState(false);
   const [voiceCardsOn, setVoiceCardsOn] = useState(false);
   const [voiceCardMsg, setVoiceCardMsg] = useState('');
   const [voiceCardInterim, setVoiceCardInterim] = useState('');
@@ -405,7 +408,16 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
           <span className="text-slate-300 font-bold">
             Tap a card to add to <span className="text-amber-300 font-extrabold">{targetName}</span> <span className="text-slate-500 font-normal">(one tap per card)</span>
           </span>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+            <button
+              type="button"
+              onClick={() => setScanOpen(true)}
+              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded font-bold cursor-pointer border text-amber-300 bg-amber-950/50 border-amber-500/50 hover:bg-amber-900/50"
+              title="Take or upload a photo of the board (and any visible hole cards)"
+            >
+              <Camera size={11} />
+              Scan Board
+            </button>
             <button
               type="button"
               onClick={() => setVoiceCardsOn((v) => !v)}
@@ -1193,6 +1205,25 @@ export default function CommunityCardInput({ hand, onDeal, onDealHidden, onFillB
         )
       ) : null}
       {error && <div className="text-xs text-rose-400 mt-2">{error}</div>}
+      <ScanBoardModal
+        open={scanOpen}
+        onClose={() => setScanOpen(false)}
+        hand={hand}
+        nonFolded={(hand?.players || []).filter((p) => p.status !== 'folded')}
+        defaultBoardIndex={activeTarget === 'B' ? 2 : activeTarget === 'C' ? 3 : 1}
+        onApplyBoard={
+          onSetBoardCards
+            ? (boardIdx, cards) => {
+                setError('');
+                onSetBoardCards(boardIdx, cards);
+              }
+            : (boardIdx, cards) => {
+                if (onDealBoard) onDealBoard(boardIdx, cards);
+                else if (onDeal) onDeal(cards);
+              }
+        }
+        onApplyHoleCards={onHoleChange}
+      />
     </div>
   );
 }

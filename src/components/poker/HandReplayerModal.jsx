@@ -9,8 +9,15 @@ import {
   ChevronRight,
   Coins,
   Layers,
+  Share2,
+  Check,
+  Loader2,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { normalizeHandForReplay } from '@/lib/handAnalytics';
+import { shareHandClip } from '@/lib/shareHandClip';
+import { getTableTheme, useTableAppearance } from '@/lib/tableAppearance';
+import { useTheme } from '@/lib/ThemeContext';
 
 const SUIT_SYMBOLS = { S: '♠', H: '♥', D: '♦', C: '♣' };
 const SUIT_COLORS = {
@@ -67,6 +74,9 @@ function seatCoords(idx, total) {
 }
 
 export default function HandReplayerModal({ hand, hands = null, initialIndex = 0, onClose }) {
+  const { isLight } = useTheme();
+  const [tableAppearance] = useTableAppearance();
+  const feltTheme = useMemo(() => getTableTheme(tableAppearance.tableTheme, isLight), [tableAppearance.tableTheme, isLight]);
   const handList = useMemo(() => {
     if (Array.isArray(hands) && hands.length > 0) return hands;
     return hand ? [hand] : [];
@@ -80,6 +90,22 @@ export default function HandReplayerModal({ hand, hands = null, initialIndex = 0
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(1);
   const [unit, setUnit] = useState('chips'); // 'chips' | 'bb'
+  const [shareState, setShareState] = useState({ busy: false, path: null, copied: false, error: '' });
+
+  const handleShareClip = async () => {
+    if (!activeRawHand || shareState.busy) return;
+    setShareState({ busy: true, path: null, copied: false, error: '' });
+    try {
+      const res = await shareHandClip({ hand: activeRawHand });
+      if (!res.ok) {
+        setShareState({ busy: false, path: null, copied: false, error: res.error || 'Share failed' });
+      } else {
+        setShareState({ busy: false, path: res.path, copied: res.copied, error: '' });
+      }
+    } catch {
+      setShareState({ busy: false, path: null, copied: false, error: 'Share failed' });
+    }
+  };
 
   const frames = replay?.frames || [];
   const totalFrames = frames.length;
@@ -89,6 +115,7 @@ export default function HandReplayerModal({ hand, hands = null, initialIndex = 0
   useEffect(() => {
     setFrameIdx(0);
     setPlaying(true);
+    setShareState({ busy: false, path: null, copied: false, error: '' });
   }, [handIdx, activeRawHand]);
 
   // Playback loop
@@ -209,6 +236,27 @@ export default function HandReplayerModal({ hand, hands = null, initialIndex = 0
 
             <button
               type="button"
+              onClick={handleShareClip}
+              disabled={shareState.busy}
+              className="px-2.5 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 text-xs font-semibold text-sky-300 cursor-pointer flex items-center gap-1 disabled:opacity-60"
+              title="Share read-only hand clip link"
+            >
+              {shareState.busy ? <Loader2 size={12} className="animate-spin" /> : shareState.copied ? <Check size={12} /> : <Share2 size={12} />}
+              {shareState.copied ? 'Copied!' : 'Share'}
+            </button>
+
+            {shareState.path && (
+              <Link
+                to={shareState.path}
+                onClick={onClose}
+                className="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-mono text-sky-300"
+              >
+                Open Clip
+              </Link>
+            )}
+
+            <button
+              type="button"
               onClick={onClose}
               className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 cursor-pointer"
               aria-label="Close replayer"
@@ -221,7 +269,14 @@ export default function HandReplayerModal({ hand, hands = null, initialIndex = 0
         {/* Felt Table */}
         <div className="p-3 sm:p-5 overflow-y-auto space-y-3 flex-1">
           <div className="relative w-full h-[340px] sm:h-[400px] rounded-3xl bg-[#0b1017] border border-slate-800 overflow-hidden shadow-inner">
-            <div className="absolute inset-9 sm:inset-12 rounded-[999px] bg-gradient-to-b from-[#173629] to-[#0f241b] border-8 border-[#252c36] shadow-inner flex flex-col items-center justify-center p-4 text-center">
+            <div
+              className="absolute inset-9 sm:inset-12 rounded-[999px] border-8 flex flex-col items-center justify-center p-4 text-center transition-all duration-300"
+              style={{
+                background: feltTheme.outerBg,
+                borderColor: feltTheme.railBorder,
+                boxShadow: feltTheme.railShadow,
+              }}
+            >
               <div className="text-[11px] uppercase tracking-wider font-mono text-emerald-200/80 mb-1.5">
                 {frame.street} · Pot{' '}
                 <span className="font-bold text-amber-300 tabular-nums">

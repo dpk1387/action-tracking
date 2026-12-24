@@ -9,6 +9,7 @@ import {
   TrendingUp,
   TrendingDown,
   BarChart3,
+  Sparkles,
 } from 'lucide-react';
 import {
   collectSavedHandsFromStores,
@@ -16,6 +17,7 @@ import {
   analyzePlayerLeaks,
 } from '@/lib/handAnalytics';
 import HandReplayerModal from '@/components/poker/HandReplayerModal';
+import AiCoachPanel from '@/components/poker/AiCoachPanel';
 
 const SEVERITY_STYLES = {
   critical: {
@@ -58,6 +60,8 @@ export default function LeakAnalyticsPanel({
   clubHands = null,
   defaultHeroName = '',
   title = 'Automated Leak Finder & Analytics',
+  initialTab = 'leaks',
+  scopeOnly = false,
 }) {
   const navigate = useNavigate();
   const buckets = useMemo(() => collectSavedHandsFromStores(clubHands || []), [clubHands]);
@@ -65,16 +69,25 @@ export default function LeakAnalyticsPanel({
   const availableSources = useMemo(() => {
     const items = [];
     if (clubHands && clubHands.length > 0) {
-      items.push({ id: 'club', label: `Club Table (${clubHands.length})` });
+      items.push({
+        id: 'club',
+        label: scopeOnly ? `This Game (${clubHands.length})` : `Club Table (${clubHands.length})`,
+      });
     }
-    items.push({ id: 'all', label: `All Saved (${buckets.all.length})` });
-    if (buckets.histories.length) items.push({ id: 'histories', label: `Histories (${buckets.histories.length})` });
-    if (buckets.completed.length) items.push({ id: 'completed', label: `Sessions (${buckets.completed.length})` });
-    if (buckets.bots.length) items.push({ id: 'bots', label: `Play Bots (${buckets.bots.length})` });
+    if (!scopeOnly || !(clubHands && clubHands.length > 0)) {
+      items.push({ id: 'all', label: `All Saved (${buckets.all.length})` });
+      if (buckets.histories.length) items.push({ id: 'histories', label: `Histories (${buckets.histories.length})` });
+      if (buckets.completed.length) items.push({ id: 'completed', label: `Complete Games (${buckets.completed.length})` });
+      if (buckets.bots.length) items.push({ id: 'bots', label: `Bot Games (${buckets.bots.length})` });
+    }
     return items;
-  }, [buckets, clubHands]);
+  }, [buckets, clubHands, scopeOnly]);
 
   const [sourceId, setSourceId] = useState(() => (clubHands?.length ? 'club' : 'all'));
+  const [activeTab, setActiveTab] = useState(initialTab === 'coach' ? 'coach' : 'leaks');
+  useEffect(() => {
+    setActiveTab(initialTab === 'coach' ? 'coach' : 'leaks');
+  }, [initialTab]);
   const activeHands = useMemo(() => buckets[sourceId] || buckets.all, [buckets, sourceId]);
 
   const playerOptions = useMemo(() => extractDistinctPlayerNames(activeHands), [activeHands]);
@@ -91,14 +104,32 @@ export default function LeakAnalyticsPanel({
     }
   }, [playerOptions, defaultHeroName, heroName]);
 
+  const [tableSizeFilter, setTableSizeFilter] = useState('all');
+  const [variantFilter, setVariantFilter] = useState('all');
+
   const report = useMemo(
-    () => analyzePlayerLeaks(activeHands, heroName),
-    [activeHands, heroName]
+    () => analyzePlayerLeaks(activeHands, heroName, { tableSizeFilter, variantFilter }),
+    [activeHands, heroName, tableSizeFilter, variantFilter]
   );
+
+  // Reset tableSizeFilter / variantFilter cleanly if switching source/hero removes them
+  useEffect(() => {
+    if (tableSizeFilter !== 'all' && !(report.tableSizeInfo?.counts?.[tableSizeFilter] > 0)) {
+      setTableSizeFilter('all');
+    }
+  }, [sourceId, heroName, tableSizeFilter, report.tableSizeInfo?.counts]);
+
+  useEffect(() => {
+    if (variantFilter !== 'all' && !(report.variantInfo?.counts?.[variantFilter] > 0)) {
+      setVariantFilter('all');
+    }
+  }, [sourceId, heroName, variantFilter, report.variantInfo?.counts]);
 
   const [replayContext, setReplayContext] = useState(null); // { hands, initialIndex }
 
   const st = report.stats;
+  const tsi = report.tableSizeInfo;
+  const vi = report.variantInfo;
 
   return (
     <div className="space-y-5 text-slate-100">
@@ -110,7 +141,13 @@ export default function LeakAnalyticsPanel({
             {title}
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Preflop/postflop frequencies, positional BB/100, and GTO benchmark leak checks across your saved hands.
+            {vi?.isIndianPoker
+              ? 'Single-street entry rates, bet/raise pressure, showdown reads, and penalty discipline for Indian Poker.'
+              : vi?.isBombPot
+              ? 'Multiway postflop aggression, showdown discipline, and equity realization tailored for Bomb Pots.'
+              : vi?.isAoF
+              ? 'Push/Fold shove rates, seat winrates, and short-stack diagnostics for All-In or Fold.'
+              : 'Variant-aware frequencies, positional BB/100, and GTO benchmark leak checks across your saved hands.'}
           </p>
         </div>
 
@@ -146,35 +183,196 @@ export default function LeakAnalyticsPanel({
         </div>
       </div>
 
+      {/* Sub-view Switcher: Leak Finder vs AI GTO Coach + Table Size Filter */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex rounded-xl bg-[#0b0e14] p-1 border border-slate-800 gap-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('leaks')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              activeTab === 'leaks' ? 'bg-emerald-600 text-white shadow' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Activity size={14} /> Leak Finder
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('coach')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              activeTab === 'coach' ? 'bg-amber-500 text-black shadow' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Sparkles size={14} /> GTO Coach
+          </button>
+        </div>
+
+        {tsi && tsi.breakdown.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1 bg-[#0b0e14] p-1 rounded-xl border border-slate-800">
+            {tsi.breakdown.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setTableSizeFilter('all')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+                  tableSizeFilter === 'all' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                All Sizes ({tsi.allMatchingCount})
+              </button>
+            )}
+            {tsi.breakdown.map((tb) => (
+              <button
+                key={tb.id}
+                type="button"
+                onClick={() => setTableSizeFilter(tb.id)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+                  tableSizeFilter === tb.id || tsi.breakdown.length === 1
+                    ? 'bg-sky-600 text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {tb.shortLabel} ({tb.hands})
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {vi && vi.breakdown.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1 bg-[#0b0e14] p-1 rounded-xl border border-slate-800 w-fit">
+          <button
+            type="button"
+            onClick={() => setVariantFilter('all')}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+              variantFilter === 'all' ? 'bg-amber-500 text-black' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            All Variants ({vi.allMatchingCount})
+          </button>
+          {vi.breakdown.map((vb) => (
+            <button
+              key={vb.id}
+              type="button"
+              onClick={() => setVariantFilter(vb.id)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+                variantFilter === vb.id ? 'bg-amber-500 text-black' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {vb.label} ({vb.hands})
+            </button>
+          ))}
+        </div>
+      )}
+
+      {tsi && report.handCount > 0 && (
+        <div className="text-[11px] text-slate-400 px-1 flex flex-wrap items-center gap-2">
+          {vi && (
+            <span className="px-2 py-0.5 rounded-md bg-amber-950/50 border border-amber-500/35 text-amber-200 font-semibold">
+              {vi.shortLabel}
+            </span>
+          )}
+          <span className="px-2 py-0.5 rounded-md bg-sky-950/50 border border-sky-500/30 text-sky-200 font-semibold">
+            {tsi.label}
+          </span>
+          <span>
+            {vi?.isMixedFamilies
+              ? 'Mixed variants detected — select a single variant pill above for exact variant benchmarks.'
+              : `Benchmarks automatically adapt to ${vi?.shortLabel || "Hold'em"} rules and the exact number of players dealt in.`}
+          </span>
+        </div>
+      )}
+
       {report.handCount === 0 ? (
         <div className="rounded-2xl border border-slate-800 bg-[#12161f] p-8 text-center space-y-2">
           <BarChart3 size={28} className="mx-auto text-slate-500" />
           <div className="text-sm font-semibold text-slate-300">No saved hands found for this filter yet</div>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Play hands in Action Tracker, Play Bots, or Private Club Tables and save sessions to unlock automated leak analysis and street-by-street replay.
+            Play hands in Action Tracker, Play Bots, or Private Club Tables and save games to unlock automated leak analysis, AI coaching, and street-by-street replay.
           </p>
         </div>
+      ) : activeTab === 'coach' ? (
+        <AiCoachPanel
+          report={report}
+          heroName={heroName}
+          sessionTitle={title}
+          onReplayHand={(handNumber) => {
+            const idx = activeHands.findIndex((h) => Number(h.handNumber) === Number(handNumber));
+            if (idx >= 0) {
+              setReplayContext({ hands: activeHands, initialIndex: idx });
+            }
+          }}
+        />
       ) : (
         <>
-          {/* KPI Summary Strip */}
+          {/* KPI Summary Strip (variant-aware) */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-            {[
-              { label: 'Sample Hands', val: report.handCount.toLocaleString('en-US'), sub: `Net ${fmtSigned(st.netBB, ' BB')}` },
-              {
-                label: 'Winrate',
-                val: fmtSigned(st.bbPer100, ' BB/100'),
-                sub: `${st.netChips >= 0 ? '+' : ''}${st.netChips.toLocaleString('en-US')} chips`,
-                accent: (st.bbPer100 || 0) >= 0 ? 'text-emerald-300' : 'text-rose-400',
-              },
-              { label: 'VPIP / PFR', val: `${fmtStatPct(st.vpip)} / ${fmtStatPct(st.pfr)}`, sub: `Gap ${fmtStatPct(st.vpipPfrGap)}` },
-              { label: '3-Bet / Fold 3B', val: `${fmtStatPct(st.threeBet)} / ${fmtStatPct(st.foldToThreeBet)}`, sub: `RFI ${fmtStatPct(st.rfi)}` },
-              { label: 'C-Bet / Turn Brl', val: `${fmtStatPct(st.cbet)} / ${fmtStatPct(st.turnBarrel)}`, sub: `Fold CB ${fmtStatPct(st.foldToCbet)}` },
-              {
-                label: 'AF / W$SD',
-                val: `${st.af === Number.POSITIVE_INFINITY ? '∞' : st.af ?? '—'} / ${fmtStatPct(st.wsd)}`,
-                sub: `WTSD ${fmtStatPct(st.wtsd)} · WWSF ${fmtStatPct(st.wwsf)}`,
-              },
-            ].map((kpi) => (
+            {(vi?.isIndianPoker && st.ip
+              ? [
+                  { label: 'Sample Hands', val: report.handCount.toLocaleString('en-US'), sub: st.bbPer100 != null ? `Net ${fmtSigned(st.netBB, ' BB')}` : 'Single-street' },
+                  {
+                    label: st.bbPer100 != null ? 'Winrate' : 'Net Chips',
+                    val: st.bbPer100 != null ? fmtSigned(st.bbPer100, ' BB/100') : `${st.netChips >= 0 ? '+' : ''}${st.netChips.toLocaleString('en-US')}`,
+                    sub: `${st.netChips >= 0 ? '+' : ''}${st.netChips.toLocaleString('en-US')} chips`,
+                    accent: (st.bbPer100 ?? st.netChips ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-400',
+                  },
+                  { label: 'Entry / Raise', val: `${fmtStatPct(st.ip.entryPct)} / ${fmtStatPct(st.ip.aggRaisePct)}`, sub: `Call-only ${fmtStatPct(st.ip.passiveCallPct)}` },
+                  { label: 'Fold / Check', val: `${fmtStatPct(st.ip.foldPct)} / ${fmtStatPct(st.ip.checkPct)}`, sub: vi.foldPenaltyEnabled ? `Penalties: ${st.ip.penaltyEvents}` : 'No fold penalty' },
+                  {
+                    label: 'AF / AFq',
+                    val: `${st.ip.af === Number.POSITIVE_INFINITY ? '∞' : st.ip.af ?? '—'} / ${fmtStatPct(st.ip.afq)}`,
+                    sub: 'Single-street pressure',
+                  },
+                  {
+                    label: 'WTSD / W$SD',
+                    val: `${fmtStatPct(st.ip.wtsd)} / ${fmtStatPct(st.ip.wsd)}`,
+                    sub: `${st.ip.counts.showdownCount} showdown${st.ip.counts.showdownCount === 1 ? '' : 's'}`,
+                  },
+                ]
+              : vi?.isBombPot
+              ? [
+                  { label: 'Sample Hands', val: report.handCount.toLocaleString('en-US'), sub: `Net ${fmtSigned(st.netBB, ' BB')}` },
+                  {
+                    label: 'Winrate',
+                    val: fmtSigned(st.bbPer100, ' BB/100'),
+                    sub: `${st.netChips >= 0 ? '+' : ''}${st.netChips.toLocaleString('en-US')} chips`,
+                    accent: (st.bbPer100 || 0) >= 0 ? 'text-emerald-300' : 'text-rose-400',
+                  },
+                  { label: 'Flop Action', val: 'No Preflop', sub: 'Mandatory ante' },
+                  { label: 'Fold Flop Bet', val: fmtStatPct(st.foldToCbet), sub: `Turn Brl ${fmtStatPct(st.turnBarrel)}` },
+                  { label: 'Postflop AF', val: `${st.af === Number.POSITIVE_INFINITY ? '∞' : st.af ?? '—'}`, sub: `AFq ${fmtStatPct(st.afq)}` },
+                  { label: 'WTSD / W$SD', val: `${fmtStatPct(st.wtsd)} / ${fmtStatPct(st.wsd)}`, sub: `WWSF ${fmtStatPct(st.wwsf)}` },
+                ]
+              : vi?.isAoF
+              ? [
+                  { label: 'Sample Hands', val: report.handCount.toLocaleString('en-US'), sub: `Net ${fmtSigned(st.netBB, ' BB')}` },
+                  {
+                    label: 'Winrate',
+                    val: fmtSigned(st.bbPer100, ' BB/100'),
+                    sub: `${st.netChips >= 0 ? '+' : ''}${st.netChips.toLocaleString('en-US')} chips`,
+                    accent: (st.bbPer100 || 0) >= 0 ? 'text-emerald-300' : 'text-rose-400',
+                  },
+                  { label: 'Shove %', val: fmtStatPct(st.vpip), sub: `RFI ${fmtStatPct(st.rfi)}` },
+                  { label: 'Fold %', val: st.vpip != null ? fmtStatPct(Math.round((100 - st.vpip) * 10) / 10) : '—', sub: 'Push/Fold only' },
+                  { label: 'WTSD / W$SD', val: `${fmtStatPct(st.wtsd)} / ${fmtStatPct(st.wsd)}`, sub: 'All-in runouts' },
+                  { label: 'Format', val: vi.shortLabel, sub: tsi?.label || '' },
+                ]
+              : [
+                  { label: 'Sample Hands', val: report.handCount.toLocaleString('en-US'), sub: `Net ${fmtSigned(st.netBB, ' BB')}` },
+                  {
+                    label: 'Winrate',
+                    val: fmtSigned(st.bbPer100, ' BB/100'),
+                    sub: `${st.netChips >= 0 ? '+' : ''}${st.netChips.toLocaleString('en-US')} chips`,
+                    accent: (st.bbPer100 || 0) >= 0 ? 'text-emerald-300' : 'text-rose-400',
+                  },
+                  { label: 'VPIP / PFR', val: `${fmtStatPct(st.vpip)} / ${fmtStatPct(st.pfr)}`, sub: `Gap ${fmtStatPct(st.vpipPfrGap)}` },
+                  { label: '3-Bet / Fold 3B', val: `${fmtStatPct(st.threeBet)} / ${fmtStatPct(st.foldToThreeBet)}`, sub: `RFI ${fmtStatPct(st.rfi)}` },
+                  { label: 'C-Bet / Turn Brl', val: `${fmtStatPct(st.cbet)} / ${fmtStatPct(st.turnBarrel)}`, sub: `Fold CB ${fmtStatPct(st.foldToCbet)}` },
+                  {
+                    label: 'AF / W$SD',
+                    val: `${st.af === Number.POSITIVE_INFINITY ? '∞' : st.af ?? '—'} / ${fmtStatPct(st.wsd)}`,
+                    sub: `WTSD ${fmtStatPct(st.wtsd)} · WWSF ${fmtStatPct(st.wwsf)}`,
+                  },
+                ]
+            ).map((kpi) => (
               <div key={kpi.label} className="rounded-xl border border-slate-800 bg-[#12161f] p-3">
                 <div className="text-[11px] text-slate-400">{kpi.label}</div>
                 <div className={`text-base font-bold font-mono tabular-nums mt-0.5 ${kpi.accent || 'text-white'}`}>
@@ -261,6 +459,55 @@ export default function LeakAnalyticsPanel({
             )}
           </div>
 
+          {/* Performance by Table Size (when game shifted between Full Ring / 6-Max / Short / HU) */}
+          {tsi?.breakdown?.length > 1 && (
+            <div className="rounded-2xl border border-slate-800 bg-[#12161f] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h3 className="text-sm font-bold text-white">Performance by Table Size</h3>
+                <span className="text-[11px] text-slate-500">Click a row to filter leaks to that seat count</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="text-slate-500 border-b border-slate-800">
+                    <tr>
+                      <th className="text-left py-2">Table Size</th>
+                      <th className="text-right py-2">Avg Players</th>
+                      <th className="text-right py-2">Hands</th>
+                      <th className="text-right py-2">VPIP</th>
+                      <th className="text-right py-2">PFR</th>
+                      <th className="text-right py-2">Net BB</th>
+                      <th className="text-right py-2">BB/100</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70 font-mono tabular-nums">
+                    {tsi.breakdown.map((tb) => {
+                      const active = tableSizeFilter === tb.id;
+                      return (
+                        <tr
+                          key={tb.id}
+                          onClick={() => setTableSizeFilter(active ? 'all' : tb.id)}
+                          className={`cursor-pointer transition-colors ${active ? 'bg-sky-950/35' : 'hover:bg-slate-800/40'}`}
+                        >
+                          <td className="py-2 font-sans font-bold text-white">{tb.label}</td>
+                          <td className="py-2 text-right text-slate-400">{tb.avgPlayers}</td>
+                          <td className="py-2 text-right text-slate-300">{tb.hands}</td>
+                          <td className="py-2 text-right text-slate-300">{fmtStatPct(tb.vpipPct)}</td>
+                          <td className="py-2 text-right text-slate-300">{fmtStatPct(tb.pfrPct)}</td>
+                          <td className={`py-2 text-right font-bold ${tb.netBB >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {fmtSigned(tb.netBB)}
+                          </td>
+                          <td className={`py-2 text-right font-bold ${tb.bb100 >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {fmtSigned(tb.bb100)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* Positional P&L Breakdown + Notable Hands */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <div className="lg:col-span-7 rounded-2xl border border-slate-800 bg-[#12161f] p-4">
@@ -271,8 +518,8 @@ export default function LeakAnalyticsPanel({
                     <tr>
                       <th className="text-left py-2">Pos</th>
                       <th className="text-right py-2">Hands</th>
-                      <th className="text-right py-2">VPIP</th>
-                      <th className="text-right py-2">PFR</th>
+                      <th className="text-right py-2">{vi?.isIndianPoker ? 'Entry' : vi?.isAoF ? 'Shove' : 'VPIP'}</th>
+                      <th className="text-right py-2">{vi?.isIndianPoker ? 'Raise' : 'PFR'}</th>
                       <th className="text-right py-2">Net BB</th>
                       <th className="text-right py-2">BB/100</th>
                     </tr>

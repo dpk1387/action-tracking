@@ -4,7 +4,7 @@
 
 > For a multi-table clock without hand tracking, see [Tournament Director Setup](../tournament-director/tournament-setup.md).
 
-1. **Start Poker → Action Tracker Mode**.
+1. Under **Live Table Host** on the home screen, select **Action Tracker**.
 2. Select **Tournament**.
 3. Optional: **Saved structures** (top right) loads, imports or exports a `.json` preset.
 

@@ -30,14 +30,27 @@ import {
   SlidersHorizontal,
   Flame,
   Gavel,
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
+  PhoneOff,
+  Headphones,
+  Layers,
 } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
-import { ThemeToggleButton } from '@/lib/ThemeContext';
+import { ThemeToggleButton, useTheme } from '@/lib/ThemeContext';
+import TableThemePicker from '@/components/poker/TableThemePicker';
+import { getTableTheme, useTableAppearance } from '@/lib/tableAppearance';
 import BetKeypad from '@/components/poker/BetKeypad';
 import ChipDenominationPicker from '@/components/poker/ChipDenominationPicker';
 import BlindScheduleEditor from '@/components/poker/BlindScheduleEditor';
 import HandReplayerModal from '@/components/poker/HandReplayerModal';
 import LeakAnalyticsPanel from '@/components/poker/LeakAnalyticsPanel';
+import ClubLeaguesPanel from '@/components/poker/ClubLeaguesPanel';
+import ClubMttPanel from '@/components/poker/ClubMttPanel';
+import { useClubWebRTC } from '@/lib/useClubWebRTC';
+import { RtcRemoteAudio, RtcVideoBubble } from '@/components/poker/RtcMediaTile';
 import { defaultDenomsFor, defaultScheduleFor, applyAnteTypeToSchedule } from '@/lib/tournamentStructures';
 import { defaultMixedRewardBB } from '@/lib/sevenTwoPatterns';
 import {
@@ -47,7 +60,10 @@ import {
   playChipSound,
   playCheckSound,
   playFoldSound,
+  playAllInSound,
   playTurnAlert,
+  playTimerTickSound,
+  playLevelUpSound,
   playWinSound,
   playBombPotSound,
   playEmoteSound,
@@ -216,13 +232,18 @@ export default function ClubMultiplayer() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
+  const { isLight } = useTheme();
+  const [tableAppearance, updateTableAppearance] = useTableAppearance();
+  const feltTheme = useMemo(() => getTableTheme(tableAppearance.tableTheme, isLight), [tableAppearance.tableTheme, isLight]);
 
   const playerId = useMemo(() => getOrCreatePlayerId(user), [user]);
   const [playerName, setPlayerName] = useState(() => defaultDisplayName(user));
 
   // Lobby state
   const initialCode = String(searchParams.get('code') || '').trim().toUpperCase();
-  const [lobbyTab, setLobbyTab] = useState('join'); // 'join' | 'create'
+  const tabParam = searchParams.get('tab');
+  const initialLobbyTab = tabParam === 'leagues' ? 'leagues' : tabParam === 'mtt' ? 'mtt' : 'join';
+  const [lobbyTab, setLobbyTab] = useState(initialLobbyTab); // 'join' | 'create' | 'leagues' | 'mtt'
   const [joinCode, setJoinCode] = useState(initialCode);
   const [chipDenoms, setChipDenoms] = useState(() => defaultDenomsFor(25));
   const [buyInAutoSync, setBuyInAutoSync] = useState(true);
@@ -246,7 +267,8 @@ export default function ClubMultiplayer() {
     postflopTurnSeconds: 40,
     timebankEnabled: false,
     timebankSeconds: 60,
-    allInRunoutSeconds: 2,
+    allInRunoutMode: 'timed', // 'timed' | 'manual'
+    allInRunoutSeconds: 4,
     requireApproval: true,
     allowStraddle: true,
     straddleType: 'utg', // 'none' | 'utg' | 'mississippi'
@@ -348,6 +370,21 @@ export default function ClubMultiplayer() {
   const [wsStatus, setWsStatus] = useState('idle'); // 'idle' | 'connecting' | 'open' | 'closed'
   const [errorMsg, setErrorMsg] = useState('');
   const wsRef = useRef(null);
+  const rtcHandlerRef = useRef(null);
+
+  const sendCommand = (payload) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      if (!String(payload?.type || '').startsWith('rtc_')) {
+        setErrorMsg('Not connected to table server.');
+      }
+      return;
+    }
+    ws.send(JSON.stringify(payload));
+  };
+
+  const rtc = useClubWebRTC({ playerId, sendCommand, activeCode });
+  rtcHandlerRef.current = rtc.handleRtcMessage;
 
   // UI drawers & modals
   const [sideTab, setSideTab] = useState('chat'); // 'chat' | 'hands' | 'ledger' | 'host'
@@ -367,6 +404,8 @@ export default function ClubMultiplayer() {
   const [availableRooms, setAvailableRooms] = useState([]);
   const [loadingRooms, setLoadingRooms] = useState(false);
   const [seatEmotes, setSeatEmotes] = useState({});
+  const [flyingThrows, setFlyingThrows] = useState([]);
+  const [throwTargetId, setThrowTargetId] = useState('');
   const [replayerState, setReplayerState] = useState(null);
   const [leaksModalOpen, setLeaksModalOpen] = useState(false);
   const [bombPotModalOpen, setBombPotModalOpen] = useState(false);
@@ -384,6 +423,8 @@ export default function ClubMultiplayer() {
   const [preAction, setPreAction] = useState(null);
   const preActionFiredRef = useRef('');
   const prevAudioSnapRef = useRef({ handNum: 0, street: '', boardLen: 0, lastActTs: 0, isMyTurn: false });
+  const lastTickSecRef = useRef(null);
+  const prevLevelRef = useRef(null);
 
   const loadLobbyRooms = async () => {
     setLoadingRooms(true);
@@ -448,21 +489,61 @@ export default function ClubMultiplayer() {
       if (cancelled) return;
       try {
         const msg = JSON.parse(event.data);
+        if (msg.type?.startsWith('rtc_')) {
+          rtcHandlerRef.current?.(msg);
+          return;
+        }
         if (msg.type === 'state') {
           setRoom(msg.room);
           setErrorMsg('');
         } else if (msg.type === 'emote' && msg.emote) {
           const em = msg.emote;
           playEmoteSound();
-          setSeatEmotes((prev) => ({ ...prev, [em.playerId]: em }));
-          setTimeout(() => {
-            setSeatEmotes((prev) => {
-              if (prev[em.playerId]?.id !== em.id) return prev;
-              const next = { ...prev };
-              delete next[em.playerId];
-              return next;
-            });
-          }, 3200);
+          if (em.isThrow && em.targetPlayerId) {
+            const throwItem = {
+              id: em.id,
+              emoji: em.emoji,
+              label: em.label,
+              fromSeat: em.seat,
+              toSeat: em.targetSeat,
+              senderName: em.playerName,
+              targetName: em.targetPlayerName,
+              targetPlayerId: em.targetPlayerId,
+            };
+            setFlyingThrows((prev) => [...prev.slice(-6), throwItem]);
+            setTimeout(() => {
+              setSeatEmotes((prev) => ({
+                ...prev,
+                [em.targetPlayerId]: {
+                  id: em.id,
+                  emoji: em.emoji,
+                  label: `${em.playerName} → ${em.emoji}`,
+                  isImpact: true,
+                },
+              }));
+            }, 560);
+            setTimeout(() => {
+              setFlyingThrows((prev) => prev.filter((t) => t.id !== em.id));
+            }, 720);
+            setTimeout(() => {
+              setSeatEmotes((prev) => {
+                if (prev[em.targetPlayerId]?.id !== em.id) return prev;
+                const next = { ...prev };
+                delete next[em.targetPlayerId];
+                return next;
+              });
+            }, 3100);
+          } else {
+            setSeatEmotes((prev) => ({ ...prev, [em.playerId]: em }));
+            setTimeout(() => {
+              setSeatEmotes((prev) => {
+                if (prev[em.playerId]?.id !== em.id) return prev;
+                const next = { ...prev };
+                delete next[em.playerId];
+                return next;
+              });
+            }, 3200);
+          }
         } else if (msg.type === 'error') {
           setErrorMsg(msg.message || 'Table error');
         }
@@ -485,15 +566,6 @@ export default function ClubMultiplayer() {
       wsRef.current = null;
     };
   }, [activeCode, playerId]);
-
-  const sendCommand = (payload) => {
-    const ws = wsRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      setErrorMsg('Not connected to table server.');
-      return;
-    }
-    ws.send(JSON.stringify(payload));
-  };
 
   // Sync default raise input & reset discard selection when turn/hand updates
   const legal = room?.hand?.legalActions || null;
@@ -594,6 +666,7 @@ export default function ClubMultiplayer() {
         const t = h.lastAction?.type;
         if (t === 'fold') playFoldSound();
         else if (t === 'check') playCheckSound();
+        else if (t === 'all_in' || t === 'allin') playAllInSound();
         else playChipSound();
       }
       if (boardLen > prev.boardLen) {
@@ -616,6 +689,37 @@ export default function ClubMultiplayer() {
       isMyTurn,
     };
   }, [room?.hand]);
+
+  // Countdown urgency ticks in the final 5 seconds of your turn or an active floor clock
+  useEffect(() => {
+    const h = room?.hand;
+    const cfgNow = room?.config;
+    if (!h || h.street === 'showdown' || !h.turnDeadline || !(cfgNow?.turnTimerEnabled || h.floorClockActive)) {
+      lastTickSecRef.current = null;
+      return;
+    }
+    const sec = Math.max(0, Math.ceil((h.turnDeadline - nowMs) / 1000));
+    const shouldTick = Boolean(h.legalActions) || Boolean(h.floorClockActive);
+    if (shouldTick && sec >= 1 && sec <= 5 && lastTickSecRef.current !== sec) {
+      lastTickSecRef.current = sec;
+      playTimerTickSound(sec <= 3);
+    } else if (sec > 5 || sec === 0) {
+      lastTickSecRef.current = sec;
+    }
+  }, [nowMs, room?.hand?.turnDeadline, room?.hand?.street, room?.hand?.legalActions, room?.hand?.floorClockActive, room?.config?.turnTimerEnabled]);
+
+  // Tournament level-up chime
+  useEffect(() => {
+    const idx = room?.tournamentState?.levelIndex;
+    if (idx == null) {
+      prevLevelRef.current = null;
+      return;
+    }
+    if (prevLevelRef.current != null && idx > prevLevelRef.current) {
+      playLevelUpSound();
+    }
+    prevLevelRef.current = idx;
+  }, [room?.tournamentState?.levelIndex]);
 
   // Multiplayer keyboard shortcuts:
   // F = Fold, C = Check/Call, M = Min bet/raise, S = Straddle, R = Raise (chips box),
@@ -793,7 +897,8 @@ export default function ClubMultiplayer() {
       postflopTurnSeconds: Math.max(10, Math.min(180, Number(createConfig.postflopTurnSeconds) || 40)),
       timebankEnabled: isTourney ? Boolean(createConfig.timebankEnabled) : false,
       timebankSeconds: Math.max(0, Math.min(300, Number(createConfig.timebankSeconds) ?? 60)),
-      allInRunoutSeconds: Math.max(2, Math.min(15, Math.round(Number(createConfig.allInRunoutSeconds) || 2))),
+      allInRunoutMode: createConfig.allInRunoutMode === 'manual' ? 'manual' : 'timed',
+      allInRunoutSeconds: Math.max(2, Math.min(15, Math.round(Number(createConfig.allInRunoutSeconds) || 4))),
       straddleType: isTourney ? 'none' : (createConfig.straddleType || 'none'),
       allowStraddle: isTourney ? false : (createConfig.straddleType !== 'none'),
       allowRestraddle: isTourney ? false : (createConfig.straddleType !== 'none' && Boolean(createConfig.allowRestraddle)),
@@ -960,7 +1065,7 @@ export default function ClubMultiplayer() {
 
           {/* Join vs Create Tabs */}
           <div className="rounded-2xl border border-[#2a2f37] bg-[#1a1d22] p-5 shadow-xl">
-            <div className="inline-flex rounded-xl bg-[#121417] p-1 border border-[#2a2f37] gap-1 mb-5">
+            <div className="inline-flex flex-wrap rounded-xl bg-[#121417] p-1 border border-[#2a2f37] gap-1 mb-5">
               <button
                 type="button"
                 onClick={() => setLobbyTab('join')}
@@ -979,9 +1084,42 @@ export default function ClubMultiplayer() {
               >
                 Create Club Table
               </button>
+              <button
+                type="button"
+                onClick={() => setLobbyTab('leagues')}
+                className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                  lobbyTab === 'leagues' ? 'bg-amber-600 text-white' : 'text-amber-300 hover:text-white'
+                }`}
+              >
+                <Trophy size={14} /> Leagues &amp; Elo
+              </button>
+              <button
+                type="button"
+                onClick={() => setLobbyTab('mtt')}
+                className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                  lobbyTab === 'mtt' ? 'bg-sky-600 text-white' : 'text-sky-300 hover:text-white'
+                }`}
+              >
+                <Layers size={14} /> MTT
+              </button>
             </div>
 
-            {lobbyTab === 'join' ? (
+            {lobbyTab === 'mtt' ? (
+              <ClubMttPanel
+                playerId={playerId}
+                playerName={playerName}
+                onOpenTable={(code) => {
+                  setActiveCode(code);
+                  setSearchParams({ code });
+                }}
+              />
+            ) : lobbyTab === 'leagues' ? (
+              <ClubLeaguesPanel
+                playerId={playerId}
+                playerName={playerName}
+                availableRooms={availableRooms}
+              />
+            ) : lobbyTab === 'join' ? (
               <div className="space-y-5">
                 <form onSubmit={handleJoinRoom} className="space-y-4">
                   <div>
@@ -1922,30 +2060,61 @@ export default function ClubMultiplayer() {
                   </>
                 )}
 
-                {/* All-In Runout Pacing (Cash & Tournament, 2s-15s) */}
-                <div className="rounded-xl bg-[#121417] border border-[#2a2f37] p-3.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-slate-200">All-In Street Reveal Timing</span>
-                    <span className="font-mono font-bold text-amber-300 tabular-nums">
-                      {Math.max(2, Math.min(15, Number(createConfig.allInRunoutSeconds) || 2))}s / street
-                    </span>
+                {/* All-In Runout Pacing (Timed 2s-15s default 4s, or Manual host deal) */}
+                <div className="rounded-xl bg-[#121417] border border-[#2a2f37] p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-200">All-In Street Reveal</span>
+                    <div className="inline-flex rounded-lg bg-[#1a1d22] p-0.5 border border-[#2a2f37] gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setCreateConfig((c) => ({ ...c, allInRunoutMode: 'timed' }))}
+                        className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer ${
+                          createConfig.allInRunoutMode !== 'manual' ? 'bg-amber-500 text-black' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Timed
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCreateConfig((c) => ({ ...c, allInRunoutMode: 'manual' }))}
+                        className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer ${
+                          createConfig.allInRunoutMode === 'manual' ? 'bg-amber-500 text-black' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Manual
+                      </button>
+                    </div>
                   </div>
-                  <input
-                    type="range"
-                    min="2"
-                    max="15"
-                    step="1"
-                    value={Math.max(2, Math.min(15, Number(createConfig.allInRunoutSeconds) || 2))}
-                    onChange={(e) =>
-                      setCreateConfig((c) => ({ ...c, allInRunoutSeconds: Number(e.target.value) }))
-                    }
-                    className="w-full accent-amber-500 cursor-pointer"
-                  />
-                  <div className="flex justify-between text-[10px] text-slate-500 font-mono tabular-nums">
-                    <span>2s (fast)</span>
-                    <span>8s</span>
-                    <span>15s (dramatic)</span>
-                  </div>
+                  {createConfig.allInRunoutMode === 'manual' ? (
+                    <p className="text-[11px] text-slate-400">
+                      Host manually taps <strong>Deal Next Street</strong> for flop, turn, and river during all-ins.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-slate-400">Delay per street</span>
+                        <span className="font-mono font-bold text-amber-300 tabular-nums">
+                          {Math.max(2, Math.min(15, Number(createConfig.allInRunoutSeconds) || 4))}s / street
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min="2"
+                        max="15"
+                        step="1"
+                        value={Math.max(2, Math.min(15, Number(createConfig.allInRunoutSeconds) || 4))}
+                        onChange={(e) =>
+                          setCreateConfig((c) => ({ ...c, allInRunoutSeconds: Number(e.target.value) }))
+                        }
+                        className="w-full accent-amber-500 cursor-pointer"
+                      />
+                      <div className="flex justify-between text-[10px] text-slate-500 font-mono tabular-nums">
+                        <span>2s (fast)</span>
+                        <span>4s (default)</span>
+                        <span>15s (dramatic)</span>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 <button
@@ -2099,7 +2268,8 @@ export default function ClubMultiplayer() {
 
   const runoutRemainingMs = hand?.runoutActive && hand?.nextRunoutAt ? Math.max(0, hand.nextRunoutAt - nowMs) : 0;
   const runoutRemainingSec = hand?.runoutActive && hand?.nextRunoutAt ? Math.max(0, Math.ceil(runoutRemainingMs / 1000)) : 0;
-  const runoutTotalMs = Math.max(2, Math.min(15, Number(cfg.allInRunoutSeconds) || 2)) * 1000;
+  const runoutTotalMs = Math.max(2, Math.min(15, Number(cfg.allInRunoutSeconds) || 4)) * 1000;
+  const isManualRunout = cfg.allInRunoutMode === 'manual';
 
   const autoDealRemainingMs =
     hand?.street === 'showdown' && !room.paused && room.nextHandAt
@@ -2187,6 +2357,20 @@ export default function ClubMultiplayer() {
                     Kill Pot Active
                   </span>
                 )}
+                {room.mttCode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleLeaveRoom();
+                      setLobbyTab('mtt');
+                      setSearchParams({ tab: 'mtt' });
+                    }}
+                    className="px-2 py-0.5 rounded-md bg-sky-950/70 border border-sky-500/40 text-[10px] font-bold text-sky-300 inline-flex items-center gap-1 cursor-pointer hover:border-sky-400"
+                    title="Back to Multi-Table Tournament overview"
+                  >
+                    <Layers size={10} /> MTT {room.mttCode} · T{room.mttTableNumber || 1}
+                  </button>
+                )}
               </div>
               <div className="text-[11px] text-slate-400 flex items-center gap-1.5 flex-wrap">
                 <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${isTourney ? 'bg-amber-950/70 text-amber-300 border border-amber-600/40' : 'bg-emerald-950/70 text-emerald-300 border border-emerald-600/40'}`}>
@@ -2221,6 +2405,11 @@ export default function ClubMultiplayer() {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            <TableThemePicker
+              variant="button"
+              value={tableAppearance.tableTheme}
+              onChange={(id) => updateTableAppearance({ tableTheme: id })}
+            />
             <ThemeToggleButton />
             <button
               type="button"
@@ -2234,6 +2423,83 @@ export default function ClubMultiplayer() {
             >
               {muted ? <VolumeX size={14} className="text-slate-400" /> : <Volume2 size={14} className="text-emerald-300" />}
             </button>
+
+            {/* WebRTC Voice & Video Room Controls */}
+            {!rtc.inCall ? (
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={rtc.joining || wsStatus !== 'open'}
+                  onClick={() => rtc.joinCall({ video: false })}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-900/60 border border-slate-700 hover:border-emerald-500/60 disabled:opacity-40 text-xs font-semibold text-emerald-300 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  title="Join table voice chat"
+                >
+                  <Mic size={13} />
+                  Voice
+                  {Object.keys(rtc.peerPresence).length > 0 && (
+                    <span className="font-mono text-[10px] px-1 rounded bg-emerald-600/30 text-emerald-200">
+                      {Object.keys(rtc.peerPresence).length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={rtc.joining || wsStatus !== 'open'}
+                  onClick={() => rtc.joinCall({ video: true })}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-sky-900/60 border border-slate-700 hover:border-sky-500/60 disabled:opacity-40 text-xs font-semibold text-sky-300 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  title="Join table voice & video room"
+                >
+                  <Video size={13} /> Video
+                </button>
+              </div>
+            ) : (
+              <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xl bg-emerald-950/50 border border-emerald-500/40">
+                <button
+                  type="button"
+                  onClick={rtc.toggleAudio}
+                  className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
+                    rtc.audioEnabled
+                      ? 'bg-emerald-600/30 border-emerald-500/50 text-emerald-200 hover:bg-emerald-600/50'
+                      : 'bg-rose-600/80 border-rose-400 text-white hover:bg-rose-500'
+                  }`}
+                  title={rtc.audioEnabled ? 'Mute mic' : 'Unmute mic'}
+                >
+                  {rtc.audioEnabled ? <Mic size={13} /> : <MicOff size={13} />}
+                </button>
+                <button
+                  type="button"
+                  onClick={rtc.toggleVideo}
+                  className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
+                    rtc.videoEnabled
+                      ? 'bg-sky-600/30 border-sky-500/50 text-sky-200 hover:bg-sky-600/50'
+                      : 'bg-slate-800 border-slate-600 text-slate-300 hover:bg-slate-700'
+                  }`}
+                  title={rtc.videoEnabled ? 'Turn camera off' : 'Turn camera on'}
+                >
+                  {rtc.videoEnabled ? <Video size={13} /> : <VideoOff size={13} />}
+                </button>
+                <button
+                  type="button"
+                  onClick={rtc.toggleDeafen}
+                  className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
+                    rtc.isDeafened
+                      ? 'bg-amber-600/80 border-amber-400 text-white'
+                      : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                  }`}
+                  title={rtc.isDeafened ? 'Unmute incoming voice' : 'Deafen incoming voice'}
+                >
+                  <Headphones size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={rtc.leaveCall}
+                  className="px-2 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  title="Leave voice/video room"
+                >
+                  <PhoneOff size={12} /> Leave
+                </button>
+              </div>
+            )}
             {!isTourney && (room.isHost || viewerMember?.seat !== null) && (
               <>
                 <button
@@ -2383,14 +2649,89 @@ export default function ClubMultiplayer() {
         </div>
       )}
 
+      {rtc.rtcError && (
+        <div className="bg-amber-950/60 border-b border-amber-700/50 px-4 py-1.5 text-xs text-amber-200 flex items-center justify-center gap-3">
+          <span>{rtc.rtcError}</span>
+          <button
+            type="button"
+            onClick={() => rtc.setRtcError('')}
+            className="underline text-amber-300 hover:text-white cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Hidden remote audio tracks so voice-only and standing peers are always audible */}
+      {Object.entries(rtc.remoteStreams).map(([peerId, stream]) => (
+        <RtcRemoteAudio key={peerId} stream={stream} muted={rtc.isDeafened} />
+      ))}
+
       {/* Main workspace */}
       <div className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left/Main Table + Action Controls */}
         <div className="lg:col-span-8 flex flex-col gap-3">
+          {/* Unseated / Spectator Voice & Video Strip */}
+          {(() => {
+            const seatedIds = new Set(seatedMembers.map((m) => m.id));
+            const railPeers = Object.values(rtc.peerPresence).filter((p) => !seatedIds.has(p.playerId));
+            if (railPeers.length === 0) return null;
+            return (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[#12161f] border border-slate-800 px-3 py-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  On the Rail ({railPeers.length})
+                </span>
+                {railPeers.map((p) => {
+                  const isSelf = p.playerId === playerId;
+                  const stream = isSelf ? (rtc.inCall && rtc.videoEnabled ? rtc.localStream : null) : (p.videoEnabled ? rtc.remoteStreams[p.playerId] : null);
+                  const speaking = Boolean(rtc.speakingMap[p.playerId]);
+                  return (
+                    <div
+                      key={p.playerId}
+                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#1a1f27] border text-xs ${
+                        speaking ? 'border-emerald-400 ring-1 ring-emerald-400/50' : 'border-slate-700'
+                      }`}
+                    >
+                      {stream ? (
+                        <RtcVideoBubble
+                          stream={stream}
+                          isSelf={isSelf}
+                          muted={rtc.isDeafened}
+                          audioEnabled={isSelf ? rtc.audioEnabled : Boolean(p.audioEnabled)}
+                          speaking={speaking}
+                          size="strip"
+                        />
+                      ) : p.audioEnabled ? (
+                        <Mic size={12} className={speaking ? 'text-emerald-400' : 'text-slate-400'} />
+                      ) : (
+                        <MicOff size={12} className="text-rose-400" />
+                      )}
+                      <span className="text-white font-semibold truncate max-w-[90px]">{p.playerName}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+
           {/* Poker Oval Felt */}
           <div className="relative w-full min-h-[430px] sm:min-h-[500px] rounded-3xl bg-[#10161e] border border-slate-800 overflow-hidden shadow-2xl">
             {/* Felt Ring */}
-            <div className="club-felt-stage absolute inset-10 sm:inset-14 rounded-[999px] bg-gradient-to-b from-[#173629] to-[#0f241b] border-8 border-[#252c36] shadow-inner flex flex-col items-center justify-center p-4 text-center">
+            <div
+              className="club-felt-stage absolute inset-10 sm:inset-14 rounded-[999px] border-8 flex flex-col items-center justify-center p-4 text-center transition-all duration-300"
+              style={{
+                background: feltTheme.outerBg,
+                borderColor: feltTheme.railBorder,
+                boxShadow: feltTheme.railShadow,
+              }}
+            >
+              <div
+                className="pointer-events-none absolute inset-3 rounded-[999px] border"
+                style={{
+                  background: feltTheme.innerFelt,
+                  borderColor: feltTheme.innerBorder,
+                }}
+              />
               {tState?.onBreak ? (
                 <div className="space-y-2.5 max-w-xs">
                   <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-950/60 border border-amber-500/40 text-amber-300 text-xs font-bold">
@@ -2453,7 +2794,10 @@ export default function ClubMultiplayer() {
 
                   {/* Hero Main Pot + Side 1 / Side 2 Breakdown (strictly most to fewest eligible players) */}
                   <div className="flex flex-col items-center gap-0.5">
-                    <div className="text-sm sm:text-base font-bold text-amber-300 tabular-nums">
+                    <div
+                      key={headlinePotAmount}
+                      className="club-pot-bump text-sm sm:text-base font-bold text-amber-300 tabular-nums"
+                    >
                       {handSidePots.length > 0 ? 'Main Pot' : 'Pot'} {fmtMoney(headlinePotAmount, cur)}
                     </div>
                     {handSidePots.length > 0 && (
@@ -2494,9 +2838,13 @@ export default function ClubMultiplayer() {
                               <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 text-[10px] text-emerald-100/90 tabular-nums">
                                 {eqList.map((entry) => {
                                   const pName = hand.players.find((p) => p.playerId === entry.playerId)?.name || 'Player';
+                                  const isGuaranteedChop = !entry.isDrawingDead && entry.winPct <= 0.05 && entry.tiePct >= 99.9;
                                   return (
-                                    <span key={entry.playerId}>
-                                      {pName} <strong className="text-amber-300">{entry.equityPct.toFixed(1)}%</strong>
+                                    <span key={entry.playerId} title={isGuaranteedChop ? 'Guaranteed chop / split' : undefined}>
+                                      {pName}{' '}
+                                      <strong className="text-amber-300">
+                                        {isGuaranteedChop ? 'S' : `${entry.equityPct.toFixed(1)}%`}
+                                      </strong>
                                     </span>
                                   );
                                 })}
@@ -2527,25 +2875,48 @@ export default function ClubMultiplayer() {
                     </div>
                   )}
 
-                  {/* Paced All-In Runout Live Progress & Single-Board Outs Strip */}
+                  {/* Paced / Manual All-In Runout Live Progress & Single-Board Outs Strip */}
                   {hand.runoutActive && (
                     <div className="rounded-xl bg-black/45 border border-amber-400/35 px-3 py-2 space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] text-amber-200 font-semibold tabular-nums">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-200 font-semibold tabular-nums">
                         <span>
-                          {room.paused ? 'Runout paused' : `Next card in ${runoutRemainingSec}s`}
+                          {isManualRunout
+                            ? 'Waiting for host to reveal next street'
+                            : room.paused
+                            ? 'Runout paused'
+                            : `Next card in ${runoutRemainingSec}s`}
                         </span>
-                        <span className="text-emerald-200/80">
-                          {cfg.allInRunoutSeconds || 2}s / street
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-emerald-200/80">
+                            {isManualRunout ? 'Manual' : `${cfg.allInRunoutSeconds || 4}s / street`}
+                          </span>
+                          {room.isHost && (
+                            <button
+                              type="button"
+                              onClick={() => sendCommand({ type: 'advance_runout' })}
+                              className="px-2.5 py-0.5 rounded-md bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-bold cursor-pointer"
+                            >
+                              {(() => {
+                                const activeBoardLen = (hand.boards?.[hand.runoutCurrentBoardIdx ?? 0] || hand.board || []).length;
+                                if (activeBoardLen < 3) return 'Deal Flop';
+                                if (activeBoardLen === 3) return 'Deal Turn';
+                                if (activeBoardLen === 4) return 'Deal River';
+                                return 'Next Board';
+                              })()}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="h-1 rounded-full bg-white/15 overflow-hidden">
-                        <div
-                          className="h-full bg-amber-400 transition-all duration-150"
-                          style={{
-                            width: `${Math.max(0, Math.min(100, (runoutRemainingMs / runoutTotalMs) * 100))}%`,
-                          }}
-                        />
-                      </div>
+                      {!isManualRunout && (
+                        <div className="h-1 rounded-full bg-white/15 overflow-hidden">
+                          <div
+                            className="h-full bg-amber-400 transition-all duration-150"
+                            style={{
+                              width: `${Math.max(0, Math.min(100, (runoutRemainingMs / runoutTotalMs) * 100))}%`,
+                            }}
+                          />
+                        </div>
+                      )}
                       {hand.boards.length === 1 && liveEquityByBoard[0]?.length > 0 && (
                         <div className="space-y-1 pt-0.5 text-left">
                           {[...liveEquityByBoard[0]]
@@ -2562,8 +2933,15 @@ export default function ClubMultiplayer() {
                                         <span className="text-emerald-200/75 font-normal"> · {entry.handLabel}</span>
                                       )}
                                     </span>
-                                    <span className="font-bold text-amber-300 shrink-0">
-                                      {entry.isDrawingDead ? 'Dead' : `${entry.equityPct.toFixed(1)}%`}
+                                    <span
+                                      className="font-bold text-amber-300 shrink-0"
+                                      title={!entry.isDrawingDead && entry.winPct <= 0.05 && entry.tiePct >= 99.9 ? 'Guaranteed chop / split' : undefined}
+                                    >
+                                      {entry.isDrawingDead
+                                        ? 'Dead'
+                                        : entry.winPct <= 0.05 && entry.tiePct >= 99.9
+                                        ? 'S'
+                                        : `${entry.equityPct.toFixed(1)}%`}
                                     </span>
                                   </div>
                                   {totalOuts > 0 && (
@@ -2687,9 +3065,26 @@ export default function ClubMultiplayer() {
                       </div>
                     )
                   ) : (
+                    (() => {
+                      const peerRtc = rtc.peerPresence[member.id] || null;
+                      const isSpeaking = Boolean(rtc.speakingMap[member.id]);
+                      const seatVideoStream = isMe
+                        ? rtc.inCall && rtc.videoEnabled
+                          ? rtc.localStream
+                          : null
+                        : peerRtc?.videoEnabled
+                        ? rtc.remoteStreams[member.id] || null
+                        : null;
+                      const seatAudioOn = isMe ? rtc.audioEnabled : Boolean(peerRtc?.audioEnabled);
+                      const inVoiceRoom = Boolean(isMe ? rtc.inCall : peerRtc);
+                      return (
                     <div
                       className={`relative min-w-[104px] sm:min-w-[122px] rounded-xl px-2.5 py-1.5 border shadow-lg text-center transition-all ${
-                        isTurn
+                        isSpeaking
+                          ? 'bg-[#172822] border-emerald-400 ring-2 ring-emerald-400/70'
+                          : isTurn && turnRemainingSec !== null && turnRemainingSec <= 5
+                          ? 'club-timer-urgent bg-[#2a1920] border-rose-400 ring-2 ring-rose-500/60'
+                          : isTurn
                           ? 'bg-[#1a2736] border-amber-400 ring-2 ring-amber-400/40'
                           : hp?.folded
                           ? 'bg-[#11141b]/80 border-slate-800 opacity-55'
@@ -2698,11 +3093,34 @@ export default function ClubMultiplayer() {
                           : 'bg-[#151a24] border-slate-700'
                       }`}
                     >
-                      {seatEmotes[member.id] && (
-                        <div className="absolute -top-7 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-lg bg-[#0c0f14] border border-amber-400/60 text-xs font-semibold text-white whitespace-nowrap shadow-xl z-20 animate-bounce">
-                          {seatEmotes[member.id].emoji}{' '}
-                          {seatEmotes[member.id].label ? <span className="text-[10px] text-amber-200">{seatEmotes[member.id].label}</span> : null}
+                      {seatVideoStream && (
+                        <div className="flex justify-center -mt-9 mb-1 relative z-20">
+                          <RtcVideoBubble
+                            stream={seatVideoStream}
+                            isSelf={isMe}
+                            muted={rtc.isDeafened}
+                            audioEnabled={seatAudioOn}
+                            speaking={isSpeaking}
+                            size="seat"
+                          />
                         </div>
+                      )}
+                      {seatEmotes[member.id] && (
+                        seatEmotes[member.id].isImpact ? (
+                          <div className="pointer-events-none absolute inset-0 z-30">
+                            <span className="club-throw-impact absolute left-1/2 top-1/2 text-4xl drop-shadow-[0_4px_12px_rgba(0,0,0,0.8)]">
+                              {seatEmotes[member.id].emoji}
+                            </span>
+                            <div className="absolute -top-7 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-lg bg-[#0c0f14] border border-amber-400/70 text-[10px] font-bold text-amber-200 whitespace-nowrap shadow-xl">
+                              {seatEmotes[member.id].label}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="absolute -top-7 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-lg bg-[#0c0f14] border border-amber-400/60 text-xs font-semibold text-white whitespace-nowrap shadow-xl z-20 animate-bounce">
+                            {seatEmotes[member.id].emoji}{' '}
+                            {seatEmotes[member.id].label ? <span className="text-[10px] text-amber-200">{seatEmotes[member.id].label}</span> : null}
+                          </div>
+                        )
                       )}
                       {/* Cards */}
                       {hp && (
@@ -2724,6 +3142,13 @@ export default function ClubMultiplayer() {
                           </span>
                         )}
                         <span className="truncate max-w-[80px]">{member.name}</span>
+                        {inVoiceRoom && !seatVideoStream && (
+                          seatAudioOn ? (
+                            <Mic size={10} className={isSpeaking ? 'text-emerald-400 shrink-0' : 'text-emerald-300/70 shrink-0'} />
+                          ) : (
+                            <MicOff size={10} className="text-rose-400 shrink-0" />
+                          )
+                        )}
                       </div>
 
                       <div className="text-[11px] font-mono text-emerald-300 font-semibold tabular-nums">
@@ -2758,9 +3183,21 @@ export default function ClubMultiplayer() {
                         hp &&
                         !hp.folded &&
                         primaryEquityMap.has(hp.playerId) && (
-                          <div className="mt-0.5 text-[10px] font-bold text-amber-300 tabular-nums">
+                          <div
+                            className="mt-0.5 text-[10px] font-bold text-amber-300 tabular-nums"
+                            title={
+                              !primaryEquityMap.get(hp.playerId).isDrawingDead &&
+                              primaryEquityMap.get(hp.playerId).winPct <= 0.05 &&
+                              primaryEquityMap.get(hp.playerId).tiePct >= 99.9
+                                ? 'Guaranteed chop / split'
+                                : undefined
+                            }
+                          >
                             {primaryEquityMap.get(hp.playerId).isDrawingDead
                               ? 'Dead'
+                              : primaryEquityMap.get(hp.playerId).winPct <= 0.05 &&
+                                primaryEquityMap.get(hp.playerId).tiePct >= 99.9
+                              ? 'S'
                               : `${primaryEquityMap.get(hp.playerId).equityPct.toFixed(1)}%`}
                           </div>
                         )}
@@ -2770,13 +3207,55 @@ export default function ClubMultiplayer() {
                       {member.disconnected && (
                         <div className="text-[9px] text-rose-400">Reconnecting…</div>
                       )}
-                      {isTurn && turnRemainingSec !== null && (
-                        <div className="text-[10px] font-mono text-amber-300 flex items-center justify-center gap-1 mt-0.5 tabular-nums">
-                          <Clock size={10} /> {turnRemainingSec}s
-                        </div>
-                      )}
+                      {isTurn && turnRemainingSec !== null && (() => {
+                        const timerMax = Math.max(1, Number(hand?.floorClockActive ? hand?.floorClockSeconds || cfg.turnTimerSeconds : cfg.turnTimerSeconds) || 30);
+                        const pct = Math.max(0, Math.min(100, (turnRemainingSec / timerMax) * 100));
+                        const isUrgent = turnRemainingSec <= 5;
+                        const isWarn = !isUrgent && pct <= 50;
+                        return (
+                          <div className="mt-1 space-y-0.5">
+                            <div className="h-1 w-full rounded-full bg-slate-800/90 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-200 ${
+                                  isUrgent ? 'bg-rose-500' : isWarn ? 'bg-amber-400' : 'bg-emerald-400'
+                                }`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <div
+                              className={`text-[10px] font-mono font-bold flex items-center justify-center gap-1 tabular-nums ${
+                                isUrgent ? 'text-rose-300' : isWarn ? 'text-amber-300' : 'text-emerald-300'
+                              }`}
+                            >
+                              <Clock size={10} /> {turnRemainingSec}s
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
+                      );
+                    })()
                   )}
+                </div>
+              );
+            })}
+
+            {/* Flying Throwable Projectiles across the felt */}
+            {flyingThrows.map((ft) => {
+              const fromPos = ft.fromSeat != null ? seatCoordinates(ft.fromSeat, cfg.maxSeats) : { left: '50%', top: '88%' };
+              const toPos = ft.toSeat != null ? seatCoordinates(ft.toSeat, cfg.maxSeats) : { left: '50%', top: '20%' };
+              return (
+                <div
+                  key={ft.id}
+                  style={{
+                    '--from-x': fromPos.left,
+                    '--from-y': fromPos.top,
+                    '--to-x': toPos.left,
+                    '--to-y': toPos.top,
+                  }}
+                  className="club-throw-trail pointer-events-none absolute z-40 text-3xl drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]"
+                >
+                  {ft.emoji}
                 </div>
               );
             })}
@@ -3179,27 +3658,94 @@ export default function ClubMultiplayer() {
               </div>
             )}
           </div>
-          {/* Quick Table Emotes */}
-          <div className="flex flex-wrap items-center gap-1.5 px-1">
-            {[
-              { emoji: '👏', label: '' },
-              { emoji: '🔥', label: '' },
-              { emoji: '😅', label: '' },
-              { emoji: '🧊', label: 'Ice cold' },
-              { emoji: '💣', label: 'Boom!' },
-              { emoji: '🏆', label: 'Ship it' },
-              { emoji: '🤝', label: 'Nice hand' },
-            ].map((em, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => sendCommand({ type: 'send_emote', emoji: em.emoji, label: em.label })}
-                className="px-2 py-1 rounded-lg bg-[#12161f] hover:bg-slate-800 border border-slate-800 text-xs text-slate-200 cursor-pointer flex items-center gap-1 transition-colors"
-              >
-                <span>{em.emoji}</span>
-                {em.label && <span className="text-[11px] text-slate-400">{em.label}</span>}
-              </button>
-            ))}
+          {/* Quick Table Reactions & Throwables */}
+          <div className="rounded-xl bg-[#12161f] border border-slate-800 p-2.5 space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mr-1">React</span>
+              {[
+                { emoji: '👏', label: '' },
+                { emoji: '🔥', label: '' },
+                { emoji: '😅', label: '' },
+                { emoji: '🤯', label: 'Unreal' },
+                { emoji: '🧊', label: 'Ice cold' },
+                { emoji: '💣', label: 'Boom!' },
+                { emoji: '🏆', label: 'Ship it' },
+                { emoji: '🤝', label: 'Nice hand' },
+                { emoji: '😭', label: 'Cooler' },
+                { emoji: '😎', label: 'EZ' },
+                { emoji: '🫣', label: 'Sweat' },
+                { emoji: '🤡', label: 'Bluff!' },
+                { emoji: '🙏', label: 'One time' },
+                { emoji: '💀', label: 'Rekt' },
+                { emoji: '🎉', label: 'GG' },
+              ].map((em, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => sendCommand({ type: 'send_emote', emoji: em.emoji, label: em.label })}
+                  className="px-2 py-1 rounded-lg bg-[#1a1f27] hover:bg-slate-700 border border-slate-700/80 text-xs text-slate-200 cursor-pointer flex items-center gap-1 transition-colors"
+                >
+                  <span>{em.emoji}</span>
+                  {em.label && <span className="text-[10px] text-slate-400">{em.label}</span>}
+                </button>
+              ))}
+            </div>
+
+            {(() => {
+              const otherPlayers = room.members.filter((m) => m.id !== playerId && m.seat !== null);
+              if (otherPlayers.length === 0) return null;
+              const activeTarget =
+                otherPlayers.find((m) => m.id === throwTargetId) || otherPlayers[0];
+              return (
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/80">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 mr-1">
+                    Throw at
+                  </span>
+                  <select
+                    value={activeTarget.id}
+                    onChange={(e) => setThrowTargetId(e.target.value)}
+                    className="rounded-lg bg-[#0c0f14] border border-slate-700 px-2 py-1 text-[11px] font-semibold text-white focus:outline-none focus:border-amber-400"
+                  >
+                    {otherPlayers.map((op) => (
+                      <option key={op.id} value={op.id}>
+                        {op.name} (S{op.seat + 1})
+                      </option>
+                    ))}
+                  </select>
+                  {[
+                    { emoji: '🍅', label: 'Tomato' },
+                    { emoji: '🥚', label: 'Egg' },
+                    { emoji: '🧻', label: 'TP' },
+                    { emoji: '🐟', label: 'Fish' },
+                    { emoji: '🫏', label: 'Donk' },
+                    { emoji: '🍾', label: 'Champagne' },
+                    { emoji: '💸', label: 'Rain' },
+                    { emoji: '💐', label: 'Roses' },
+                    { emoji: '☕', label: 'Coffee' },
+                    { emoji: '🧨', label: 'Boom' },
+                  ].map((th) => (
+                    <button
+                      key={th.label}
+                      type="button"
+                      onClick={() =>
+                        sendCommand({
+                          type: 'send_emote',
+                          emoji: th.emoji,
+                          label: th.label,
+                          targetPlayerId: activeTarget.id,
+                          isThrow: true,
+                        })
+                      }
+                      title={`Throw ${th.label} at ${activeTarget.name}`}
+                      className="px-2 py-1 rounded-lg bg-amber-950/35 hover:bg-amber-900/50 border border-amber-500/35 text-xs text-amber-200 cursor-pointer flex items-center gap-1 transition-colors"
+                    >
+                      <span>{th.emoji}</span>
+                      <span className="text-[10px] hidden sm:inline">{th.label}</span>
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
         </div>
 
@@ -3552,29 +4098,72 @@ export default function ClubMultiplayer() {
                 )}
               </div>
 
-              <div className="pt-2 border-t border-slate-800 space-y-2">
+              <div className="pt-2 border-t border-slate-800 space-y-2.5">
                 <div className="flex items-center justify-between font-semibold text-slate-300">
-                  <span>All-In Street Reveal Timing</span>
-                  <span className="font-mono text-amber-300 tabular-nums">
-                    {Math.max(2, Math.min(15, Number(cfg.allInRunoutSeconds) || 2))}s / street
-                  </span>
+                  <span>All-In Street Reveal</span>
+                  <div className="inline-flex rounded-lg bg-[#0c0f14] p-0.5 border border-slate-700 gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        sendCommand({
+                          type: 'update_runout_timing',
+                          mode: 'timed',
+                          seconds: Math.max(2, Math.min(15, Number(cfg.allInRunoutSeconds) || 4)),
+                        })
+                      }
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                        cfg.allInRunoutMode !== 'manual' ? 'bg-amber-500 text-black' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Timed
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        sendCommand({ type: 'update_runout_timing', mode: 'manual' })
+                      }
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                        cfg.allInRunoutMode === 'manual' ? 'bg-amber-500 text-black' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Manual
+                    </button>
+                  </div>
                 </div>
-                <input
-                  type="range"
-                  min="2"
-                  max="15"
-                  step="1"
-                  value={Math.max(2, Math.min(15, Number(cfg.allInRunoutSeconds) || 2))}
-                  onChange={(e) =>
-                    sendCommand({ type: 'update_runout_timing', seconds: Number(e.target.value) })
-                  }
-                  className="w-full accent-amber-500 cursor-pointer"
-                />
-                <div className="flex justify-between text-[10px] text-slate-500 font-mono tabular-nums">
-                  <span>2s</span>
-                  <span>8s</span>
-                  <span>15s</span>
-                </div>
+                {cfg.allInRunoutMode === 'manual' ? (
+                  <p className="text-[11px] text-slate-400">
+                    All-in streets pause until you tap <strong>Deal Flop / Turn / River</strong> on the table.
+                  </p>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>Delay per street</span>
+                      <span className="font-mono text-amber-300 tabular-nums">
+                        {Math.max(2, Math.min(15, Number(cfg.allInRunoutSeconds) || 4))}s / street
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="2"
+                      max="15"
+                      step="1"
+                      value={Math.max(2, Math.min(15, Number(cfg.allInRunoutSeconds) || 4))}
+                      onChange={(e) =>
+                        sendCommand({
+                          type: 'update_runout_timing',
+                          mode: 'timed',
+                          seconds: Number(e.target.value),
+                        })
+                      }
+                      className="w-full accent-amber-500 cursor-pointer"
+                    />
+                    <div className="flex justify-between text-[10px] text-slate-500 font-mono tabular-nums">
+                      <span>2s</span>
+                      <span>4s</span>
+                      <span>15s</span>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           )}

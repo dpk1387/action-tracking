@@ -30,12 +30,25 @@ Rules the tracker enforces:
 - **Large screens**: betting actions, presets, chips input, and **Straddle** / **Min** / **Pot** / **All-in** sit together in a compact action deck. When calling puts a player all-in, **Call** is hidden and only **Fold** and **All-in** are shown.
 - **All-In or Fold (preflop)**: only **Fold** and **All-in** are shown; raise controls, chips box, Min, and Straddle are hidden and disabled, and shortcuts are limited to `F`, `Shift+A`, and `Ctrl+Z`.
 
-## Voice control
-Tap the mic once to turn voice control on; it stays on until you tap it off (no push-to-talk, no auto-timeout). Commands apply to the current player only and must be the whole utterance — casual speech such as “I need to call someone” does not register. There is no confirmation prompt; undo a mistaken voice action with `Ctrl+Z`.
+## Voice control commands
 
-- Fold: “fold”, “I fold”. Check: “check”, “I check”. Call. All-in: “all in”, “I'm all in”.
-- Bet/raise with amounts: “raise to 200”, “raise 200”, bare “200”, “raise the minimum”, “make it 200”, “I'll do 200” — and the same phrasings with “bet” or “re-raise”. Large numbers can be spoken in words (“two hundred thousand”); `K`/`M`/`B` spoken suffixes work too.
-- Fraction-of-pot voice sizing (“half pot”, “a third”) was removed — it was rarely said live and is ambiguous. “Pot” as a sizing word is only valid in pot-limit games.
+Tap the microphone button once to turn voice control on; it stays active until you tap it off (no push-to-talk, no auto-timeout). You can use both standard single-player actions and powerful time-saving **batch / skipping commands** to advance multiple players at once. Undo any mistaken voice action instantly with `Ctrl+Z` / `Cmd+Z` or the **Undo** button.
+
+### Multiplayer Batch & Skipping Commands (Time Savers)
+- **Folds to [Seat # / Position / Name]:** e.g., *“Folds to seat 5”*, *“Folds to button”*, *“Folds to Alice”* — Automatically folds all players in turn up to that player, leaving action on them.
+- **Limps to / Checks to [Seat # / Position / Name]:** e.g., *“Checks to seat 3”*, *“Limps to the cutoff”* — Checks (if free) or calls down the line until action reaches the target player.
+- **Check around:** *“Check around”* or *“Check it around”* — Checks through all remaining active players to close the betting round when no one has opened.
+- **Fold around:** *“Fold around”* — Folds all remaining players around to the big blind / last defender.
+
+### Standard Action Commands
+- **Fold:** *“Fold”*, *“I fold”*, *“Muck”*.
+- **Check / Call:** *“Check”*, *“I check”*, *“Call”*, *“I call”*.
+- **All-in:** *“All in”*, *“I'm all in”*, *“Shove”*, *“Jam”*.
+- **Bet / Raise with amounts:** *“Raise to 200”*, *“Raise 200”*, *“Make it 200”*, *“Bet 150”*, *“Raise the minimum”*. Large numbers can be spoken in words (*“two hundred thousand”*), and `K`/`M`/`B` spoken suffixes work too.
+
+### Voice Card Entry
+- **Community cards:** Spoken runs work seamlessly (e.g., *“queen ten of diamonds”* → Qd Td; *“ace jack nine of spades”* → As Js 9s).
+- **Hole cards:** Tap a player's microphone in the all-in panel or use hole voice dictation to dictate specific hole cards.
 
 ## Help mode
 The ❓ Help toggle sits inline in the betting layout next to Voice, and the app remembers whether it is on. It shows, for the player to act:

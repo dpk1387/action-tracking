@@ -75,6 +75,28 @@ onAuthStateChanged(auth, (user) => {
   }
 });
 
+function stripUndefinedForFirestore(value) {
+  if (value === undefined) return undefined;
+  if (value === null || typeof value !== 'object') return value;
+  if (value instanceof Date) return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => (item === undefined ? null : stripUndefinedForFirestore(item)));
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    return value;
+  }
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (v === undefined) continue;
+    const cleaned = stripUndefinedForFirestore(v);
+    if (cleaned !== undefined) {
+      out[k] = cleaned;
+    }
+  }
+  return out;
+}
+
 export function saveCompletedSession(sessionData) {
   if (!sessionData) return;
   try {
@@ -82,14 +104,14 @@ export function saveCompletedSession(sessionData) {
     const id = sessionData.id || sessionData.shareCode || ('completed_' + Date.now());
     const user = auth.currentUser;
 
-    const record = {
+    const record = stripUndefinedForFirestore({
       ...sessionData,
       id,
       completedAt: sessionData.completedAt || new Date().toISOString(),
       isCompleted: true,
       userId: user ? user.uid : (sessionData.userId || null),
       userEmail: user ? user.email : (sessionData.userEmail || null),
-    };
+    });
 
     const filtered = existing.filter((s) => s.id !== id && s.shareCode !== id);
     const updated = [record, ...filtered];

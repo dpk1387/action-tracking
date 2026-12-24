@@ -28,6 +28,8 @@ import StacksBar from '@/components/poker/StacksBar';
 import PokerTable from '@/components/poker/PokerTable';
 import HandHistoryCard from '@/components/poker/HandHistoryCard';
 import TournamentClockView from '@/components/poker/TournamentClockView';
+import BroadcastEquityBar from '@/components/poker/BroadcastEquityBar';
+import { computeBroadcastEquity } from '@/lib/broadcastEquity';
 
 const STREET_BADGE_STYLE = {
   preflop: 'bg-slate-800/90 text-slate-200 border-slate-600/60',
@@ -164,6 +166,33 @@ export default function SpectatorView() {
       winningPlayerIds: winIds,
     };
   }, [hand, safeHoleCards]);
+
+  const specEquityKey = useMemo(() => {
+    if (!hand) return '';
+    const boardKey = (hand.communityCards || []).map((c) => (c && !c.hidden ? `${c.rank}${c.suit}` : '?')).join('');
+    const holeKey = (hand.players || [])
+      .map((p) => `${p.id}:${p.status}:${(safeHoleCards?.[p.id] ?? safeHoleCards?.[String(p.id)] ?? []).map((c) => (c && !c.hidden ? `${c.rank}${c.suit}` : '?')).join('')}`)
+      .join('|');
+    return `${hand.handNumber || 0}:${hand.variant || 'nlh'}:${hand.phase}:${hand.currentPlayer}:${hand.currentBet || 0}:${boardKey}:${holeKey}`;
+  }, [hand, safeHoleCards]);
+
+  const broadcastEquity = useMemo(() => {
+    if (!hand || hand.phase === 'awarded') return null;
+    return computeBroadcastEquity({
+      hand,
+      holeCards: safeHoleCards,
+      incomingEquity: equity,
+      iterations: 3000,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [specEquityKey, equity]);
+
+  const effectiveEquity = useMemo(() => {
+    if (broadcastEquity?.byId && Object.keys(broadcastEquity.byId).length >= 2) {
+      return { byId: broadcastEquity.byId, tieById: broadcastEquity.tieById, split: broadcastEquity.splitPct };
+    }
+    return equity;
+  }, [broadcastEquity, equity]);
 
   const handleJoinCode = (e) => {
     e.preventDefault();
@@ -374,7 +403,7 @@ export default function SpectatorView() {
           <PokerTable
             hand={{ ...hand, displayUnit: activeUnit }}
             holeCards={safeHoleCards}
-            equity={equity}
+            equity={effectiveEquity}
             sidePots={sidePots}
             pot={mainPot}
             positions={posList}
@@ -394,6 +423,12 @@ export default function SpectatorView() {
             tableAnimations={tableAnimations}
           />
         </section>
+
+        {broadcastEquity && (
+          <section aria-label="Live equity and outs">
+            <BroadcastEquityBar equityData={broadcastEquity} compact hideAmounts={hideAmounts} />
+          </section>
+        )}
 
         {/* BOTTOM: Live Action Feed & Last Hand Recap */}
         <section className="rounded-2xl border border-white/10 bg-[#14181e]/90 p-3 sm:p-4 shadow-xl">

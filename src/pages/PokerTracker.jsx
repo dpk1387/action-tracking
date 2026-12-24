@@ -51,7 +51,7 @@ import {
   startHand, applyAction, reconcileHandHideAmounts, dealNextStreet, fillBoard, endHand, computePots, awardPots, nextHand,
   positionForSeat, getButtonIndex, firstActiveAfter, money, formatPotAmount, formatPotOutcome, formatSessionName, getMultipleBoardWinPercentages, potTotal, STREET_LABEL, calcEquity, VARIANTS, GAME_TYPES, variantMeta, tryAutoWinners, winningHandCards, refundUncontestedPots, effectiveHoleSize, holeCardsComplete, recomputeBlindsForLevel, postBlinds, bbaPotOpts, recordOutOfTurn, formatBlinds, bettingFrozen, isAllInShowdown, parseAmount, clone, calcAnteForType,
   anteForLevel, rankDisplay, SUIT_SYMBOL,
-  goDiscardStage, rebuyBlocker, isPotLimitVariant, goModeSupported, isBombPotVariant, isAllInOrFoldVariant, aofDefaultStackBB,
+  goDiscardStage, rebuyBlocker, isPotLimitVariant, goModeSupported, isBombPotVariant, isIndianPokerVariant, isNoBoardVariant, normalizeIndianPokerConfig, indianPokerTopCardLabel, isIndianPokerTopCard, isAllInOrFoldVariant, aofDefaultStackBB,
 } from '@/lib/poker';
 import { rewardFor, mixedRewardFor } from '@/lib/sevenTwoPatterns';
 import { suggestAnte } from '@/lib/poker';
@@ -216,6 +216,7 @@ export default function PokerTracker() {
   const [showSetLevel, setShowSetLevel] = useState(false);
   const [bonusApplied, setBonusApplied] = useState(false);
   const [sevenTwoFoldWinner, setSevenTwoFoldWinner] = useState(null);
+  const [pendingIpFold, setPendingIpFold] = useState(null);
 
   // Compact Mode state (auto-enabled on small screens, persists preference)
   const [isCompactMode, setIsCompactMode] = useState(() => {
@@ -624,7 +625,7 @@ export default function PokerTracker() {
     const pos = positions(h);
     const activeHoles = isGoMode ? goHoleCards : holeCards;
     const resolvedHoles = clone(activeHoles || {});
-    const isBombVar = isBombPotVariant(h.variant);
+    const isBlindFreeVar = isBombPotVariant(h.variant) || isIndianPokerVariant(h.variant);
     sessionStore.addHand({
       handNumber: h.handNumber,
       mode: h.mode || config?.mode || 'cash',
@@ -635,8 +636,8 @@ export default function PokerTracker() {
       buttonSeat: h.buttonSeat,
       sbSeat: h.sbSeat,
       bbSeat: h.bbSeat,
-      smallBlind: isBombVar ? 0 : h.smallBlind,
-      bigBlind: isBombVar ? 0 : h.bigBlind,
+      smallBlind: isBlindFreeVar ? 0 : h.smallBlind,
+      bigBlind: isBlindFreeVar ? 0 : h.bigBlind,
       thirdBlind: h.thirdBlind,
       fourthBlind: h.fourthBlind,
       anteType: h.anteType,
@@ -644,6 +645,11 @@ export default function PokerTracker() {
       bombAmount: h.bombAmount,
       bombPot: h.bombPot,
       bombBoards: h.bombBoards,
+      ...(h.indianPokerConfig ? { indianPokerConfig: clone(h.indianPokerConfig) } : {}),
+      ...(h.rollOverPot ? { rollOverPot: h.rollOverPot } : {}),
+      ...(h.nextRollOverPot ? { nextRollOverPot: h.nextRollOverPot } : {}),
+      ...(h.pendingPenaltyRollover ? { pendingPenaltyRollover: h.pendingPenaltyRollover } : {}),
+      ...(Array.isArray(h.penalties) && h.penalties.length ? { penalties: clone(h.penalties) } : {}),
       runTimes: Math.max(1, Math.min(3, Number(h.runTimes) || (h.boardC?.length ? 3 : h.boardB?.length ? 2 : 1))),
       doubleBoard: h.doubleBoard,
       killPot: h.killPot,
@@ -708,7 +714,7 @@ export default function PokerTracker() {
     return h.players.map((_, i) => positionForSeat(n, bi, i, h.variant));
   };
 
-  const resetHoleCards = () => { setHoleCards({}); setEquity(null); setPirateExposed({}); setPirateDone(false); };
+  const resetHoleCards = () => { setHoleCards({}); setEquity(null); setPirateExposed({}); setPirateDone(false); setPendingIpFold(null); };
   const pushHistory = (h) => {
     setHistory((prev) => [...prev, h]);
     setRedoHistory([]);
@@ -782,6 +788,7 @@ export default function PokerTracker() {
           bombBoards: cfg.bombBoards || (cfg.doubleBoard ? 2 : 1),
           baseBombBoards: cfg.bombBoards || (cfg.doubleBoard ? 2 : 1),
           bombAmount: cfg.bombAmount || prev.bombAmount,
+          indianPokerConfig: cfg.indianPokerConfig ? normalizeIndianPokerConfig(cfg.indianPokerConfig) : prev.indianPokerConfig,
           smallBlind: cfg.smallBlind != null ? cfg.smallBlind : prev.smallBlind,
           bigBlind: cfg.bigBlind != null ? cfg.bigBlind : prev.bigBlind,
           thirdBlind: cfg.thirdBlind != null ? cfg.thirdBlind : prev.thirdBlind,
@@ -824,7 +831,7 @@ export default function PokerTracker() {
           updated.levelCount = Math.max(1, updated.players.length);
         }
         const noActionYet = !updated.actionHistory || updated.actionHistory.length === 0;
-        if (noActionYet && (updated.street === 'preflop' || isBombPotVariant(updated.variant))) {
+        if (noActionYet && (updated.street === 'preflop' || isBombPotVariant(updated.variant) || isIndianPokerVariant(updated.variant))) {
           updated = recomputeBlindsForLevel(updated, updated.smallBlind, updated.bigBlind, updated.anteAmount);
         }
         return updated;
@@ -863,6 +870,72 @@ export default function PokerTracker() {
     resetHoleCards();
   };
 
+  const handleBatchAction = (kind, targetId) => {
+    if (!hand || hand.currentPlayer < 0 || bettingFrozen(hand)) return 0;
+    pushHistory(hand);
+    let curHand = clone(hand);
+    let count = 0;
+    const maxLoops = 25;
+
+    while (curHand.currentPlayer >= 0 && !bettingFrozen(curHand) && count < maxLoops) {
+      const actor = curHand.players[curHand.currentPlayer];
+      if (!actor || actor.status === 'folded' || actor.status === 'allin') break;
+
+      if (kind === 'fold_to') {
+        if (targetId && actor.id === targetId) break;
+        const nextH = applyAction(curHand, curHand.currentPlayer, 'fold');
+        if (nextH && !nextH.error) {
+          curHand = nextH;
+          count += 1;
+        } else {
+          break;
+        }
+      } else if (kind === 'limp_to') {
+        if (targetId && actor.id === targetId) break;
+        const currentBet = curHand.currentBet || 0;
+        const actorBet = getDisplayStreetBet(curHand, actor);
+        const toCall = Math.max(0, currentBet - actorBet);
+        const actionType = toCall === 0 ? 'check' : 'call';
+        const nextH = applyAction(curHand, curHand.currentPlayer, actionType);
+        if (nextH && !nextH.error) {
+          curHand = nextH;
+          count += 1;
+        } else {
+          break;
+        }
+      } else if (kind === 'check_around') {
+        const currentBet = curHand.currentBet || 0;
+        const actorBet = getDisplayStreetBet(curHand, actor);
+        const toCall = Math.max(0, currentBet - actorBet);
+        if (toCall > 0) break;
+        const nextH = applyAction(curHand, curHand.currentPlayer, 'check');
+        if (nextH && !nextH.error) {
+          curHand = nextH;
+          count += 1;
+        } else {
+          break;
+        }
+      } else if (kind === 'fold_around') {
+        const nf = curHand.players.filter((p) => p.status !== 'folded');
+        if (nf.length <= 1) break;
+        const nextH = applyAction(curHand, curHand.currentPlayer, 'fold');
+        if (nextH && !nextH.error) {
+          curHand = nextH;
+          count += 1;
+        } else {
+          break;
+        }
+      } else {
+        break;
+      }
+    }
+
+    if (count > 0) {
+      setHand(curHand);
+    }
+    return count;
+  };
+
   const handleAction = (...args) => {
     let type;
     let amount;
@@ -883,8 +956,36 @@ export default function PokerTracker() {
       amount = args[1];
     }
 
+    if (isIndianPokerVariant(hand?.variant) && type === 'fold') {
+      const ipCfg = normalizeIndianPokerConfig(hand.indianPokerConfig);
+      const actingP = hand.players?.[actingPlayerId];
+      const knownCard = actingP ? (isGoMode ? goHoleCards : holeCards)?.[actingP.id]?.[0] : null;
+      if (knownCard) {
+        executeAction(actingPlayerId, 'fold', amount, {
+          foldedCard: knownCard,
+          isTopCardFold: ipCfg.foldPenaltyEnabled && isIndianPokerTopCard(knownCard, ipCfg),
+        });
+        return;
+      }
+      if (ipCfg.foldPenaltyEnabled && actingP) {
+        setPendingIpFold({
+          playerIdx: actingPlayerId,
+          playerId: actingP.id,
+          playerName: actingP.name,
+          topCardLabel: indianPokerTopCardLabel(ipCfg),
+          ipCfg,
+          amount,
+        });
+        return;
+      }
+    }
+
+    executeAction(actingPlayerId, type, amount);
+  };
+
+  const executeAction = (actingPlayerId, type, amount, extraOpts = {}) => {
     setCalledClockActive(false);
-    let next = applyAction(hand, actingPlayerId, type, amount, { resolveEffective: isGoMode || !hideAmounts });
+    let next = applyAction(hand, actingPlayerId, type, amount, { resolveEffective: isGoMode || !hideAmounts, ...extraOpts });
     if (next && next.error) { setActionError(next.error); return; }
     if (isGoMode && next) {
       // Crazy Pineapple discards on the flop, never preflop in GO Mode.
@@ -935,6 +1036,16 @@ export default function PokerTracker() {
     } else {
       setHand(next);
     }
+  };
+
+  const handleConfirmIpFold = ({ isTopCardFold, foldedCard }) => {
+    if (!pendingIpFold) return;
+    const { playerIdx, playerId, amount } = pendingIpFold;
+    setPendingIpFold(null);
+    if (foldedCard && playerId != null) {
+      setHoleCards((prev) => ({ ...prev, [playerId]: [foldedCard] }));
+    }
+    executeAction(playerIdx, 'fold', amount, { isTopCardFold, foldedCard });
   };
 
   const handleGoRunTimes = (times) => {
@@ -1386,7 +1497,7 @@ export default function PokerTracker() {
           smallBlind: currentHand?.smallBlind || config?.smallBlind || 25,
           bigBlind: currentHand?.bigBlind || config?.bigBlind || 50,
           playerNames: (currentHand?.players || config?.players || []).map((p) => p.name || `Player ${p.seat}`),
-          winnerName: winner?.name,
+          winnerName: winner?.name || null,
           hands: hands,
           completedAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -1569,6 +1680,19 @@ export default function PokerTracker() {
         runTimes: 1,
         runItSelected: null,
       };
+    }
+    if (currentHand && isIndianPokerVariant(currentHand.variant)) {
+      const activeHolesMap = isGoMode ? goHoleCards : holeCards;
+      const seenCards = new Set((currentHand.handFoldedCards || []).filter((c) => c?.rank && c?.suit).map((c) => c.rank + c.suit));
+      const mergedDealt = [...(currentHand.handFoldedCards || [])];
+      (currentHand.players || []).forEach((p) => {
+        const c = activeHolesMap?.[p.id]?.[0];
+        if (c && c.rank && c.suit && !seenCards.has(c.rank + c.suit)) {
+          seenCards.add(c.rank + c.suit);
+          mergedDealt.push(c);
+        }
+      });
+      currentHand = { ...currentHand, handFoldedCards: mergedDealt };
     }
     const res = advanceToNextHand(currentHand);
     setHistory([]);
@@ -1886,11 +2010,14 @@ export default function PokerTracker() {
       try {
         const iters = meta.group === 'omaha' ? (meta.holeSize <= 4 ? 5000 : 3000) : 20000;
         const byId = {};
+        const tieById = {};
         let splitPct = 0;
         const isMultiRun = Number(hand.runTimes) >= 2;
         const isTripleRun = Number(hand.runTimes) >= 3;
         const isTripleBomb = (Number(hand.bombBoards) >= 3) || (hand.boardC && hand.boardC.length > 0);
 
+        const ipCfg = variant === 'indian_poker' ? normalizeIndianPokerConfig(hand.indianPokerConfig) : null;
+        const ipBurnedDead = [];
         if (isMultiRun) {
           // Multi-run (Run it 2x / 3x): Live equity is for the CURRENT BOARD ONLY!
           const cardsA = (hand.communityCards || []).filter((c) => c && !c.hidden);
@@ -1917,34 +2044,46 @@ export default function PokerTracker() {
             // All boards complete: Show final board win percentages at the end!
             const boardWinPcts = getMultipleBoardWinPercentages(hand, holeCards);
             if (boardWinPcts) {
-              setEquity({ byId: boardWinPcts, split: 0, currentBoardIndex: 'final', isFinal: true });
+              setEquity({ byId: boardWinPcts, tieById: {}, split: 0, currentBoardIndex: 'final', isFinal: true });
               return;
             }
             activeBoard = isTripleRun ? cardsC : cardsB;
           }
 
-          const res = calcEquity(holes, activeBoard, iters, variant, drawSize, deadCards);
-          nf.forEach((p, i) => { byId[p.id] = res.results[i].win; });
+          const res = calcEquity(holes, activeBoard, iters, variant, drawSize, [...deadCards, ...ipBurnedDead], ipCfg);
+          nf.forEach((p, i) => {
+            byId[p.id] = res.results[i].win;
+            tieById[p.id] = res.results[i].tie || 0;
+          });
           splitPct = res.split;
-          setEquity({ byId, split: splitPct, currentBoardIndex, isFinal: false });
+          setEquity({ byId, tieById, split: splitPct, currentBoardIndex, isFinal: false });
         } else if (isTripleBomb) {
-          const resA = calcEquity(holes, hand.communityCards, iters, variant, drawSize);
-          const resB = calcEquity(holes, hand.boardB || [], iters, variant, drawSize);
-          const resC = calcEquity(holes, hand.boardC || [], iters, variant, drawSize);
-          nf.forEach((p, i) => { byId[p.id] = (resA.results[i].win + resB.results[i].win + resC.results[i].win) / 3; });
+          const resA = calcEquity(holes, hand.communityCards, iters, variant, drawSize, ipBurnedDead, ipCfg);
+          const resB = calcEquity(holes, hand.boardB || [], iters, variant, drawSize, ipBurnedDead, ipCfg);
+          const resC = calcEquity(holes, hand.boardC || [], iters, variant, drawSize, ipBurnedDead, ipCfg);
+          nf.forEach((p, i) => {
+            byId[p.id] = (resA.results[i].win + resB.results[i].win + resC.results[i].win) / 3;
+            tieById[p.id] = ((resA.results[i].tie || 0) + (resB.results[i].tie || 0) + (resC.results[i].tie || 0)) / 3;
+          });
           splitPct = (resA.split + resB.split + resC.split) / 3;
-          setEquity({ byId, split: splitPct });
+          setEquity({ byId, tieById, split: splitPct });
         } else if (hand.doubleBoard) {
-          const resA = calcEquity(holes, hand.communityCards, iters, variant, drawSize);
-          const resB = calcEquity(holes, hand.boardB || [], iters, variant, drawSize);
-          nf.forEach((p, i) => { byId[p.id] = (resA.results[i].win + resB.results[i].win) / 2; });
+          const resA = calcEquity(holes, hand.communityCards, iters, variant, drawSize, ipBurnedDead, ipCfg);
+          const resB = calcEquity(holes, hand.boardB || [], iters, variant, drawSize, ipBurnedDead, ipCfg);
+          nf.forEach((p, i) => {
+            byId[p.id] = (resA.results[i].win + resB.results[i].win) / 2;
+            tieById[p.id] = ((resA.results[i].tie || 0) + (resB.results[i].tie || 0)) / 2;
+          });
           splitPct = (resA.split + resB.split) / 2;
-          setEquity({ byId, split: splitPct });
+          setEquity({ byId, tieById, split: splitPct });
         } else {
-          const res = calcEquity(holes, hand.communityCards, iters, variant, drawSize);
-          nf.forEach((p, i) => { byId[p.id] = res.results[i].win; });
+          const res = calcEquity(holes, hand.communityCards, iters, variant, drawSize, ipBurnedDead, ipCfg);
+          nf.forEach((p, i) => {
+            byId[p.id] = res.results[i].win;
+            tieById[p.id] = res.results[i].tie || 0;
+          });
           splitPct = res.split;
-          setEquity({ byId, split: splitPct });
+          setEquity({ byId, tieById, split: splitPct });
         }
       } catch (err) {
         console.error('Equity calc error:', err);
@@ -1968,15 +2107,18 @@ export default function PokerTracker() {
     const lvl = sched[idx];
     if (!lvl || lvl.type === 'break' || lvl.type === 'color_up') return;
     const isBombVar = isBombPotVariant(hand.variant);
+    const isIpVar = isIndianPokerVariant(hand.variant);
+    const isAnteOnlyVar = isBombVar || isIpVar;
     const bbVal = parseAmount(lvl.bigBlind) ?? Number(lvl.bigBlind) ?? 0;
     const sbVal = parseAmount(lvl.smallBlind) ?? Number(lvl.smallBlind) ?? 0;
     const lvlAnteVal = parseAmount(lvl.ante) ?? Number(lvl.ante) ?? 0;
-    if (!isBombVar && (bbVal <= 0 || sbVal <= 0)) return;
+    if (!isAnteOnlyVar && (bbVal <= 0 || sbVal <= 0)) return;
     if (isBombVar && lvlAnteVal <= 0) return;
+    if (isIpVar && lvlAnteVal < 0) return;
     const targetLvlNum = appliedLevelNumber({ ...hand, blindLevel: idx });
-    const ante = isBombVar ? lvlAnteVal : anteForLevel(hand, bbVal, lvl.ante, lvl.smallBlind, targetLvlNum);
-    const newSB = isBombVar ? 0 : sbVal;
-    const newBB = isBombVar ? 0 : bbVal;
+    const ante = isAnteOnlyVar ? lvlAnteVal : anteForLevel(hand, bbVal, lvl.ante, lvl.smallBlind, targetLvlNum);
+    const newSB = isAnteOnlyVar ? 0 : sbVal;
+    const newBB = isAnteOnlyVar ? 0 : bbVal;
     if (newSB === hand.smallBlind && newBB === hand.bigBlind && ante === hand.anteAmount && (!isBombVar || ante === hand.bombAmount)) return;
     setHand(recomputeBlindsForLevel(hand, newSB, newBB, ante));
   }, [hand]);
@@ -2031,11 +2173,12 @@ export default function PokerTracker() {
     }
     if (oot.kind === 'aggressive' && oot.amount && Number(oot.amount) > 0) {
       const amt = Number(oot.amount);
+      const isInd = isIndianPokerVariant(hand.variant);
       const minRaise = hand.currentBet === 0
-        ? hand.bigBlind
-        : (hand.street === 'preflop' && (!hand.raiseLevel || hand.raiseLevel <= 1))
-        ? Math.max(hand.currentBet * 2, hand.currentBet + (hand.lastRaiseAmount || hand.bigBlind))
-        : hand.currentBet + (hand.lastRaiseAmount || hand.bigBlind);
+        ? (hand.bigBlind || hand.bombAmount || hand.anteAmount || 1)
+        : (hand.street === 'preflop' && !isInd && (!hand.raiseLevel || hand.raiseLevel <= 1))
+        ? Math.max(hand.currentBet * 2, hand.currentBet + (hand.lastRaiseAmount || hand.bigBlind || hand.anteAmount || 1))
+        : hand.currentBet + Math.max(hand.lastRaiseAmount || 0, hand.bigBlind || hand.bombAmount || hand.anteAmount || 1);
       if (amt >= minRaise && amt <= cp.currentBet + cp.stack) {
         const t = setTimeout(() => {
           pushHistory(hand);
@@ -2050,15 +2193,16 @@ export default function PokerTracker() {
     pushHistory(hand);
     setHand((prev) => {
       const isBombVar = isBombPotVariant(prev.variant);
+      const isAnteOnlyVar = isBombVar || isIndianPokerVariant(prev.variant);
       const sched = Array.isArray(prev.blindSchedule) ? prev.blindSchedule.slice() : [];
       const atLast = !sched.length || (prev.blindLevel || 0) >= sched.length - 1;
       if (atLast) {
         const nextLvlNum = appliedLevelNumber(prev) + 1;
         sched.push({
           type: 'level',
-          smallBlind: isBombVar ? 0 : sb,
-          bigBlind: isBombVar ? 0 : bb,
-          ante: isBombVar ? ante : calcAnteForType(prev.anteType, bb, ante, prev.bbaEarlyHalfAnte, prev.bbaEarlyHalfAnteLevel, nextLvlNum),
+          smallBlind: isAnteOnlyVar ? 0 : sb,
+          bigBlind: isAnteOnlyVar ? 0 : bb,
+          ante: isAnteOnlyVar ? ante : calcAnteForType(prev.anteType, bb, ante, prev.bbaEarlyHalfAnte, prev.bbaEarlyHalfAnteLevel, nextLvlNum),
         });
         return { ...prev, blindSchedule: sched };
       }
@@ -2066,8 +2210,8 @@ export default function PokerTracker() {
       return {
         ...prev,
         blindSchedule: sched,
-        smallBlind: isBombVar ? 0 : sb,
-        bigBlind: isBombVar ? 0 : bb,
+        smallBlind: isAnteOnlyVar ? 0 : sb,
+        bigBlind: isAnteOnlyVar ? 0 : bb,
         anteAmount: ante,
         bombAmount: isBombVar ? ante : prev.bombAmount,
         blindLevel: levelIdx,
@@ -2111,10 +2255,11 @@ export default function PokerTracker() {
         base.levelCount = Math.max(1, base.players?.length || 1);
         if (nextLevel && nextLevel.type !== 'break' && nextLevel.type !== 'color_up') {
           const isBombVar = isBombPotVariant(prev.variant);
-          const nextBB = isBombVar ? 0 : (parseAmount(nextLevel.bigBlind) ?? Number(nextLevel.bigBlind) ?? 0);
-          const nextSB = isBombVar ? 0 : (parseAmount(nextLevel.smallBlind) ?? Number(nextLevel.smallBlind) ?? 0);
+          const isAnteOnlyVar = isBombVar || isIndianPokerVariant(prev.variant);
+          const nextBB = isAnteOnlyVar ? 0 : (parseAmount(nextLevel.bigBlind) ?? Number(nextLevel.bigBlind) ?? 0);
+          const nextSB = isAnteOnlyVar ? 0 : (parseAmount(nextLevel.smallBlind) ?? Number(nextLevel.smallBlind) ?? 0);
           const targetLvlNum = appliedLevelNumber({ ...prev, blindLevel: nextIdx });
-          const ante = isBombVar ? (parseAmount(nextLevel.ante) ?? Number(nextLevel.ante) ?? prev.anteAmount) : calcAnteForType(prev.anteType, nextBB, nextLevel.ante, prev.bbaEarlyHalfAnte, prev.bbaEarlyHalfAnteLevel, targetLvlNum);
+          const ante = isAnteOnlyVar ? (parseAmount(nextLevel.ante) ?? Number(nextLevel.ante) ?? prev.anteAmount) : calcAnteForType(prev.anteType, nextBB, nextLevel.ante, prev.bbaEarlyHalfAnte, prev.bbaEarlyHalfAnteLevel, targetLvlNum);
           base.smallBlind = nextSB;
           base.bigBlind = nextBB;
           base.anteAmount = ante;
@@ -2166,10 +2311,11 @@ export default function PokerTracker() {
       };
       if (nextLevel && nextLevel.type !== 'break' && nextLevel.type !== 'color_up') {
         const isBombVar = isBombPotVariant(prev.variant);
-        const nextBB = isBombVar ? 0 : (parseAmount(nextLevel.bigBlind) ?? Number(nextLevel.bigBlind) ?? 0);
-        const nextSB = isBombVar ? 0 : (parseAmount(nextLevel.smallBlind) ?? Number(nextLevel.smallBlind) ?? 0);
+        const isAnteOnlyVar = isBombVar || isIndianPokerVariant(prev.variant);
+        const nextBB = isAnteOnlyVar ? 0 : (parseAmount(nextLevel.bigBlind) ?? Number(nextLevel.bigBlind) ?? 0);
+        const nextSB = isAnteOnlyVar ? 0 : (parseAmount(nextLevel.smallBlind) ?? Number(nextLevel.smallBlind) ?? 0);
         const targetLvlNum = appliedLevelNumber({ ...prev, blindLevel: nextIdx });
-        const ante = isBombVar ? (parseAmount(nextLevel.ante) ?? Number(nextLevel.ante) ?? prev.anteAmount) : calcAnteForType(prev.anteType, nextBB, nextLevel.ante, prev.bbaEarlyHalfAnte, prev.bbaEarlyHalfAnteLevel, targetLvlNum);
+        const ante = isAnteOnlyVar ? (parseAmount(nextLevel.ante) ?? Number(nextLevel.ante) ?? prev.anteAmount) : calcAnteForType(prev.anteType, nextBB, nextLevel.ante, prev.bbaEarlyHalfAnte, prev.bbaEarlyHalfAnteLevel, targetLvlNum);
         base.smallBlind = nextSB;
         base.bigBlind = nextBB;
         base.anteAmount = ante;
@@ -2184,17 +2330,18 @@ export default function PokerTracker() {
     const sched = hand.blindSchedule;
     const atLast = !sched?.length || (hand.blindLevel || 0) >= sched.length - 1;
     const isBombVar = isBombPotVariant(hand.variant);
+    const isAnteOnlyVar = isBombVar || isIndianPokerVariant(hand.variant);
     setPreplannerLevel(atLast);
     if (sched?.length && !atLast) {
       const nextIdx = Math.min((hand.blindLevel || 0) + 1, sched.length - 1);
       const lvl = sched[nextIdx];
       const nextLvlNum = appliedLevelNumber({ ...hand, blindLevel: nextIdx });
       setBlindsPrefill({
-        smallBlind: isBombVar ? 0 : lvl.smallBlind,
-        bigBlind: isBombVar ? 0 : lvl.bigBlind,
-        anteAmount: isBombVar ? (parseAmount(lvl.ante) ?? Number(lvl.ante) ?? hand.anteAmount) : calcAnteForType(hand.anteType, lvl.bigBlind, lvl.ante, hand.bbaEarlyHalfAnte, hand.bbaEarlyHalfAnteLevel, nextLvlNum),
+        smallBlind: isAnteOnlyVar ? 0 : lvl.smallBlind,
+        bigBlind: isAnteOnlyVar ? 0 : lvl.bigBlind,
+        anteAmount: isAnteOnlyVar ? (parseAmount(lvl.ante) ?? Number(lvl.ante) ?? hand.anteAmount) : calcAnteForType(hand.anteType, lvl.bigBlind, lvl.ante, hand.bbaEarlyHalfAnte, hand.bbaEarlyHalfAnteLevel, nextLvlNum),
       });
-    } else if (isBombVar) {
+    } else if (isAnteOnlyVar) {
       setBlindsPrefill({
         smallBlind: 0,
         bigBlind: 0,
@@ -2249,10 +2396,11 @@ export default function PokerTracker() {
       }
       if (noAction && !inBreak && targetLevel && targetLevel.type !== 'break' && targetLevel.type !== 'color_up') {
         const isBombVar = isBombPotVariant(prev.variant);
-        const targetBB = isBombVar ? 0 : (parseAmount(targetLevel.bigBlind) ?? Number(targetLevel.bigBlind) ?? 0);
-        const targetSB = isBombVar ? 0 : (parseAmount(targetLevel.smallBlind) ?? Number(targetLevel.smallBlind) ?? 0);
+        const isAnteOnlyVar = isBombVar || isIndianPokerVariant(prev.variant);
+        const targetBB = isAnteOnlyVar ? 0 : (parseAmount(targetLevel.bigBlind) ?? Number(targetLevel.bigBlind) ?? 0);
+        const targetSB = isAnteOnlyVar ? 0 : (parseAmount(targetLevel.smallBlind) ?? Number(targetLevel.smallBlind) ?? 0);
         const targetLvlNum = appliedLevelNumber({ ...prev, blindLevel: targetIdx });
-        const ante = isBombVar ? (parseAmount(targetLevel.ante) ?? Number(targetLevel.ante) ?? prev.anteAmount) : anteForLevel(prev, targetBB, targetLevel.ante, targetLevel.smallBlind, targetLvlNum);
+        const ante = isAnteOnlyVar ? (parseAmount(targetLevel.ante) ?? Number(targetLevel.ante) ?? prev.anteAmount) : anteForLevel(prev, targetBB, targetLevel.ante, targetLevel.smallBlind, targetLvlNum);
         base.smallBlind = targetSB;
         base.bigBlind = targetBB;
         base.anteAmount = ante;
@@ -2668,8 +2816,10 @@ export default function PokerTracker() {
   const isFinalStreet = hand?.variant === 'ocean' ? hand?.street === 'ocean' : hand?.street === 'river';
   const isRiverEnd = isFinalStreet && (hand.currentPlayer === -1 || frozen) && !isRedRiverPending;
   const isShowtime = hand?.variant === 'showtime';
+  const isIndianPoker = isIndianPokerVariant(hand?.variant);
   const showHoleEntry = hand && hand.phase !== 'awarded' && (
     isShowtime ||
+    isIndianPoker ||
     (nonFolded.length >= 2 && (
       hand.phase === 'ended' ||
       (hand.currentPlayer === -1 && (isAllInAllPlayers || isRiverEnd)) ||
@@ -2778,7 +2928,7 @@ export default function PokerTracker() {
       (hand?.tournamentFormat === 'rebuy' && allBustedInclHand.some((e) => rebuyBlocker(hand, { ...e, stack: 0 }, curLvlNum - 1) === null))
     )
   );
-  const lowGame = variantMeta(variant).group === 'low';
+  const noBoardGame = isNoBoardVariant(variant);
 
   const { highlightKeys, winningPlayerIds } = useMemo(() => {
     const keys = new Set();
@@ -3080,12 +3230,14 @@ export default function PokerTracker() {
                           <UserPlus size={15} className="text-emerald-400" />
                           Add player
                         </button>
-                        <button
-                          onClick={() => setShowBombPotModal(true)}
-                          className="rounded-lg bg-amber-900/60 hover:bg-amber-800 text-amber-200 border border-amber-700/60 font-semibold text-sm px-3 py-2 cursor-pointer flex items-center gap-1.5 shadow"
-                        >
-                          💣 Bomb pot
-                        </button>
+                        {!isIndianPoker && (
+                          <button
+                            onClick={() => setShowBombPotModal(true)}
+                            className="rounded-lg bg-amber-900/60 hover:bg-amber-800 text-amber-200 border border-amber-700/60 font-semibold text-sm px-3 py-2 cursor-pointer flex items-center gap-1.5 shadow"
+                          >
+                            💣 Bomb pot
+                          </button>
+                        )}
                       </>
                     )}
                     {!isCash && !isLateRegOver && (
@@ -3206,8 +3358,8 @@ export default function PokerTracker() {
 
               {/* Status bar */}
               <div className="flex flex-wrap gap-4 text-sm text-slate-300">
-                <span>{hand.bombPot ? formatBlinds(hand) : `Blinds: ${formatBlinds(hand)}`}</span>
-                <span>Street: {STREET_LABEL[hand.street]}</span>
+                <span>{(hand.bombPot || isIndianPoker) ? formatBlinds(hand) : `Blinds: ${formatBlinds(hand)}`}</span>
+                <span>{isIndianPoker ? 'Round: Forehead Betting' : `Street: ${STREET_LABEL[hand.street]}`}</span>
                 <span className={saveStatus.ok === false ? 'text-rose-300' : 'text-emerald-300/80'}>{saveStatus.saving ? 'Saving…' : saveStatus.ok === false ? 'Save failed' : saveStatus.at ? 'Auto-saved' : 'Auto-save on'}</span>
                 <span>{nonFolded.length} players in</span>
                 {activeSideGames.length > 0 && (
@@ -3226,7 +3378,7 @@ export default function PokerTracker() {
             <div className={isFullScreen ? 'hidden lg:block' : ''}>
               <div className={`flex items-center justify-between ${isFullScreen ? 'mb-0.5' : 'mb-1'}`}>
                 <span className="text-xs text-slate-500 uppercase tracking-wider">Stacks</span>
-                {!isFullScreen && (
+                {!isFullScreen && !isIndianPoker && Number(hand?.bigBlind) > 0 && (
                   <div className="flex items-center gap-1 bg-[#1a1d22] border border-[#2a2f37] rounded-lg p-0.5">
                     <button
                       type="button"
@@ -3331,11 +3483,12 @@ export default function PokerTracker() {
                 />
 
                 {/* 1. Primary Action Buttons right next to Table / List View */}
-                <ActionRecorder hand={hand} onAction={handleAction} onUndo={handleUndo} canUndo={history.length > 0} onSelectRedRiverColor={handleSelectRedRiverColor} compact={isFullScreen} now={now} hideAmounts={hideAmounts} helpOn={helpOn} onHelpChange={setHelpOn} />
+
+                <ActionRecorder hand={hand} onAction={handleAction} onUndo={handleUndo} canUndo={history.length > 0} onBatchAction={handleBatchAction} onSelectRedRiverColor={handleSelectRedRiverColor} compact={isFullScreen} now={now} hideAmounts={hideAmounts} helpOn={helpOn} onHelpChange={setHelpOn} />
                 {actionError && <div className="text-sm text-rose-400">{actionError}</div>}
 
                 {/* 2. Collapsible Board Entry (between betting layout and Out of Turn; starts open on desktop, collapsed on small screens) */}
-                {!lowGame && (() => {
+                {!noBoardGame && (() => {
                   const realBoardCards = (hand.communityCards || []).filter((c) => c && !c.hidden);
                   const hiddenBoardCount =
                     (hand.communityCards || []).filter((c) => c && c.hidden).length +
@@ -3397,6 +3550,7 @@ export default function PokerTracker() {
                             onDealHidden={handleDealHidden}
                             onFillBoard={handleFillBoard}
                             holeCards={holeCards}
+                            onHoleChange={handleHoleChange}
                             onRunIt={handleRunIt}
                             onDealBoard={handleDealBoard}
                             onSetBoardCards={handleSetBoardCards}
@@ -3550,9 +3704,15 @@ export default function PokerTracker() {
 
         {hand.phase !== 'awarded' && (showHoleEntry || hand?.clockConfig?.clockSystem === 'time_banks') && (
           <div className="space-y-3">
-            {/* Hole Cards (All-In / Showdown / Showtime) */}
+            {/* Hole Cards (All-In / Showdown / Showtime / Indian Poker) */}
             {showHoleEntry && (
-              <AllInEquity hand={hand} nonFolded={nonFolded} holeCards={holeCards} onHoleChange={handleHoleChange} />
+              <AllInEquity
+                hand={hand}
+                nonFolded={nonFolded}
+                holeCards={holeCards}
+                onHoleChange={handleHoleChange}
+                onSetBoardCards={handleSetBoardCards}
+              />
             )}
 
             {/* Dedicated Time Banks Tracker Bar */}
@@ -3654,6 +3814,7 @@ export default function PokerTracker() {
           chipDenominations={hand.chipDenominations}
           isPreplanner={preplannerLevel}
           isBombPot={isBombPotVariant(hand.variant)}
+          isIndianPoker={isIndianPokerVariant(hand.variant)}
           shortDeck={hand.variant === 'short_deck'}
           onSave={handleBlindLevel}
           onChipRace={handleChipRace}
@@ -3817,10 +3978,11 @@ export default function PokerTracker() {
                 base.levelHandsCompleted = 0;
                 if (nextLevel && nextLevel.type !== 'break' && nextLevel.type !== 'color_up') {
                   const isBombVar = isBombPotVariant(prev.variant);
-                  const nextBB = isBombVar ? 0 : (parseAmount(nextLevel.bigBlind) ?? Number(nextLevel.bigBlind) ?? 0);
-                  const nextSB = isBombVar ? 0 : (parseAmount(nextLevel.smallBlind) ?? Number(nextLevel.smallBlind) ?? 0);
+                  const isAnteOnlyVar = isBombVar || isIndianPokerVariant(prev.variant);
+                  const nextBB = isAnteOnlyVar ? 0 : (parseAmount(nextLevel.bigBlind) ?? Number(nextLevel.bigBlind) ?? 0);
+                  const nextSB = isAnteOnlyVar ? 0 : (parseAmount(nextLevel.smallBlind) ?? Number(nextLevel.smallBlind) ?? 0);
                   const targetLvlNum = appliedLevelNumber({ ...prev, blindLevel: nextIdx });
-                  const ante = isBombVar ? (parseAmount(nextLevel.ante) ?? Number(nextLevel.ante) ?? prev.anteAmount) : calcAnteForType(prev.anteType, nextBB, nextLevel.ante, prev.bbaEarlyHalfAnte, prev.bbaEarlyHalfAnteLevel, targetLvlNum);
+                  const ante = isAnteOnlyVar ? (parseAmount(nextLevel.ante) ?? Number(nextLevel.ante) ?? prev.anteAmount) : calcAnteForType(prev.anteType, nextBB, nextLevel.ante, prev.bbaEarlyHalfAnte, prev.bbaEarlyHalfAnteLevel, targetLvlNum);
                   base.smallBlind = nextSB;
                   base.bigBlind = nextBB;
                   base.anteAmount = ante;
@@ -3906,6 +4068,52 @@ export default function PokerTracker() {
           }
         }}
       />
+      {pendingIpFold && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4" onClick={() => setPendingIpFold(null)}>
+          <div
+            className="w-full max-w-sm rounded-2xl border border-amber-500/40 bg-[#161a22] p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider text-amber-300">Top-Card Fold Check</div>
+              <h3 className="text-lg font-bold text-white mt-0.5">
+                Did {pendingIpFold.playerName} fold the {pendingIpFold.topCardLabel}?
+              </h3>
+              <p className="text-xs text-slate-400 mt-1">
+                {pendingIpFold.ipCfg.foldPenaltyMode === 'fixed'
+                  ? `Folding the ${pendingIpFold.topCardLabel} pays a ${money(pendingIpFold.ipCfg.foldPenaltyFixed, hand?.currency)} penalty`
+                  : `Folding the ${pendingIpFold.topCardLabel} pays a ${pendingIpFold.ipCfg.foldPenaltyMultiplier}× ante penalty`}
+                {(pendingIpFold.ipCfg.headsUpAutoSwitch && (hand?.players?.filter((p) => p.status !== 'folded').length || 0) <= 2) || pendingIpFold.ipCfg.foldPenaltyDestination === 'direct'
+                  ? ' directly to the remaining player(s).'
+                  : ' rolled over into the next pot.'}
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-2">
+              <button
+                type="button"
+                onClick={() => handleConfirmIpFold({ isTopCardFold: true, foldedCard: null })}
+                className="w-full rounded-xl bg-rose-700 hover:bg-rose-600 text-white font-semibold text-sm py-2.5 px-4 cursor-pointer"
+              >
+                Yes, folded {pendingIpFold.topCardLabel} — Apply Penalty
+              </button>
+              <button
+                type="button"
+                onClick={() => handleConfirmIpFold({ isTopCardFold: false, foldedCard: null })}
+                className="w-full rounded-xl bg-[#2a2f37] hover:bg-[#363c45] text-slate-100 font-semibold text-sm py-2.5 px-4 cursor-pointer"
+              >
+                Other Card — No Penalty
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingIpFold(null)}
+                className="w-full rounded-xl bg-transparent hover:bg-white/5 text-slate-400 text-xs py-1.5 cursor-pointer"
+              >
+                Cancel fold
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

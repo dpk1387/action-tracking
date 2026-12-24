@@ -71,6 +71,7 @@ export interface ClubConfig {
   postflopTurnSeconds: number;
   timebankEnabled: boolean;
   timebankSeconds: number;
+  allInRunoutMode: 'timed' | 'manual';
   allInRunoutSeconds: number;
   currency: string;
   // Tournament blind schedule & format fields
@@ -346,6 +347,9 @@ export interface ClubRoom {
   // Synced auto-deal timer between hands
   nextHandAt?: number | null;
   pausedAutoDealRemainingMs?: number | null;
+  // Optional Multi-Table Tournament linkage
+  mttCode?: string | null;
+  mttTableNumber?: number | null;
 }
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -555,7 +559,8 @@ export function sanitizeConfig(raw: Partial<ClubConfig> = {}): ClubConfig {
   const preflopTurnSeconds = Math.max(10, Math.min(180, Math.round(Number(raw.preflopTurnSeconds) || 20)));
   const postflopTurnSeconds = Math.max(10, Math.min(180, Math.round(Number(raw.postflopTurnSeconds) || 40)));
   const timebankSeconds = Math.max(0, Math.min(300, Math.round(Number(raw.timebankSeconds) ?? 60)));
-  const allInRunoutSeconds = Math.max(2, Math.min(15, Math.round(Number(raw.allInRunoutSeconds) || 2)));
+  const allInRunoutMode: 'timed' | 'manual' = raw.allInRunoutMode === 'manual' ? 'manual' : 'timed';
+  const allInRunoutSeconds = Math.max(2, Math.min(15, Math.round(Number(raw.allInRunoutSeconds) || 4)));
 
   // Straddles: Cash only
   const straddleType: ClubStraddleType = isTourney
@@ -645,6 +650,7 @@ export function sanitizeConfig(raw: Partial<ClubConfig> = {}): ClubConfig {
     postflopTurnSeconds,
     timebankEnabled,
     timebankSeconds,
+    allInRunoutMode,
     allInRunoutSeconds,
     currency: cleanCurrency,
     baseChip,
@@ -2197,8 +2203,11 @@ function startPacedAllInRunout(room: ClubRoom, runCount: number, now = Date.now(
 
   hand.runoutActive = true;
   hand.liveEquity = computeLiveEquityForHand(hand);
-  const stepMs = Math.max(2, Math.min(15, Number(room.config.allInRunoutSeconds) || 2)) * 1000;
-  if (room.paused) {
+  const stepMs = Math.max(2, Math.min(15, Number(room.config.allInRunoutSeconds) || 4)) * 1000;
+  if (room.config.allInRunoutMode === 'manual') {
+    hand.nextRunoutAt = null;
+    hand.pausedRunoutRemainingMs = null;
+  } else if (room.paused) {
     hand.nextRunoutAt = null;
     hand.pausedRunoutRemainingMs = stepMs;
   } else {
@@ -2212,7 +2221,7 @@ function advancePacedRunoutStep(room: ClubRoom, now = Date.now()) {
   const hand = room.hand;
   if (!hand || !hand.runoutActive) return;
 
-  const stepMs = Math.max(2, Math.min(15, Number(room.config.allInRunoutSeconds) || 2)) * 1000;
+  const stepMs = Math.max(2, Math.min(15, Number(room.config.allInRunoutSeconds) || 4)) * 1000;
   const dealStep = (board: string[]) => {
     const need = board.length < 3 ? 3 - board.length : 1;
     if (board.length < 5 && hand.deck.length >= need) {
@@ -2254,21 +2263,65 @@ function advancePacedRunoutStep(room: ClubRoom, now = Date.now()) {
     return;
   }
 
-  hand.nextRunoutAt = now + stepMs;
-  hand.pausedRunoutRemainingMs = null;
+  if (room.config.allInRunoutMode === 'manual') {
+    hand.nextRunoutAt = null;
+    hand.pausedRunoutRemainingMs = null;
+  } else if (room.paused) {
+    hand.nextRunoutAt = null;
+    hand.pausedRunoutRemainingMs = stepMs;
+  } else {
+    hand.nextRunoutAt = now + stepMs;
+    hand.pausedRunoutRemainingMs = null;
+  }
   room.updatedAt = now;
+}
+
+export function advanceManualRunout(
+  room: ClubRoom,
+  actorId: string
+): { ok: boolean; error?: string } {
+  if (actorId !== room.hostId) return { ok: false, error: 'Host only' };
+  if (!room.hand?.runoutActive) {
+    return { ok: false, error: 'No active all-in runout to advance.' };
+  }
+  advancePacedRunoutStep(room, Date.now());
+  return { ok: true };
 }
 
 export function updateAllInRunoutTiming(
   room: ClubRoom,
   actorId: string,
-  seconds: number
+  seconds?: number,
+  mode?: 'timed' | 'manual'
 ): { ok: boolean; error?: string } {
   if (actorId !== room.hostId) return { ok: false, error: 'Host only' };
-  const clamped = Math.max(2, Math.min(15, Math.round(Number(seconds) || 2)));
+  const nextMode: 'timed' | 'manual' =
+    mode === 'manual' || mode === 'timed' ? mode : room.config.allInRunoutMode || 'timed';
+  const clamped =
+    seconds != null && Number.isFinite(Number(seconds))
+      ? Math.max(2, Math.min(15, Math.round(Number(seconds))))
+      : Math.max(2, Math.min(15, Number(room.config.allInRunoutSeconds) || 4));
+  room.config.allInRunoutMode = nextMode;
   room.config.allInRunoutSeconds = clamped;
-  room.updatedAt = Date.now();
-  addSystemLog(room, `All-in runout timing set to ${clamped}s per street.`);
+  const now = Date.now();
+  if (room.hand?.runoutActive) {
+    if (nextMode === 'manual') {
+      room.hand.nextRunoutAt = null;
+      room.hand.pausedRunoutRemainingMs = null;
+    } else if (!room.paused) {
+      room.hand.nextRunoutAt = now + clamped * 1000;
+      room.hand.pausedRunoutRemainingMs = null;
+    } else {
+      room.hand.pausedRunoutRemainingMs = clamped * 1000;
+    }
+  }
+  room.updatedAt = now;
+  addSystemLog(
+    room,
+    nextMode === 'manual'
+      ? 'All-in street reveal set to Manual (host deals next street).'
+      : `All-in street reveal set to Timed (${clamped}s per street).`
+  );
   return { ok: true };
 }
 
@@ -3345,6 +3398,8 @@ export function serializeRoomForPlayer(room: ClubRoom, viewerId: string) {
     clockRequest: room.clockRequest,
     nextHandAt: room.nextHandAt ?? null,
     pausedAutoDealRemainingMs: room.pausedAutoDealRemainingMs ?? null,
+    mttCode: room.mttCode ?? null,
+    mttTableNumber: room.mttTableNumber ?? null,
     members: Object.values(room.members).map((m) => ({
       id: m.id,
       name: m.name,

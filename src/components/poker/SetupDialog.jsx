@@ -6,7 +6,7 @@ import HelpHover from '@/components/HelpHover';
 import SavedStructuresDialog from '@/components/poker/SavedStructuresDialog';
 import { listProfiles, findProfile, upsertProfile } from '@/lib/playerProfilesStore';
 import { defaultScheduleFor, defaultDenomsFor, generateBlindSchedule, bombPotScheduleFor, applyAnteTypeToSchedule } from '@/lib/tournamentStructures';
-import { suggestAnte, parseAmount, formatKM, isBombPotVariant, isAllInOrFoldVariant, aofDefaultStackBB } from '@/lib/poker';
+import { suggestAnte, parseAmount, formatKM, isBombPotVariant, isIndianPokerVariant, normalizeIndianPokerConfig, isAllInOrFoldVariant, aofDefaultStackBB } from '@/lib/poker';
 import { ROUNDING_OPTIONS, isRoundingOptionDisabled, getDefaultStackRounding } from '@/lib/goMode';
 
 const CASH_DEFAULT = { smallBlind: 1, bigBlind: 2, anteType: 'none', anteAmount: 0 };
@@ -131,8 +131,14 @@ export default function SetupDialog({ initial, onSave, onClose }) {
   const [fourthBlindCustomized, setFourthBlindCustomized] = useState(initial?.fourthBlind != null);
   const initVariant = !initial?.variant || initial.variant === 'holdem' ? 'nlh' : initial.variant;
   const initIsBomb = isBombPotVariant(initVariant);
-  const [anteType, setAnteType] = useState(initIsBomb ? 'traditional' : (initial?.anteType || 'bba'));
-  const [anteAmount, setAnteAmount] = useState(initial?.anteAmount ?? (initIsBomb ? (initial?.mode === 'cash' ? 5 : 25) : 50));
+  const initIsIndian = isIndianPokerVariant(initVariant);
+  const initIsBlindFree = initIsBomb || initIsIndian;
+  const [anteType, setAnteType] = useState(initIsBlindFree ? 'traditional' : (initial?.anteType || 'bba'));
+  const [anteAmount, setAnteAmount] = useState(initial?.anteAmount ?? (initIsBomb ? (initial?.mode === 'cash' ? 5 : 25) : initIsIndian ? (initial?.mode === 'cash' ? 1 : 25) : 50));
+  const [ipConfig, setIpConfig] = useState(() => normalizeIndianPokerConfig(initial?.indianPokerConfig));
+  const updateIpConfig = (patch) => {
+    setIpConfig((prev) => normalizeIndianPokerConfig({ ...prev, ...patch }));
+  };
   const [sbHalfAnteShortHanded, setSbHalfAnteShortHanded] = useState(initial?.sbHalfAnteShortHanded ?? false);
   const [shortHandedThreshold, setShortHandedThreshold] = useState(initial?.shortHandedThreshold ?? 5);
   const [cashBlindsTouched, setCashBlindsTouched] = useState(false);
@@ -154,7 +160,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
     if (initial?.blindSchedule?.length) return initial.blindSchedule;
     const denoms = initial?.chipDenominations || chipDenoms;
     const lowest = [...denoms].sort((a, b) => a - b)[0];
-    return initIsBomb ? bombPotScheduleFor(lowest) : defaultScheduleFor(lowest, initial?.defaultStructureType || 'balanced', initial?.anteType || 'bba');
+    return initIsBlindFree ? bombPotScheduleFor(lowest) : defaultScheduleFor(lowest, initial?.defaultStructureType || 'balanced', initial?.anteType || 'bba');
   });
   const omahaVariants = ['plo', 'plo5', 'plo6', 'plo8', 'plo_aof'];
   const degenVariantLabels = {
@@ -172,6 +178,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
     deuces_wild: 'Deuces Wild',
     bomb_pot: 'Bomb Pot',
     double_board_bomb_pot: 'Double Board Bomb Pot',
+    indian_poker: 'Indian Poker',
   };
   const [gameType, setGameType] = useState(() => {
     const initV = !initial?.variant || initial.variant === 'holdem' ? 'nlh' : initial.variant;
@@ -191,7 +198,11 @@ export default function SetupDialog({ initial, onSave, onClose }) {
   };
   const handleVariantChange = (v) => {
     const prevWasBomb = isBombPotVariant(variant);
+    const prevWasIndian = isIndianPokerVariant(variant);
+    const prevWasBlindFree = prevWasBomb || prevWasIndian;
     const nextIsBomb = isBombPotVariant(v);
+    const nextIsIndian = isIndianPokerVariant(v);
+    const nextIsBlindFree = nextIsBomb || nextIsIndian;
     const validDenoms = chipDenoms.map(Number).filter((d) => d > 0);
     const lowest = validDenoms.length ? Math.min(...validDenoms) : 25;
     setVariant(v);
@@ -217,23 +228,24 @@ export default function SetupDialog({ initial, onSave, onClose }) {
         setAnteAmount(isCash ? 1 : 25);
       }
     }
-    if (nextIsBomb) {
+    if (nextIsBlindFree) {
       setGameType('nl');
       setStackInBB(false);
       setAnteType('traditional');
       setAllowStraddle(false);
+      setStraddleType('none');
       setAllowMultiStraddle(false);
-      setBombPot(true);
+      setBombPot(nextIsBomb);
       setDoubleBoard(v === 'double_board_bomb_pot');
-      if (!prevWasBomb) {
-        const defAnte = isCash ? 5 : lowest;
+      if (!prevWasBlindFree) {
+        const defAnte = isCash ? (nextIsIndian ? 1 : 5) : lowest;
         setAnteAmount(defAnte);
-        setBombAmount(defAnte);
+        if (nextIsBomb) setBombAmount(defAnte);
         setSchedule(scaleSchedule(bombPotScheduleFor(lowest)));
       }
       return;
     }
-    if (prevWasBomb && !nextIsBomb) {
+    if (prevWasBlindFree && !nextIsBlindFree) {
       setBombPot(false);
       setDoubleBoard(false);
       if (isCash) {
@@ -316,22 +328,25 @@ export default function SetupDialog({ initial, onSave, onClose }) {
 
   const buildStructureData = () => {
     const isBombVar = isBombPotVariant(variant);
-    const schedUnit = isBombVar
+    const isIndianVar = isIndianPokerVariant(variant);
+    const isBlindFreeVar = isBombVar || isIndianVar;
+    const schedUnit = isBlindFreeVar
       ? (schedule?.[0]?.ante ? (parseAmount(schedule[0].ante) ?? Number(schedule[0].ante)) : 25)
       : (schedule?.[0]?.bigBlind ? (parseAmount(schedule[0].bigBlind) ?? Number(schedule[0].bigBlind)) : 50);
     const effStartingStack = bulkStack !== '' ? (parseAmount(bulkStack) ?? Number(bulkStack)) : (players[0]?.stack ? (parseAmount(players[0].stack) ?? Number(players[0].stack)) : schedUnit * 100);
 
     return {
-      mode, variant, gameType, currency, stackInBB: isBombVar ? false : stackInBB, seatCount,
+      mode, variant, gameType, currency, stackInBB: isBlindFreeVar ? false : stackInBB, seatCount,
       playersRoster: players.filter((pl) => pl.occupied !== false).map((pl, idx) => ({ name: (pl.name || '').trim(), stack: pl.stack, seat: pl.seat || idx + 1 })),
-      smallBlind: isBombVar ? 0 : smallBlind, bigBlind: isBombVar ? 0 : bigBlind, thirdBlind, fourthBlind,
-      anteType: isBombVar ? 'traditional' : anteType, anteAmount,
+      smallBlind: isBlindFreeVar ? 0 : smallBlind, bigBlind: isBlindFreeVar ? 0 : bigBlind, thirdBlind, fourthBlind,
+      anteType: isBlindFreeVar ? 'traditional' : anteType, anteAmount,
+      indianPokerConfig: isIndianVar ? normalizeIndianPokerConfig(ipConfig) : undefined,
       sbHalfAnteShortHanded, shortHandedThreshold,
       bbaEarlyHalfAnte, bbaEarlyHalfAnteLevel,
       smallBet, bigBet, flMaxRaises,
-      doubleBoard: variant === 'double_board_bomb_pot', allowStraddle: isBombVar ? false : (straddleType !== 'none' && allowStraddle), straddleType: (isBombVar || !allowStraddle) ? 'none' : straddleType,
-      allowMultiStraddle: isBombVar ? false : (straddleType !== 'none' && allowStraddle && allowMultiStraddle), mandatoryStraddle,
-      bombPot: isBombVar || bombPot, bombAmount: isBombVar ? (parseAmount(anteAmount) ?? Number(anteAmount) ?? bombAmount) : bombAmount,
+      doubleBoard: variant === 'double_board_bomb_pot', allowStraddle: isBlindFreeVar ? false : (straddleType !== 'none' && allowStraddle), straddleType: (isBlindFreeVar || !allowStraddle) ? 'none' : straddleType,
+      allowMultiStraddle: isBlindFreeVar ? false : (straddleType !== 'none' && allowStraddle && allowMultiStraddle), mandatoryStraddle,
+      bombPot: isBombVar || (!isIndianVar && bombPot), bombAmount: isBombVar ? (parseAmount(anteAmount) ?? Number(anteAmount) ?? bombAmount) : bombAmount,
       firstButton: firstButton === 'random' ? 'random' : Number(firstButton),
       levelMethod, levelValue,
       levelDurationMinutes: levelMethod === 'minutes' ? (Number(levelValue) || 15) : undefined,
@@ -428,6 +443,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
     if (d.fourthBlind != null) setFourthBlind(d.fourthBlind);
     if (d.anteType != null) setAnteType(d.anteType);
     if (d.anteAmount != null) setAnteAmount(d.anteAmount);
+    if (d.indianPokerConfig) setIpConfig(normalizeIndianPokerConfig(d.indianPokerConfig));
     if (d.sbHalfAnteShortHanded != null) setSbHalfAnteShortHanded(d.sbHalfAnteShortHanded);
     if (d.shortHandedThreshold != null) setShortHandedThreshold(d.shortHandedThreshold);
     if (d.bbaEarlyHalfAnte != null) setBbaEarlyHalfAnte(Boolean(d.bbaEarlyHalfAnte));
@@ -511,41 +527,45 @@ export default function SetupDialog({ initial, onSave, onClose }) {
   const isCash = mode === 'cash';
   const isAoFVariant = isAllInOrFoldVariant(variant);
   const isBombVariant = isBombPotVariant(variant);
+  const isIndianPoker = isIndianPokerVariant(variant);
+  const isBlindFreeVariant = isBombVariant || isIndianPoker;
   const isDoubleBombVariant = variant === 'double_board_bomb_pot';
-  const isBBA = !isBombVariant && anteType === 'bba';
-  const isBtnAnte = !isBombVariant && anteType === 'btn_ante';
-  const isSBHalfAnte = !isBombVariant && anteType === 'sb_half_ante';
-  const isThreeBlinds = !isBombVariant && isCash && anteType === 'three_blinds';
+  const isBBA = !isBlindFreeVariant && anteType === 'bba';
+  const isBtnAnte = !isBlindFreeVariant && anteType === 'btn_ante';
+  const isSBHalfAnte = !isBlindFreeVariant && anteType === 'sb_half_ante';
+  const isThreeBlinds = !isBlindFreeVariant && isCash && anteType === 'three_blinds';
   const sym = isCash ? currency || '$' : '';
-  const stackUnit = stackInBB && !isBombVariant ? 'bb' : sym;
+  const stackUnit = stackInBB && !isBlindFreeVariant ? 'bb' : sym;
   const isLow = false;
   const isShortDeck = variant === 'short_deck';
   const schedFirstAnte = parseAmount(schedule[0]?.ante) ?? Number(schedule[0]?.ante) ?? 0;
-  const effAnteBomb = isCash ? (parseAmount(anteAmount) ?? (Number(anteAmount) || 5)) : (schedFirstAnte || (parseAmount(anteAmount) ?? (Number(anteAmount) || 25)));
-  const effBB = isBombVariant ? effAnteBomb : (isCash ? (parseAmount(bigBlind) ?? Number(bigBlind || 0)) : ((parseAmount(schedule[0]?.bigBlind) ?? Number(schedule[0]?.bigBlind)) || (parseAmount(bigBlind) ?? Number(bigBlind || 0))));
+  const effAnteBomb = isCash ? (parseAmount(anteAmount) ?? (Number(anteAmount) || (isIndianPoker ? 1 : 5))) : (schedFirstAnte || (parseAmount(anteAmount) ?? (Number(anteAmount) || 25)));
+  const effBB = isBlindFreeVariant ? effAnteBomb : (isCash ? (parseAmount(bigBlind) ?? Number(bigBlind || 0)) : ((parseAmount(schedule[0]?.bigBlind) ?? Number(schedule[0]?.bigBlind)) || (parseAmount(bigBlind) ?? Number(bigBlind || 0))));
   const bb = effBB || (isCash ? 2 : 50);
   const smallestChip = !isCash && chipDenoms.length ? Math.min(...chipDenoms.map(Number).filter((d) => d > 0)) : effBB;
   const dispChips = (v) => (x1000 ? formatKM(v) : String(Math.round(v)));
 
   useEffect(() => {
-    if (isBombVariant) return;
+    if (isBlindFreeVariant) return;
     if (isBBA || isBtnAnte) setAnteAmount(parseAmount(bigBlind) ?? Number(bigBlind));
     else if (isSBHalfAnte) setAnteAmount(Math.max(1, Math.round((parseAmount(bigBlind) ?? Number(bigBlind) ?? 0) * 0.5)));
-  }, [isBombVariant, isBBA, isBtnAnte, isSBHalfAnte, bigBlind]);
+  }, [isBlindFreeVariant, isBBA, isBtnAnte, isSBHalfAnte, bigBlind]);
 
   const handleModeChange = (newMode) => {
     if (newMode === mode) return;
     // All-In or Fold is cash-only.
     if (isAllInOrFoldVariant(variant)) return;
     setMode(newMode);
-    if (isBombVariant) {
+    if (isBlindFreeVariant) {
       setStackInBB(false);
       setAnteType('traditional');
       setAllowStraddle(false);
+      setStraddleType('none');
       setAllowMultiStraddle(false);
       if (newMode === 'cash') {
         const curA = parseAmount(anteAmount) ?? Number(anteAmount);
-        if (!curA || curA <= 0) setAnteAmount(5);
+        if (isBombVariant && (!curA || curA <= 0)) setAnteAmount(5);
+        else if (isIndianPoker && (curA == null || Number.isNaN(curA) || curA < 0)) setAnteAmount(1);
       } else {
         if (seatCount > 10) setSeatCount(10);
         setPlayers((prev) => (prev.length > 10 ? prev.slice(0, 10) : prev));
@@ -619,7 +639,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
 
   const applyQuickBB = (presetBB) => {
     const unitBB = effBB || (isCash ? 2 : 50);
-    const nextVal = (!isBombVariant && stackInBB) ? String(presetBB) : (x1000 ? formatKM(presetBB * unitBB) : String(Math.round(presetBB * unitBB)));
+    const nextVal = (!isBlindFreeVariant && stackInBB) ? String(presetBB) : (x1000 ? formatKM(presetBB * unitBB) : String(Math.round(presetBB * unitBB)));
     setBulkStack(nextVal);
     setPlayers((prev) => prev.map((p) => ({ ...p, stack: nextVal })));
   };
@@ -628,7 +648,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
   // stacks) using the current big blind, instead of leaving the same digits
   // meaning something completely different. Blanks stay blank (placeholders rule).
   const handleStackUnitChange = (toBB) => {
-    if (toBB === stackInBB || isBombVariant) { setStackInBB(toBB); return; }
+    if (toBB === stackInBB || isBlindFreeVariant) { setStackInBB(toBB); return; }
     const unit = bb;
     const conv = (v) => {
       if (v === '' || v == null) return v;
@@ -671,9 +691,9 @@ export default function SetupDialog({ initial, onSave, onClose }) {
   const updatePlayer = (i, field, value) => setPlayers((prev) => prev.map((p, idx) => idx === i ? { ...p, [field]: value } : p));
 
   const save = () => {
-    const isFL = !isBombVariant && gameType === 'fl';
+    const isFL = !isBlindFreeVariant && gameType === 'fl';
     const useScheduleBlinds = !isCash && !isFL;
-    const schedFirst = schedule[0] || { smallBlind: isBombVariant ? 0 : 25, bigBlind: isBombVariant ? 0 : 50, ante: isBombVariant ? 25 : 0 };
+    const schedFirst = schedule[0] || { smallBlind: isBlindFreeVariant ? 0 : 25, bigBlind: isBlindFreeVariant ? 0 : 50, ante: isBlindFreeVariant ? 25 : 0 };
     const failBlinds = (msg) => {
       if (!isCash) setOpenSections((prev) => ({ ...prev, blinds: true }));
       return setError(msg);
@@ -694,6 +714,18 @@ export default function SetupDialog({ initial, onSave, onClose }) {
           }
         }
       }
+    } else if (isIndianPoker) {
+      if (isCash) {
+        const cashIndianAnte = anteAmount === '' || anteAmount == null ? 0 : (parseAmount(anteAmount) ?? Number(anteAmount));
+        if (cashIndianAnte == null || Number.isNaN(cashIndianAnte) || cashIndianAnte < 0) return failBlinds('Ante cannot be negative.');
+      } else {
+        for (const l of schedule) {
+          if (l.type !== 'break' && l.type !== 'color_up') {
+            const lvlAnte = l.ante === '' || l.ante == null ? 0 : (parseAmount(l.ante) ?? Number(l.ante));
+            if (lvlAnte == null || Number.isNaN(lvlAnte) || lvlAnte < 0) return failBlinds('Antes cannot be negative.');
+          }
+        }
+      }
     } else if (isFL) {
       if ((parseAmount(smallBet) ?? Number(smallBet)) <= 0) return failBlinds('Small bet must be positive.');
       if ((parseAmount(bigBet) ?? Number(bigBet)) <= 0) return failBlinds('Big bet must be positive.');
@@ -705,16 +737,16 @@ export default function SetupDialog({ initial, onSave, onClose }) {
         if ((parseAmount(bigBlind) ?? Number(bigBlind)) <= 0 || (parseAmount(smallBlind) ?? Number(smallBlind)) <= 0) return failBlinds('Blinds must be positive.');
       }
     }
-    if (!isBombVariant && (anteType === 'three_blinds' || anteType === 'four_blinds')) {
+    if (!isBlindFreeVariant && (anteType === 'three_blinds' || anteType === 'four_blinds')) {
       const tbVal = parseAmount(thirdBlind) ?? Number(thirdBlind);
       if (tbVal <= 0) return failBlinds('Third blind must be positive.');
     }
-    if (!isBombVariant && anteType === 'four_blinds') {
+    if (!isBlindFreeVariant && anteType === 'four_blinds') {
       const fbVal = parseAmount(fourthBlind) ?? Number(fourthBlind);
       if (fbVal <= 0) return failBlinds('Fourth blind must be positive.');
     }
-    if (!isBombVariant && isCash && anteType === 'traditional' && anteAmount !== '' && (parseAmount(anteAmount) ?? Number(anteAmount)) < 0) return failBlinds('Ante cannot be negative.');
-    if (!isBombVariant && !isCash) {
+    if (!isBlindFreeVariant && isCash && anteType === 'traditional' && anteAmount !== '' && (parseAmount(anteAmount) ?? Number(anteAmount)) < 0) return failBlinds('Ante cannot be negative.');
+    if (!isBlindFreeVariant && !isCash) {
       for (const l of schedule) {
         if (l.type !== 'break' && ((parseAmount(l.smallBlind) ?? Number(l.smallBlind)) <= 0 || (parseAmount(l.bigBlind) ?? Number(l.bigBlind)) <= 0)) return failBlinds('Every blind level must be positive.');
       }
@@ -728,36 +760,42 @@ export default function SetupDialog({ initial, onSave, onClose }) {
       : (parseAmount(schedFirst.smallBlind) ?? Number(schedFirst.smallBlind));
     const effAnte = isShortDeck
       ? shortDeckSB
+      : isIndianPoker
+      ? (anteAmount === '' || anteAmount == null ? 0 : (parseAmount(anteAmount) ?? Number(anteAmount) ?? 0))
       : (parseAmount(anteAmount) ?? Number(anteAmount) ?? (isCash ? (isBombVariant ? 5 : 1) : 25));
     if (isShortDeck && !(effAnte > 0)) return failBlinds('Ante must be positive.');
 
     const bombLvl1Ante = isBombVariant
       ? (isCash ? effAnte : (parseAmount(schedFirst.ante) ?? Number(schedFirst.ante) ?? 25))
       : 0;
-    const sb = isBombVariant ? 0 : isFL ? Math.max(1, Math.round((parseAmount(smallBet) ?? Number(smallBet)) / 2)) : useScheduleBlinds ? (parseAmount(schedFirst.smallBlind) ?? Number(schedFirst.smallBlind)) : (parseAmount(smallBlind) ?? Number(smallBlind));
-    const bb = isBombVariant ? 0 : isFL ? (parseAmount(smallBet) ?? Number(smallBet)) : useScheduleBlinds ? (parseAmount(schedFirst.bigBlind) ?? Number(schedFirst.bigBlind)) : (parseAmount(bigBlind) ?? Number(bigBlind));
+    const indianLvl1Ante = isIndianPoker
+      ? (isCash ? Math.max(0, Number(effAnte) || 0) : Math.max(0, Number(schedFirst.ante === '' || schedFirst.ante == null ? 0 : (parseAmount(schedFirst.ante) ?? Number(schedFirst.ante))) || 0))
+      : 0;
+    const sb = isBlindFreeVariant ? 0 : isFL ? Math.max(1, Math.round((parseAmount(smallBet) ?? Number(smallBet)) / 2)) : useScheduleBlinds ? (parseAmount(schedFirst.smallBlind) ?? Number(schedFirst.smallBlind)) : (parseAmount(smallBlind) ?? Number(smallBlind));
+    const bb = isBlindFreeVariant ? 0 : isFL ? (parseAmount(smallBet) ?? Number(smallBet)) : useScheduleBlinds ? (parseAmount(schedFirst.bigBlind) ?? Number(schedFirst.bigBlind)) : (parseAmount(bigBlind) ?? Number(bigBlind));
     const toChips = (val) => {
       let s = parseAmount(val);
       if (s == null) s = Number(val);
       const blank = s == null || isNaN(s) || s <= 0;
-      if (!isBombVariant && stackInBB) return (blank ? (isAllInOrFoldVariant(variant) ? aofDefaultStackBB(variant) : 100) : s) * bb;
+      if (!isBlindFreeVariant && stackInBB) return (blank ? (isAllInOrFoldVariant(variant) ? aofDefaultStackBB(variant) : 100) : s) * bb;
       if (isBombVariant) return blank ? (isCash ? 100 * bombLvl1Ante : 200 * smallestChip) : s;
+      if (isIndianPoker) return blank ? (isCash ? (indianLvl1Ante > 0 ? 100 * indianLvl1Ante : 100) : 200 * smallestChip) : s;
       return blank ? (isShortDeck ? 100 * effAnte : 100 * bb) : s;
     };
-      const tbVal = (!isBombVariant && !isShortDeck && (anteType === 'three_blinds' || anteType === 'four_blinds')) ? (parseAmount(thirdBlind) ?? Number(thirdBlind) ?? (bb * 2)) : 0;
-      const fbVal = (!isBombVariant && !isShortDeck && anteType === 'four_blinds') ? (parseAmount(fourthBlind) ?? Number(fourthBlind) ?? (bb * 4)) : 0;
+      const tbVal = (!isBlindFreeVariant && !isShortDeck && (anteType === 'three_blinds' || anteType === 'four_blinds')) ? (parseAmount(thirdBlind) ?? Number(thirdBlind) ?? (bb * 2)) : 0;
+      const fbVal = (!isBlindFreeVariant && !isShortDeck && anteType === 'four_blinds') ? (parseAmount(fourthBlind) ?? Number(fourthBlind) ?? (bb * 4)) : 0;
       const highestBlind = Math.max(bb, tbVal || 0, fbVal || 0);
       const finalPlayers = occupiedPlayers.map((p) => ({ ...p, name: (p.name || '').trim() || `Player ${p.seat}`, stack: toChips(p.stack) }));
       if (isCash) {
         occupiedPlayers.forEach((p, idx) => {
           const nm = (p.name || '').trim() || `Player ${p.seat || idx + 1}`;
-          upsertProfile(nm, { usualBuyIn: p.stack, stackInBB: !isBombVariant && stackInBB, notes: p.notes });
+          upsertProfile(nm, { usualBuyIn: p.stack, stackInBB: !isBlindFreeVariant && stackInBB, notes: p.notes });
         });
       }
-      const determinedStartingStack = initial?.startingStack || (finalPlayers.length ? finalPlayers[0].stack : (bulkStack ? toChips(bulkStack) : (isBombVariant ? 200 * smallestChip : 100 * bb)));
+      const determinedStartingStack = initial?.startingStack || (finalPlayers.length ? finalPlayers[0].stack : (bulkStack ? toChips(bulkStack) : (isBlindFreeVariant ? 200 * smallestChip : 100 * bb)));
 
       const finalVariant = variant;
-      const finalGameType = isBombVariant
+      const finalGameType = isBlindFreeVariant
         ? 'nl'
         : omahaVariants.includes(finalVariant)
         ? 'pl'
@@ -772,24 +810,26 @@ export default function SetupDialog({ initial, onSave, onClose }) {
       firstButton: firstButton === 'random' ? 'random' : Number(firstButton),
       gameType: finalGameType,
       currency: sym,
-      stackInBB: !isBombVariant && stackInBB,
+      stackInBB: !isBlindFreeVariant && stackInBB,
       scale1000: x1000,
       tableSize: isCash ? occupiedPlayers.length : seatCount,
       players: finalPlayers,
       smallBlind: sb,
       bigBlind: bb,
-      thirdBlind: (!isBombVariant && !isShortDeck && (anteType === 'three_blinds' || anteType === 'four_blinds')) ? tbVal : undefined,
-      fourthBlind: (!isBombVariant && !isShortDeck && anteType === 'four_blinds') ? fbVal : undefined,
+      thirdBlind: (!isBlindFreeVariant && !isShortDeck && (anteType === 'three_blinds' || anteType === 'four_blinds')) ? tbVal : undefined,
+      fourthBlind: (!isBlindFreeVariant && !isShortDeck && anteType === 'four_blinds') ? fbVal : undefined,
       smallBet: isFL ? (parseAmount(smallBet) ?? Number(smallBet)) : undefined,
       bigBet: isFL ? (parseAmount(bigBet) ?? Number(bigBet)) : undefined,
       flMaxRaises: isFL ? Number(flMaxRaises) : undefined,
-      anteType: isAoFVariant ? 'none' : isBombVariant ? 'traditional' : isShortDeck ? 'btn_ante' : anteType,
-      sbHalfAnteShortHanded: (isBombVariant || isShortDeck) ? false : (anteType === 'bba' ? sbHalfAnteShortHanded : false),
+      anteType: isAoFVariant ? 'none' : isBlindFreeVariant ? 'traditional' : isShortDeck ? 'btn_ante' : anteType,
+      sbHalfAnteShortHanded: (isBlindFreeVariant || isShortDeck) ? false : (anteType === 'bba' ? sbHalfAnteShortHanded : false),
       shortHandedThreshold: Number(shortHandedThreshold) || 5,
       anteAmount: isAoFVariant
         ? 0
         : isBombVariant
         ? bombLvl1Ante
+        : isIndianPoker
+        ? indianLvl1Ante
         : isShortDeck
         ? effAnte
         : (anteType === 'bba' || anteType === 'btn_ante')
@@ -801,25 +841,26 @@ export default function SetupDialog({ initial, onSave, onClose }) {
         : anteType === 'traditional'
         ? (parseAmount(schedFirst.ante) ?? Number(schedFirst.ante))
         : 0,
+      ...(isIndianPoker ? { indianPokerConfig: normalizeIndianPokerConfig(ipConfig) } : {}),
       doubleBoard: isDoubleBombVariant,
       baseDoubleBoard: isDoubleBombVariant,
-      allowStraddle: (isAoFVariant || isBombVariant || isShortDeck) ? false : (isCash && !isFL && straddleType !== 'none'),
-      straddleType: (isAoFVariant || isBombVariant || isShortDeck || !isCash || isFL) ? 'none' : straddleType,
-      straddleAmount: isCash && !isFL && !isBombVariant && !isAoFVariant && straddleType !== 'none' ? (highestBlind * 2) : (bb * 2),
-      allowMultiStraddle: (isAoFVariant || isBombVariant || isShortDeck) ? false : (isCash && !isFL && straddleType !== 'none' && allowMultiStraddle),
+      allowStraddle: (isAoFVariant || isBlindFreeVariant || isShortDeck) ? false : (isCash && !isFL && straddleType !== 'none'),
+      straddleType: (isAoFVariant || isBlindFreeVariant || isShortDeck || !isCash || isFL) ? 'none' : straddleType,
+      straddleAmount: isCash && !isFL && !isBlindFreeVariant && !isAoFVariant && straddleType !== 'none' ? (highestBlind * 2) : (bb * 2),
+      allowMultiStraddle: (isAoFVariant || isBlindFreeVariant || isShortDeck) ? false : (isCash && !isFL && straddleType !== 'none' && allowMultiStraddle),
       mandatoryStraddle: false,
       mandatoryStraddleAmount: undefined,
       mandatoryDoubleStraddle: false,
       mandatoryDoubleStraddleAmount: undefined,
-      bombPot: isBombVariant || (isCash && bombPot),
-      baseBombPot: isBombVariant || (isCash && bombPot),
+      bombPot: isBombVariant || (isCash && !isIndianPoker && bombPot),
+      baseBombPot: isBombVariant || (isCash && !isIndianPoker && bombPot),
       bombBoards: isDoubleBombVariant ? 2 : 1,
       baseBombBoards: isDoubleBombVariant ? 2 : 1,
-      bombAmount: isBombVariant ? bombLvl1Ante : (isCash ? (parseAmount(bombAmount) ?? Number(bombAmount)) || (bb * 5) : 0),
+      bombAmount: isBombVariant ? bombLvl1Ante : (isCash && !isIndianPoker ? (parseAmount(bombAmount) ?? Number(bombAmount)) || (bb * 5) : 0),
       levelConfig: isCash ? null : { method: levelMethod, value: Number(levelValue) > 0 ? Number(levelValue) : LEVEL_PRESETS[levelMethod] },
       chipDenominations: isCash ? null : chipDenoms.filter((d) => Number(d) > 0).map((d) => Number(d)).sort((a, b) => a - b),
-      bbaEarlyHalfAnte: !isBombVariant && anteType === 'bba' ? bbaEarlyHalfAnte : false,
-      bbaEarlyHalfAnteLevel: !isBombVariant && anteType === 'bba' ? Number(bbaEarlyHalfAnteLevel) || 2 : 2,
+      bbaEarlyHalfAnte: !isBlindFreeVariant && anteType === 'bba' ? bbaEarlyHalfAnte : false,
+      bbaEarlyHalfAnteLevel: !isBlindFreeVariant && anteType === 'bba' ? Number(bbaEarlyHalfAnteLevel) || 2 : 2,
       buyIn: isCash ? undefined : (Number(buyIn) || 50),
       tournamentFormat: isCash ? undefined : tournamentFormat,
       maxReEntries: isCash ? undefined : (tournamentFormat === 'reentry' ? Number(maxReEntries) : 0),
@@ -860,8 +901,8 @@ export default function SetupDialog({ initial, onSave, onClose }) {
               : null,
           };
         }
-        if (isBombVariant) {
-          const lvlAnte = parseAmount(l.ante) ?? Number(l.ante || 0);
+        if (isBlindFreeVariant) {
+          const lvlAnte = l.ante === '' || l.ante == null ? 0 : (parseAmount(l.ante) ?? Number(l.ante || 0));
           return {
             type: 'level',
             smallBlind: 0,
@@ -911,6 +952,238 @@ export default function SetupDialog({ initial, onSave, onClose }) {
       },
     });
   };
+
+  const renderIndianPokerAdvancedSettings = () => (
+    <div className="space-y-3">
+      {/* 1. Deck & Jokers */}
+      <div className="rounded-lg border border-[#2a2f37] bg-[#12161c] p-3 space-y-3">
+        <div className="text-xs font-semibold text-white">1. Deck &amp; Jokers</div>
+        <div>
+          <label className="text-[11px] text-slate-400 block mb-1.5">Deck Type</label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {[
+              { id: 'standard_52', label: 'Standard 52-Card (2–Ace high)' },
+              { id: 'short_20', label: '20-Card Short Deck (Two sets of 1–10, Ace = 1 low)' },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => updateIpConfig({ deckType: opt.id })}
+                className={`px-3 py-2 rounded-lg border text-xs font-semibold text-left cursor-pointer transition-colors ${
+                  ipConfig.deckType === opt.id
+                    ? 'border-emerald-500/70 bg-emerald-950/50 text-white'
+                    : 'border-[#2a2f37] bg-[#1c2026] text-slate-300 hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <label className="text-[11px] text-slate-400 block mb-1.5">Jokers</label>
+          <div className="grid grid-cols-3 gap-1.5">
+            {[
+              { id: 'off', label: 'Off' },
+              { id: 'highest', label: 'Highest Card' },
+              { id: 'lowest', label: 'Lowest Card (0)' },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => updateIpConfig({ jokers: opt.id })}
+                className={`px-2.5 py-2 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                  ipConfig.jokers === opt.id
+                    ? 'border-emerald-500/70 bg-emerald-950/50 text-white'
+                    : 'border-[#2a2f37] bg-[#1c2026] text-slate-300 hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Top-Card Fold Penalty */}
+      <div className="rounded-lg border border-[#2a2f37] bg-[#12161c] p-3 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-semibold text-white">2. Top-Card Fold Penalty</div>
+            <div className="text-[11px] text-slate-400">
+              Triggers when folding the highest card ({ipConfig.jokers === 'highest' ? 'Joker' : ipConfig.deckType === 'short_20' ? '10' : 'Ace'})
+            </div>
+          </div>
+          <div className="inline-flex rounded-lg bg-[#1c2026] p-0.5 border border-[#2a2f37] shrink-0">
+            {[
+              { id: false, label: 'Off' },
+              { id: true, label: 'On' },
+            ].map((opt) => (
+              <button
+                key={String(opt.id)}
+                type="button"
+                onClick={() => updateIpConfig({ foldPenaltyEnabled: opt.id })}
+                className={`px-3 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                  ipConfig.foldPenaltyEnabled === opt.id ? 'bg-[#4a5a4a] text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {ipConfig.foldPenaltyEnabled && (
+          <div className="space-y-3 pt-2 border-t border-[#2a2f37]/70">
+            <div>
+              <label className="text-[11px] text-slate-400 block mb-1.5">Penalty Amount</label>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg bg-[#1c2026] p-0.5 border border-[#2a2f37]">
+                  <button
+                    type="button"
+                    onClick={() => updateIpConfig({ foldPenaltyMode: 'multiplier' })}
+                    className={`px-2.5 py-1 rounded text-xs font-semibold cursor-pointer ${
+                      ipConfig.foldPenaltyMode === 'multiplier' ? 'bg-[#4a5a4a] text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Ante Multiplier
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateIpConfig({ foldPenaltyMode: 'fixed' })}
+                    className={`px-2.5 py-1 rounded text-xs font-semibold cursor-pointer ${
+                      ipConfig.foldPenaltyMode === 'fixed' ? 'bg-[#4a5a4a] text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Fixed Chips
+                  </button>
+                </div>
+                {ipConfig.foldPenaltyMode === 'multiplier' ? (
+                  <div className="flex items-center gap-1.5">
+                    {[5, 10].map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => updateIpConfig({ foldPenaltyMultiplier: m })}
+                        className={`px-2.5 py-1 rounded border text-xs font-mono font-semibold cursor-pointer ${
+                          Number(ipConfig.foldPenaltyMultiplier) === m
+                            ? 'border-amber-500/70 bg-amber-950/40 text-amber-200'
+                            : 'border-[#2a2f37] bg-[#1c2026] text-slate-300'
+                        }`}
+                      >
+                        {m}× Ante
+                      </button>
+                    ))}
+                    <input
+                      type="number"
+                      min="1"
+                      value={ipConfig.foldPenaltyMultiplier}
+                      onChange={(e) => updateIpConfig({ foldPenaltyMultiplier: Math.max(1, Number(e.target.value) || 1) })}
+                      className="w-16 rounded-md bg-[#1e2227] border border-[#2a2f37] px-2 py-1 text-white text-xs font-mono text-center"
+                    />
+                    <span className="text-[11px] text-slate-400">× Ante</span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    {sym && <span className="text-xs text-slate-400">{sym}</span>}
+                    <input
+                      type="number"
+                      min="1"
+                      value={ipConfig.foldPenaltyFixed}
+                      onChange={(e) => updateIpConfig({ foldPenaltyFixed: Math.max(0, Number(e.target.value) || 0) })}
+                      className="w-24 rounded-md bg-[#1e2227] border border-[#2a2f37] px-2.5 py-1 text-white text-xs font-mono"
+                    />
+                    <span className="text-[11px] text-slate-400">chips</span>
+                  </div>
+                )}
+              </div>
+            </div>
+            <div>
+              <label className="text-[11px] text-slate-400 block mb-1.5">Penalty Destination</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {[
+                  { id: 'rollover', label: 'Roll Over to Next Pot', sub: 'Best for multi-way games' },
+                  { id: 'direct', label: 'Direct to Remaining Players', sub: 'Split among active players; best for heads-up' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateIpConfig({ foldPenaltyDestination: opt.id })}
+                    className={`px-3 py-2 rounded-lg border text-left cursor-pointer transition-colors ${
+                      ipConfig.foldPenaltyDestination === opt.id
+                        ? 'border-emerald-500/70 bg-emerald-950/50 text-white'
+                        : 'border-[#2a2f37] bg-[#1c2026] text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">{opt.label}</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">{opt.sub}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 3. Tie-Breaker Resolution */}
+      <div className="rounded-lg border border-[#2a2f37] bg-[#12161c] p-3 space-y-2">
+        <div className="text-xs font-semibold text-white">3. Tie-Breaker Resolution</div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+          {[
+            { id: 'split', label: 'Split Pot', sub: 'Even chop (default)' },
+            { id: 'rollover', label: 'Roll-Over Pot', sub: 'Stays in center for next hand' },
+            ...(ipConfig.deckType === 'short_20' ? [] : [{ id: 'suit_rank', label: 'Suit Ranking', sub: '♠ > ♥ > ♦ > ♣' }]),
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => updateIpConfig({ tieBreaker: opt.id })}
+              className={`px-3 py-2 rounded-lg border text-left cursor-pointer transition-colors ${
+                ipConfig.tieBreaker === opt.id
+                  ? 'border-emerald-500/70 bg-emerald-950/50 text-white'
+                  : 'border-[#2a2f37] bg-[#1c2026] text-slate-300 hover:text-white'
+              }`}
+            >
+              <div className="text-xs font-semibold">{opt.label}</div>
+              <div className="text-[11px] text-slate-400 mt-0.5">{opt.sub}</div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 4. Heads-Up Adjustments */}
+      <div className="rounded-lg border border-[#2a2f37] bg-[#12161c] p-3 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-semibold text-white">4. Heads-Up Adjustments (Tournament &amp; 2-Player Cash)</div>
+            <div className="text-[11px] text-slate-400">
+              Auto-switch when table starts with or drops to 2 players
+            </div>
+          </div>
+          <div className="inline-flex rounded-lg bg-[#1c2026] p-0.5 border border-[#2a2f37] shrink-0">
+            {[
+              { id: false, label: 'Off' },
+              { id: true, label: 'On' },
+            ].map((opt) => (
+              <button
+                key={String(opt.id)}
+                type="button"
+                onClick={() => updateIpConfig({ headsUpAutoSwitch: opt.id })}
+                className={`px-3 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                  ipConfig.headsUpAutoSwitch === opt.id ? 'bg-[#4a5a4a] text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="text-[11px] text-slate-400 space-y-1 pl-1">
+          <div>• Forced Bet Mode: Switch from Universal Ante to Button Blind (dealer posts 1× ante, non-dealer acts first for free).</div>
+          <div>• Penalty Payout: Automatically switch fold penalty destination to Direct to Opponent.</div>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
@@ -1061,11 +1334,11 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                   inputMode="decimal"
                   value={bulkStack}
                   onChange={(e) => setBulkStack(e.target.value)}
-                  placeholder={!isBombVariant && stackInBB ? '100' : dispChips(isBombVariant ? 100 * effAnteBomb : 100 * effBB)}
+                  placeholder={!isBlindFreeVariant && stackInBB ? '100' : dispChips(isBlindFreeVariant ? (effAnteBomb > 0 ? 100 * effAnteBomb : 100) : 100 * effBB)}
                   className="w-24 rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-1.5 text-white text-sm text-left font-mono"
                 />
                 <button onClick={applyBulk} className="rounded-md bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-3 py-1.5 cursor-pointer">Apply to all</button>
-                {!isBombVariant && !isAoFVariant && (
+                {!isBlindFreeVariant && !isAoFVariant && (
                   <>
                     <div className="flex items-center gap-1">
                       {[25, 50, 100, 150, 200].map((bbPreset) => (
@@ -1155,7 +1428,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                       inputMode="decimal"
                       value={p.stack}
                       onChange={(e) => updatePlayer(i, 'stack', e.target.value)}
-                      placeholder={!isBombVariant && stackInBB ? '100' : dispChips(100 * effBB)}
+                      placeholder={!isBlindFreeVariant && stackInBB ? '100' : dispChips(isBlindFreeVariant ? (effAnteBomb > 0 ? 100 * effAnteBomb : 100) : 100 * effBB)}
                       className="flex-1 rounded-md bg-[#1e2227] border border-[#2a2f37] px-3 py-2 text-white text-sm focus:outline-none focus:border-[#4a5a4a] placeholder:text-slate-500 font-mono"
                     />
                   </div>
@@ -1182,7 +1455,26 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                 </button>
               </div>
             )}
-            {isBombVariant ? (
+            {isIndianPoker ? (
+              <div className="flex flex-wrap items-end gap-3 mb-4">
+                <div className="flex-1 min-w-[160px]">
+                  <label className="text-xs text-amber-300 font-semibold block mb-1">
+                    Ante {sym && `(${sym})`}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={anteAmount !== '' && anteAmount != null ? anteAmount : '0'}
+                    onChange={(e) => setAnteAmount(e.target.value)}
+                    placeholder="0"
+                    className="w-full rounded-md bg-[#15181d] border border-amber-500/40 px-3 py-2 text-white text-sm focus:border-amber-400"
+                  />
+                  <span className="text-[11px] text-slate-400 block mt-1">
+                    Each player posts {sym}{anteAmount || '0'} ante before the forehead lift (enter 0 for no ante). Single betting round; no blinds or straddles.
+                  </span>
+                </div>
+              </div>
+            ) : isBombVariant ? (
               <div className="flex flex-wrap items-end gap-3 mb-4">
                 <div className="flex-1 min-w-[160px]">
                   <label className="text-xs text-amber-300 font-semibold block mb-1">
@@ -1399,14 +1691,14 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                 )}
               </>
             )}
-            {!isBombVariant && gameType === 'fl' && (
+            {!isBlindFreeVariant && gameType === 'fl' && (
               <div className="flex items-center gap-3 mb-4">
                 <label className="text-xs text-slate-400 whitespace-nowrap">Max raises / street</label>
                 <input type="number" min="1" value={flMaxRaises} onChange={(e) => setFlMaxRaises(e.target.value)} className="w-20 rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm" />
                 <span className="text-[11px] text-slate-500">e.g. 3 – 4-bet is the cap</span>
               </div>
             )}
-            {!isBombVariant && !isShortDeck && !isAoFVariant && (
+            {!isBlindFreeVariant && !isShortDeck && !isAoFVariant && (
               <div className="rounded-lg border border-[#2a2f37] bg-[#15181d] p-3 mb-4 space-y-2.5">
                 <div className="text-xs font-semibold text-slate-300">Straddle Settings</div>
                 <div className="flex items-center gap-3">
@@ -1430,6 +1722,16 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                 </div>
                 <ToggleRow label="Allow re-straddle" checked={allowMultiStraddle} onChange={setAllowMultiStraddle} disabled={straddleType === 'none'} />
               </div>
+            )}
+            {isIndianPoker && (
+              <CollapsibleSection
+                title="Advanced"
+                subtitle="Deck & shuffle, top-card penalty, tie-breaker & heads-up rules"
+                isOpen={openSections.advanced}
+                onToggle={() => toggleSection('advanced')}
+              >
+                {renderIndianPokerAdvancedSettings()}
+              </CollapsibleSection>
             )}
           </>
         )}
@@ -1458,10 +1760,10 @@ export default function SetupDialog({ initial, onSave, onClose }) {
             if (s == null && p.stack !== '') s = Number(p.stack);
             const blank = s == null || Number.isNaN(s) || s <= 0;
             if (!blank) {
-              return (!isBombVariant && stackInBB) ? s * (firstSchedBB || lowestChip * 2) : s;
+              return (!isBlindFreeVariant && stackInBB) ? s * (firstSchedBB || lowestChip * 2) : s;
             }
             if (bulkParsed && bulkParsed > 0) {
-              return (!isBombVariant && stackInBB) ? bulkParsed * (firstSchedBB || lowestChip * 2) : bulkParsed;
+              return (!isBlindFreeVariant && stackInBB) ? bulkParsed * (firstSchedBB || lowestChip * 2) : bulkParsed;
             }
             return 100 * (firstSchedBB || lowestChip * 2);
           };
@@ -1490,7 +1792,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
             chipDenominations: chipDenoms,
             speed: generatorSpeed,
             anteType,
-            bombPot: isBombVariant,
+            bombPot: isBlindFreeVariant,
           });
           const planSchedule = rawPlanSchedule
             .filter((item) => !isGoMode || (item.type !== 'break' && item.type !== 'color_up'))
@@ -1529,7 +1831,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
           };
 
           const buildPresetSchedule = (lowest, presetType) => {
-            if (isBombVariant) return scaleSchedule(bombPotScheduleFor(lowest));
+            if (isBlindFreeVariant) return scaleSchedule(bombPotScheduleFor(lowest));
             return scaleSchedule(defaultScheduleFor(lowest, presetType, anteType));
           };
 
@@ -1637,9 +1939,9 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                   ×1,000
                 </label>
                     {stackUnit && <span className="text-xs text-slate-400">{stackUnit}</span>}
-                    <input type="text" inputMode="decimal" value={bulkStack} onChange={(e) => setBulkStack(e.target.value)} placeholder={!isBombVariant && stackInBB ? '100' : dispChips(200 * smallestChip * (x1000 ? 1000 : 1))} className="w-24 rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-1.5 text-white text-sm text-left font-mono" />
+                    <input type="text" inputMode="decimal" value={bulkStack} onChange={(e) => setBulkStack(e.target.value)} placeholder={!isBlindFreeVariant && stackInBB ? '100' : dispChips(200 * smallestChip * (x1000 ? 1000 : 1))} className="w-24 rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-1.5 text-white text-sm text-left font-mono" />
                     <button type="button" onClick={applyBulk} className="rounded-md bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm px-3 py-1.5 cursor-pointer">Apply to all</button>
-                    {!isBombVariant && !isAoFVariant && (
+                    {!isBlindFreeVariant && !isAoFVariant && (
                       <>
                         <div className="flex items-center gap-1">
                           {[25, 50, 100, 150, 200].map((bbPreset) => (
@@ -1913,9 +2215,9 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                 </div>
               </CollapsibleSection>
 
-              {/* 3. Blinds */}
+              {/* 3. Blinds / Antes */}
               <CollapsibleSection
-                title="Blinds"
+                title={isBlindFreeVariant ? 'Antes' : 'Blinds'}
                 subtitle={`Base ${lowestChip} · ${levelCount} levels · ${levelValue} ${levelMethod}`}
                 isOpen={openSections.blinds}
                 onToggle={() => toggleSection('blinds')}
@@ -1923,7 +2225,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   {gameType !== 'fl' ? (
                     <div className="text-xs text-slate-500">
-                      {isBombVariant ? 'Antes come from level 1 of the schedule below.' : 'Blinds come from level 1 of the schedule below.'}
+                      {isBlindFreeVariant ? 'Antes come from level 1 of the schedule below.' : 'Blinds come from level 1 of the schedule below.'}
                     </div>
                   ) : <div />}
                   <button
@@ -1939,7 +2241,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                   <div className="text-[11px] text-slate-400 mb-3">
                     Short Deck uses the blind schedule only: the small blind is the ante every player posts and the big blind is the button's total. Action starts left of the button.
                   </div>
-                ) : !isBombVariant && (
+                ) : !isBlindFreeVariant && (
                   <div className="flex flex-wrap items-end gap-3">
                     {gameType === 'fl' && (
                       <>
@@ -1987,7 +2289,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                   </div>
                 )}
 
-                {!isBombVariant && gameType === 'fl' && (
+                {!isBlindFreeVariant && gameType === 'fl' && (
                   <div className="flex items-center gap-3">
                     <label className="text-xs text-slate-400 whitespace-nowrap">Max raises / street</label>
                     <input type="number" min="1" value={flMaxRaises} onChange={(e) => setFlMaxRaises(e.target.value)} className="w-20 rounded-md bg-[#15181d] border border-[#2a2f37] px-3 py-2 text-white text-sm" />
@@ -1997,7 +2299,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
 
                 <div className="rounded-lg border border-[#2a2f37] bg-[#15181d] p-3 space-y-3">
                   <ChipDenominationPicker selected={chipDenoms} onChange={handleDenomsChange} />
-                  {!isBombVariant && (
+                  {!isBlindFreeVariant && (
                     <div className="pt-2.5 border-t border-[#2a2f37] space-y-2">
                       <div className="flex items-center justify-between">
                         <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider">
@@ -2076,10 +2378,10 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                     <div>
                       <div className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
                         <Clock size={14} className="text-emerald-400" />
-                        <span>{isBombVariant ? 'Level Pacing & Ante Structure Generator' : 'Level Pacing & Blind Structure Generator'}</span>
+                        <span>{isBlindFreeVariant ? 'Level Pacing & Ante Structure Generator' : 'Level Pacing & Blind Structure Generator'}</span>
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        {isBombVariant
+                        {isBlindFreeVariant
                           ? 'Generate an ante progression sized to your players, total chips in play, and tournament length.'
                           : 'Generate a blind progression sized to reach finish blinds at your target length, plus extra buffer levels.'}
                       </div>
@@ -2089,7 +2391,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                       onClick={handleGenerateBlindStructure}
                       className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white flex items-center gap-1.5 cursor-pointer transition-colors shadow self-start sm:self-center shrink-0"
                     >
-                      <Sparkles size={14} /> {isBombVariant ? 'Generate Ante Schedule' : 'Generate Blind Schedule'}
+                      <Sparkles size={14} /> {isBlindFreeVariant ? 'Generate Ante Schedule' : 'Generate Blind Schedule'}
                     </button>
                   </div>
 
@@ -2334,7 +2636,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
                       <span>
                         Active Players: <span className="font-mono text-white font-bold">{activePlayerCount}</span> · Total Chips in Play: <span className="font-mono text-emerald-400 font-bold">{Math.round(totalChipsInPlay).toLocaleString()}</span> · Base Chip: <span className="font-mono text-emerald-400 font-bold">{lowestChip}</span> · Avg Stack: <span className="font-mono text-white font-bold">{Math.round(estStartingStack).toLocaleString()}</span> (
-                        {isBombVariant
+                        {isBlindFreeVariant
                           ? `${Math.round(estStartingStack / (schedFirstAnte || lowestChip))} Antes`
                           : `${Math.round(estStartingStack / (firstSchedBB || 2 * lowestChip))} BBs`}
                         )
@@ -2342,7 +2644,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                       <span className="text-slate-300 font-medium">
                         {`Est. Finish: Level ${schedulePlan.targetFinishLevel} (${schedulePlan.estFinishFormatted})`}
                         {` · ${schedulePlan.levelCount} Levels Generated`}
-                        {!isBombVariant && ` · Finish BB: ${schedulePlan.targetFinishBB.toLocaleString()} (${schedulePlan.targetFinishBBPercent}% of chips)`}
+                        {!isBlindFreeVariant && ` · Finish BB: ${schedulePlan.targetFinishBB.toLocaleString()} (${schedulePlan.targetFinishBBPercent}% of chips)`}
                         {isGoMode
                           ? ' · no breaks'
                           : colorUpBreaksOnly
@@ -2358,7 +2660,7 @@ export default function SetupDialog({ initial, onSave, onClose }) {
                   </div>
                 </div>
 
-                <BlindScheduleEditor schedule={strippedSchedule} onChange={setSchedule} anteType={anteType} chipDenominations={chipDenoms} allowBreaks={!isGoMode} isBombPot={isBombVariant} shortDeck={isShortDeck} scale1000={x1000} />
+                <BlindScheduleEditor schedule={strippedSchedule} onChange={setSchedule} anteType={anteType} chipDenominations={chipDenoms} allowBreaks={!isGoMode} isBombPot={isBlindFreeVariant} shortDeck={isShortDeck} scale1000={x1000} />
 
                 <div className="rounded-xl border border-emerald-500/30 bg-[#141c18] p-3.5 shadow-sm">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400 mb-2 flex items-center gap-1.5">
@@ -2413,12 +2715,13 @@ export default function SetupDialog({ initial, onSave, onClose }) {
               {/* 4. Advanced */}
               <CollapsibleSection
                 title="Advanced"
-                subtitle="BBA rules, calling clock & specialized options"
+                subtitle={isIndianPoker ? 'Indian Poker rules, calling clock & specialized options' : 'BBA rules, calling clock & specialized options'}
                 isOpen={openSections.advanced}
                 onToggle={() => toggleSection('advanced')}
               >
+                {isIndianPoker && renderIndianPokerAdvancedSettings()}
                 {/* Short-handed BBA reduction & Early level no BBA */}
-                {!isBombVariant && !isShortDeck && (
+                {!isBlindFreeVariant && !isShortDeck && (
                   <div className="rounded-lg border border-[#2a2f37] bg-[#12161c] p-3 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-slate-300">BBA Ante Rules</span>

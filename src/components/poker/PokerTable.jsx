@@ -1,6 +1,6 @@
-import React, { useMemo, useRef, useEffect, useState } from 'react';
+import React, { useMemo, useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
 import { Clock, Minimize2 } from 'lucide-react';
-import { money, formatPotAmount, formatPlayerTagAmount, formatBetAmount, formatSidePotAmount, SUIT_SYMBOL, SUIT_RED, SUIT_COLOR_CLASS, suitColorClass, rankDisplay, variantMeta, describeHand, calculateAllInOuts, isAllInSituation, isAllInShowdown, hasSoleDeepestStack, bettingFrozen, getLastActionPlayerName, getLastAggressivePlayerName, isBombPotVariant, getDisplayLastAction, getDisplayStreetBet, potTotal } from '@/lib/poker';
+import { money, formatPotAmount, formatPlayerTagAmount, formatBetAmount, formatSidePotAmount, SUIT_SYMBOL, SUIT_RED, SUIT_COLOR_CLASS, suitColorClass, rankDisplay, indianPokerRankDisplay, isIndianPokerVariant, isNoBoardVariant, variantMeta, describeHand, isAllInSituation, isAllInShowdown, hasSoleDeepestStack, bettingFrozen, getLastActionPlayerName, getLastAggressivePlayerName, isBombPotVariant, getDisplayLastAction, getDisplayStreetBet, potTotal } from '@/lib/poker';
 import AllInView from './AllInView';
 import { mValueInfo, sprInfo, effectiveStackPlayer } from '@/lib/helpMode';
 import { getTableTheme, deckSuitColorClass } from '@/lib/tableAppearance';
@@ -10,19 +10,6 @@ function raiseLabelLocal(level) {
   if (!level || level <= 1) return 'Bet';
   if (level === 2) return 'Raise';
   return `${level}-bet`;
-}
-
-function OutCard({ card, suitColors = 2 }) {
-  if (!card) return null;
-  const suitColor = suitColorClass(card.suit, suitColors);
-  return (
-    <div
-      className={`inline-flex items-center justify-center gap-0.5 px-1.5 py-0.5 min-w-[34px] h-[20px] rounded border border-slate-300 bg-white shadow-sm text-xs font-bold leading-none select-none ${suitColor}`}
-    >
-      <strong className="font-bold">{rankDisplay(card.rank)}</strong>
-      <span className="text-[11px] leading-none font-bold">{SUIT_SYMBOL[card.suit]}</span>
-    </div>
-  );
 }
 
 function Card({ card, highlight, delay = 0, suitColors = 2, deckStyle = 'classic', themeObj = null, animate = true }) {
@@ -115,7 +102,8 @@ export default function PokerTable({
   const isTourney = hand.mode === 'tournament';
   const cur = isTourney ? '' : hand.currency;
   const activeUnit = displayUnit || hand?.displayUnit || 'chips';
-  const lowGame = variantMeta(hand.variant).group === 'low';
+  const noBoardGame = isNoBoardVariant(hand.variant);
+  const isIndianPoker = isIndianPokerVariant(hand.variant);
 
   const stackFor = (p) => p.stack;
 
@@ -135,7 +123,7 @@ export default function PokerTable({
   const bbIndex = n === 2 ? (buttonIndex + 1) % n : (buttonIndex + 2) % n;
   const tbIndex = (isThreeBlinds || isFourBlinds) ? (buttonIndex + 3) % n : -1;
   const fbIndex = isFourBlinds ? (buttonIndex + 4) % n : -1;
-  const isPermBomb = isBombPotVariant(hand.variant) || (Number(hand.smallBlind) === 0 && Number(hand.bigBlind) === 0 && Boolean(hand.bombPot));
+  const isPermBomb = isBombPotVariant(hand.variant) || isIndianPoker || (Number(hand.smallBlind) === 0 && Number(hand.bigBlind) === 0 && Boolean(hand.bombPot));
   const sbSeat = isPermBomb ? null : hand.players[sbIndex]?.seat;
   const bbSeat = isPermBomb ? null : hand.players[bbIndex]?.seat;
   const tbSeat = isPermBomb ? null : (tbIndex >= 0 ? hand.players[tbIndex]?.seat : null);
@@ -181,11 +169,106 @@ export default function PokerTable({
 
   const hasAllIn = nonFolded.some((p) => p.status === 'allin' || p.stack <= 0 || p.lastAction?.type === 'allin');
   const actionOver = bettingFrozen(hand) || hand.phase === 'ended' || hand.phase === 'awarded';
-  const showAllInView = nonFolded.length >= 2 && hasAllIn && actionOver;
+  const showAllInView = !isIndianPoker && nonFolded.length >= 2 && hasAllIn && actionOver;
 
-  const allInOuts = useMemo(() => {
-    return calculateAllInOuts(hand, holeCards);
-  }, [hand, holeCards]);
+  const tableContainerRef = useRef(null);
+  const potAmountRef = useRef(null);
+  const seatTagRefs = useRef({});
+  const chipRefs = useRef({});
+  const [chipCoords, setChipCoords] = useState({});
+
+  const activeBetsKey = hand.players
+    .map((p) => `${p.id}:${p.currentBet || 0}:${p.status}:${p.lastAction?.type || ''}:${holeCards?.[p.id]?.[0]?.rank || ''}`)
+    .join('|');
+
+  const recomputeChipCoords = useCallback(() => {
+    const tableEl = tableContainerRef.current;
+    const potEl = potAmountRef.current;
+    if (!tableEl || !potEl) return;
+    const tr = tableEl.getBoundingClientRect();
+    const pr = potEl.getBoundingClientRect();
+    if (tr.width <= 0 || tr.height <= 0 || pr.width <= 0 || pr.height <= 0) return;
+
+    const px = (pr.left + pr.width / 2) - tr.left;
+    const py = (pr.top + pr.height / 2) - tr.top;
+    const potHalfW = Math.max(20, pr.width / 2) + 8;
+    const potHalfH = Math.max(14, pr.height / 2) + 6;
+    const next = {};
+
+    for (const [pid, seatEl] of Object.entries(seatTagRefs.current)) {
+      if (!seatEl) continue;
+      const sr = seatEl.getBoundingClientRect();
+      if (sr.width <= 0 || sr.height <= 0) continue;
+      const sx = (sr.left + sr.width / 2) - tr.left;
+      const sy = (sr.top + sr.height / 2) - tr.top;
+      const hw = sr.width / 2;
+      const hh = sr.height / 2;
+      const dx = px - sx;
+      const dy = py - sy;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 1) continue;
+      const ux = dx / dist;
+      const uy = dy / dist;
+      const tagExitDist = Math.min(
+        Math.abs(ux) > 1e-4 ? hw / Math.abs(ux) : Infinity,
+        Math.abs(uy) > 1e-4 ? hh / Math.abs(uy) : Infinity
+      );
+      const chipEl = chipRefs.current[pid];
+      const cr = chipEl?.getBoundingClientRect();
+      const cw = cr && cr.width > 0 ? cr.width / 2 : 30;
+      const ch = cr && cr.height > 0 ? cr.height / 2 : 12;
+      const chipExitDist = Math.min(
+        Math.abs(ux) > 1e-4 ? cw / Math.abs(ux) : Infinity,
+        Math.abs(uy) > 1e-4 ? ch / Math.abs(uy) : Infinity
+      );
+      const potClearDist = Math.min(
+        Math.abs(ux) > 1e-4 ? potHalfW / Math.abs(ux) : Infinity,
+        Math.abs(uy) > 1e-4 ? potHalfH / Math.abs(uy) : Infinity
+      ) + chipExitDist * 0.8;
+
+      const gap = 7;
+      const idealT = tagExitDist + chipExitDist + gap;
+      const maxAllowedT = Math.max(tagExitDist + chipExitDist * 0.55, dist - potClearDist);
+      const t = Math.min(idealT, maxAllowedT);
+
+      const rawLeftPct = ((sx + ux * t) / tr.width) * 100;
+      const rawTopPct = ((sy + uy * t) / tr.height) * 100;
+      if (!Number.isFinite(rawLeftPct) || !Number.isFinite(rawTopPct)) continue;
+
+      next[pid] = {
+        leftPct: Math.min(94, Math.max(6, rawLeftPct)),
+        topPct: Math.min(94, Math.max(6, rawTopPct)),
+      };
+    }
+
+    setChipCoords((prev) => {
+      const prevKeys = Object.keys(prev);
+      const nextKeys = Object.keys(next);
+      if (prevKeys.length === nextKeys.length) {
+        let same = true;
+        for (const k of nextKeys) {
+          const a = prev[k];
+          const b = next[k];
+          if (!a || Math.abs(a.leftPct - b.leftPct) > 0.05 || Math.abs(a.topPct - b.topPct) > 0.05) {
+            same = false;
+            break;
+          }
+        }
+        if (same) return prev;
+      }
+      return next;
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (showAllInView) return undefined;
+    recomputeChipCoords();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(() => recomputeChipCoords());
+    if (tableContainerRef.current) ro.observe(tableContainerRef.current);
+    if (potAmountRef.current) ro.observe(potAmountRef.current);
+    return () => ro.disconnect();
+  }, [showAllInView, recomputeChipCoords, activeBetsKey, helpMode, isFullScreen, n, tableSize, pot, potPulseKey, sidePots.length, clockActive, noBoardGame, hand.street, hand.communityCards?.length]);
 
   const resolvedWinningIds = useMemo(() => {
     if (winningPlayerIds && winningPlayerIds.size) return winningPlayerIds;
@@ -230,6 +313,7 @@ export default function PokerTable({
 
   return (
     <div
+      ref={tableContainerRef}
       className={`relative w-full ${isFullScreen ? 'h-full min-h-[220px] lg:h-[480px]' : 'h-[320px] sm:h-[390px] lg:h-[480px]'} rounded-2xl sm:rounded-[2.2rem] border-2 overflow-hidden transition-colors duration-300`}
       style={{
         background: themeObj.outerBg,
@@ -352,6 +436,8 @@ export default function PokerTable({
             ? (isShortDeckTable ? 'Waiting for the rest of the players' : `Ante ${formatBetAmount(la.amount, cur, hand, activeUnit)}`)
             : la.type === 'btn_ante'
             ? `BTN ${formatBetAmount(la.amount, cur, hand, activeUnit)}`
+            : la.type === 'btn_blind'
+            ? `BTN Blind ${formatBetAmount(la.amount, cur, hand, activeUnit)}`
             : la.type === '3b'
             ? `3B ${formatBetAmount(la.amount, cur, hand, activeUnit)}`
             : la.type === '4b'
@@ -401,6 +487,10 @@ export default function PokerTable({
           <React.Fragment key={p.id}>
             <div className="absolute" style={{ left: `${x}%`, top: `${y}%`, transform: 'translate(-50%, -50%)' }}>
               <div
+                ref={(el) => {
+                  if (el) seatTagRefs.current[p.id] = el;
+                  else delete seatTagRefs.current[p.id];
+                }}
                 className={`relative ${helpMode ? 'w-24 sm:w-36 xl:w-40' : 'w-[84px] sm:w-28 xl:w-32'} rounded-xl border px-1.5 sm:px-2 py-1 sm:py-1.5 text-center transition-all backdrop-blur-sm ${
                   allinRaiseYellow
                     ? 'bg-amber-950/90 border-amber-400 shadow-lg'
@@ -450,28 +540,12 @@ export default function PokerTable({
                 )}
                 {(() => {
                   const pEq = equity ? (equity.byId ? (equity.byId[p.id] ?? equity.byId[p.seat]) : (equity[p.id] ?? equity[p.seat])) : null;
-                  const pOutEntry = allInOuts ? allInOuts.find((e) => e.player.id === p.id) : null;
-                  if (!folded && (pEq != null || pOutEntry)) {
+                  if (!folded && pEq != null) {
                     return (
                       <div className="flex flex-col items-center gap-0.5 mt-0.5">
-                        {pEq != null && (
-                          <div className="text-xs font-bold text-emerald-400">
-                            Eq: {fmtEq(pEq)}%
-                          </div>
-                        )}
-                        {pOutEntry && (
-                          <div className="flex flex-col items-center gap-0.5">
-                            {pOutEntry.isChopOnly ? (
-                              <div className="text-[10px] font-semibold text-amber-300 bg-amber-950/80 px-1.5 py-0.5 rounded border border-amber-500/50 shadow-sm">
-                                Chop: {pOutEntry.chopOuts?.length || 0} outs
-                              </div>
-                            ) : (
-                              <div className="text-[10px] font-semibold text-blue-300 bg-blue-950/80 px-1.5 py-0.5 rounded border border-blue-500/50 shadow-sm flex items-center gap-1">
-                                <span>Outs: {(pOutEntry.winOuts || []).length}</span>
-                              </div>
-                            )}
-                          </div>
-                        )}
+                        <div className="text-xs font-bold text-emerald-400">
+                          Eq: {fmtEq(pEq)}%
+                        </div>
                       </div>
                     );
                   }
@@ -532,6 +606,21 @@ export default function PokerTable({
                   </div>
                 )}
 
+                {/* Indian Poker: outward forehead card */}
+                {isIndianPoker && !folded && holeCards?.[p.id]?.[0] && (() => {
+                  const fc = holeCards[p.id][0];
+                  const fcColor = fc.suit
+                    ? deckSuitColorClass(fc.suit, suitColors, deckStyle)
+                    : 'text-slate-900 font-bold';
+                  return (
+                    <div className="mt-1 flex items-center justify-center" data-testid={`forehead-${p.id}`}>
+                      <span className={`px-1.5 py-0.5 rounded bg-slate-100 border border-amber-300/80 text-[11px] font-extrabold leading-none shadow-sm ${fcColor}`}>
+                        <strong className="font-bold">{indianPokerRankDisplay(fc.rank, hand)}</strong>{fc.suit ? (SUIT_SYMBOL[fc.suit] || fc.suit) : ''}
+                      </span>
+                    </div>
+                  );
+                })()}
+
                 {/* Naked Hold 'Em: Face-up Folded Cards Display on player tag */}
                 {folded && hand.variant === 'showtime' && (
                   <div className="mt-1 flex items-center justify-center gap-1">
@@ -587,16 +676,26 @@ export default function PokerTable({
                 A folder keeps the chip showing what they put in this street; it
                 disappears when the next street is dealt or the hand ends. */}
             {(() => {
-              const displayBet = hideAmounts ? (p.currentBet || 0) : getDisplayStreetBet(hand, p);
-              const handOver = hand.phase === 'ended' || hand.phase === 'awarded';
+              const rawDisplayBet = hideAmounts ? (p.currentBet || 0) : getDisplayStreetBet(hand, p);
+              const displayBet = rawDisplayBet > 0 ? rawDisplayBet : (Number(p.currentBet) || 0);
+              const handOver = hand.phase === 'awarded' || (!isIndianPoker && hand.phase === 'ended');
               if (!(displayBet > 0) || handOver || !showBetChip) return null;
+              const coord = chipCoords[p.id];
+              const fallbackLeft = Math.min(94, Math.max(6, x + (50 - x) * 0.36));
+              const fallbackTop = Math.min(94, Math.max(6, y + (50 - y) * 0.36));
+              const leftPct = coord && Number.isFinite(coord.leftPct) ? Math.min(94, Math.max(6, coord.leftPct)) : fallbackLeft;
+              const topPct = coord && Number.isFinite(coord.topPct) ? Math.min(94, Math.max(6, coord.topPct)) : fallbackTop;
               return (
                 <div
                   key={`${p.id}-${displayBet}`}
+                  ref={(el) => {
+                    if (el) chipRefs.current[p.id] = el;
+                    else delete chipRefs.current[p.id];
+                  }}
                   className={`absolute z-20 pointer-events-none transition-all duration-300 -translate-x-1/2 -translate-y-1/2 ${smoothAnims ? 'at-chip-pop' : ''}`}
                   style={{
-                    left: `${x + (50 - x) * 0.28}%`,
-                    top: `${y + (50 - y) * 0.28}%`,
+                    left: `${leftPct}%`,
+                    top: `${topPct}%`,
                   }}
                 >
                   <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-slate-950 font-black text-xs shadow-[0_4px_12px_rgba(0,0,0,0.8),0_0_10px_rgba(251,191,36,0.5)] border-2 border-amber-100 ring-1 ring-black/50">
@@ -625,11 +724,17 @@ export default function PokerTable({
         <div className="text-center">
           <div className="text-[11px] text-white/65 uppercase tracking-[0.18em] font-semibold">Pot</div>
           <div
+            ref={potAmountRef}
             key={potPulseKey}
             className={`text-2xl sm:text-3xl font-extrabold text-white tabular-nums drop-shadow ${smoothAnims && potPulseKey > 0 ? 'at-pot-pulse' : ''}`}
           >
             {potShown ? formatPotAmount(pot, cur, hand, activeUnit) : '—'}
           </div>
+          {potShown && Number(hand.rollOverPot) > 0 && (
+            <div className="text-[11px] text-amber-300/90 tabular-nums mt-0.5 font-medium">
+              Includes {formatPotAmount(hand.rollOverPot, cur, hand, activeUnit)} roll-over
+            </div>
+          )}
           {potShown && sidePots.length > 0 && (
             <div className="text-xs text-amber-300/90 tabular-nums mt-0.5 text-center font-semibold">
               {[...sidePots]
@@ -639,7 +744,7 @@ export default function PokerTable({
             </div>
           )}
         </div>
-        {!lowGame && (
+        {!noBoardGame && (
           <div className="flex flex-col items-center gap-1">
               {(() => {
                 const maxSlots = (hand.variant === 'three_two_one' || hand.variant === 'ocean') ? 6 : Math.max(5, (hand.communityCards || []).length);

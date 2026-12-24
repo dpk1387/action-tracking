@@ -34,6 +34,7 @@
         "pages": [
           "multiplayer/overview",
           "multiplayer/club-tables",
+          "multiplayer/mtts-and-leagues",
           "go-mode/overview",
           "go-mode/playing-a-hand",
           "go-mode/settings"

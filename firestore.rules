@@ -80,6 +80,86 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(rangeId) && existing().userId == request.auth.uid;
     }
 
+    function isValidBankrollEntry(data) {
+      return data.keys().hasAll(['id', 'userId', 'title', 'source', 'buyIn', 'cashOut', 'net', 'playedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'userEmail', 'title', 'source', 'buyIn', 'cashOut', 'net', 'playedAt', 'durationMins', 'finishRank', 'fieldSize', 'notes', 'externalKey', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.userId is string && data.userId.size() <= 128 && data.userId == request.auth.uid
+        && (!('userEmail' in data) || data.userEmail == null || (data.userEmail is string && data.userEmail.size() <= 200))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.source in ['live_cash', 'live_tourney', 'club_mtt', 'club_cash', 'bots', 'manual']
+        && data.buyIn is number && data.buyIn >= 0 && data.buyIn <= 10000000
+        && data.cashOut is number && data.cashOut >= 0 && data.cashOut <= 100000000
+        && data.net is number && data.net >= -10000000 && data.net <= 100000000
+        && data.playedAt is number && data.playedAt > 0
+        && (!('durationMins' in data) || data.durationMins == null || (data.durationMins is number && data.durationMins >= 0 && data.durationMins <= 10000))
+        && (!('finishRank' in data) || data.finishRank == null || (data.finishRank is number && data.finishRank >= 0 && data.finishRank <= 10000))
+        && (!('fieldSize' in data) || data.fieldSize == null || (data.fieldSize is number && data.fieldSize >= 0 && data.fieldSize <= 10000))
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 300))
+        && (!('externalKey' in data) || data.externalKey == null || (data.externalKey is string && data.externalKey.size() <= 120))
+        && data.createdAt is number && data.createdAt > 0
+        && data.updatedAt is number && data.updatedAt > 0;
+    }
+
+    match /bankroll_entries/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(entryId)
+        && isValidBankrollEntry(incoming())
+        && incoming().id == entryId;
+      allow update: if isSignedIn()
+        && isValidId(entryId)
+        && existing().userId == request.auth.uid
+        && isValidBankrollEntry(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['userEmail', 'title', 'source', 'buyIn', 'cashOut', 'net', 'playedAt', 'durationMins', 'finishRank', 'fieldSize', 'notes', 'externalKey', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(entryId) && existing().userId == request.auth.uid;
+    }
+
+    function isValidCustomBotProfile(data) {
+      return data.keys().hasAll(['id', 'userId', 'name', 'vpip', 'pfr', 'threeBet', 'cbet', 'aggression', 'bluffFreq', 'foldToCbet', 'callDown', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'userEmail', 'name', 'shortLabel', 'color', 'sourcePlayer', 'notes', 'vpip', 'pfr', 'threeBet', 'cbet', 'aggression', 'bluffFreq', 'foldToCbet', 'callDown', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.userId is string && data.userId.size() <= 128 && data.userId == request.auth.uid
+        && (!('userEmail' in data) || data.userEmail == null || (data.userEmail is string && data.userEmail.size() <= 200))
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 32
+        && (!('shortLabel' in data) || data.shortLabel == null || (data.shortLabel is string && data.shortLabel.size() <= 8))
+        && (!('color' in data) || data.color == null || (data.color is string && data.color.size() <= 20))
+        && (!('sourcePlayer' in data) || data.sourcePlayer == null || (data.sourcePlayer is string && data.sourcePlayer.size() <= 40))
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 220))
+        && data.vpip is number && data.vpip >= 1 && data.vpip <= 100
+        && data.pfr is number && data.pfr >= 0 && data.pfr <= 100
+        && data.threeBet is number && data.threeBet >= 0 && data.threeBet <= 100
+        && data.cbet is number && data.cbet >= 0 && data.cbet <= 100
+        && data.aggression is number && data.aggression >= 0 && data.aggression <= 100
+        && data.bluffFreq is number && data.bluffFreq >= 0 && data.bluffFreq <= 100
+        && data.foldToCbet is number && data.foldToCbet >= 0 && data.foldToCbet <= 100
+        && data.callDown is number && data.callDown >= 0 && data.callDown <= 100
+        && data.createdAt is number && data.createdAt > 0
+        && data.updatedAt is number && data.updatedAt > 0;
+    }
+
+    match /custom_bots/{botId} {
+      allow get: if isSignedIn() && isValidId(botId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(botId)
+        && isValidCustomBotProfile(incoming())
+        && incoming().id == botId;
+      allow update: if isSignedIn()
+        && isValidId(botId)
+        && existing().userId == request.auth.uid
+        && isValidCustomBotProfile(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['userEmail', 'name', 'shortLabel', 'color', 'sourcePlayer', 'notes', 'vpip', 'pfr', 'threeBet', 'cbet', 'aggression', 'bluffFreq', 'foldToCbet', 'callDown', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(botId) && existing().userId == request.auth.uid;
+    }
+
     // Saved / live sessions: any signed-in user may read one by share code,
     // only the owner may create, update or delete it.
     match /saved_sessions/{docId} {

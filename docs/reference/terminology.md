@@ -54,4 +54,8 @@
 
 **Degen variant** — a Hold'em house game (2nd Best, Deuces Wild, Red River, etc.) with an extra rule.
 
+**Guaranteed Chop (`S`)** — equity indicator shown when an all-in player has 0% outright win chance and is guaranteed a split pot.
+
+**Custom Payout Ladder** — Club MTT prize pool structure letting the host set exact percentages per finishing place (automatically normalized to 100%).
+
 **Compact Mode** — a condensed action-tracker layout.

@@ -36,7 +36,15 @@ export const RANGE_CATEGORIES = [
   { id: 'custom', label: 'Custom Spot' },
 ];
 
-export const POSITIONS = ['UTG', 'UTG+1', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
+export const POSITIONS = ['UTG', 'UTG+1', 'UTG+2', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
+
+export const TABLE_SIZE_OPTIONS = [
+  { id: 'hu', label: 'Heads-Up', short: 'HU' },
+  { id: '6max', label: '6-Max', short: '6-Max' },
+  { id: '9max', label: '9-Max', short: '9-Max' },
+];
+
+export const STACK_DEPTH_OPTIONS = [100, 50, 25];
 
 export const DEFAULT_ACTION_DEFS = {
   raise: { id: 'raise', label: 'Raise / Open', short: 'Raise', color: '#10b981', pill: 'bg-emerald-600' },
@@ -341,9 +349,11 @@ function buildGridFromSpecs(specs) {
 }
 
 export const BUILTIN_GTO_CHARTS = [
+  // ==================== 6-MAX 100 BB ====================
   {
     id: 'gto_6max_utg_rfi',
     isBuiltin: true,
+    tableSize: '6max',
     name: '6-Max 100BB • UTG Open (RFI)',
     category: 'rfi',
     position: 'UTG',
@@ -357,6 +367,7 @@ export const BUILTIN_GTO_CHARTS = [
   {
     id: 'gto_6max_hj_rfi',
     isBuiltin: true,
+    tableSize: '6max',
     name: '6-Max 100BB • HJ Open (RFI)',
     category: 'rfi',
     position: 'HJ',
@@ -370,6 +381,7 @@ export const BUILTIN_GTO_CHARTS = [
   {
     id: 'gto_6max_co_rfi',
     isBuiltin: true,
+    tableSize: '6max',
     name: '6-Max 100BB • CO Open (RFI)',
     category: 'rfi',
     position: 'CO',
@@ -383,6 +395,7 @@ export const BUILTIN_GTO_CHARTS = [
   {
     id: 'gto_6max_btn_rfi',
     isBuiltin: true,
+    tableSize: '6max',
     name: '6-Max 100BB • BTN Open (RFI)',
     category: 'rfi',
     position: 'BTN',
@@ -396,6 +409,7 @@ export const BUILTIN_GTO_CHARTS = [
   {
     id: 'gto_6max_sb_rfi',
     isBuiltin: true,
+    tableSize: '6max',
     name: '6-Max 100BB • SB Open vs BB',
     category: 'rfi',
     position: 'SB',
@@ -409,11 +423,12 @@ export const BUILTIN_GTO_CHARTS = [
   {
     id: 'gto_6max_bb_vs_btn',
     isBuiltin: true,
+    tableSize: '6max',
     name: '6-Max 100BB • BB vs BTN 2.5x Open',
     category: 'bb_defense',
     position: 'BB',
     stackDepth: 100,
-    spotLabel: 'BTN opens 2.5 BB → Hero in BB',
+    spotLabel: '6-Max 100 BB • BTN opens 2.5 BB → Hero in BB',
     actions: getDefaultActionsForCategory('bb_defense'),
     grid: buildGridFromSpecs([
       ['call', '22-99, A2s-A9s, ATs:50, K4s-KJs, Q6s-QJs, J7s-JTs, T7s-T9s, 96s-98s, 86s+, 75s+, 64s+, 53s+, 43s, A4o-AJo, K9o-KQo, Q9o-QJo, J9o+, T8o+, 98o:75, 87o:50'],
@@ -423,11 +438,12 @@ export const BUILTIN_GTO_CHARTS = [
   {
     id: 'gto_6max_btn_vs_co',
     isBuiltin: true,
+    tableSize: '6max',
     name: '6-Max 100BB • BTN vs CO 2.3x Open',
     category: 'vs_open',
     position: 'BTN',
     stackDepth: 100,
-    spotLabel: 'CO opens 2.3 BB → Hero on BTN',
+    spotLabel: '6-Max 100 BB • CO opens 2.3 BB → Hero on BTN',
     actions: getDefaultActionsForCategory('vs_open'),
     grid: buildGridFromSpecs([
       ['call', '44-88, 99:50, AJs:25, ATs, A9s:75, KQs:25, KJs:50, KTs, QJs:50, QTs, JTs, T9s, 98s, 87s:75, 76s:50, AQo:25, AJo:50, KQo:50'],
@@ -437,20 +453,795 @@ export const BUILTIN_GTO_CHARTS = [
   {
     id: 'gto_6max_co_vs_btn_3bet',
     isBuiltin: true,
+    tableSize: '6max',
     name: '6-Max 100BB • CO vs BTN 3-Bet',
     category: 'vs_3bet',
     position: 'CO',
     stackDepth: 100,
-    spotLabel: 'CO opens 2.3 BB, BTN 3-Bets 7.5 BB → Hero in CO',
+    spotLabel: '6-Max 100 BB • CO opens 2.3 BB, BTN 3-Bets 7.5 BB → Hero in CO',
     actions: getDefaultActionsForCategory('vs_3bet'),
     grid: buildGridFromSpecs([
       ['call', '66-JJ, QQ:25, AQs:75, AJs, ATs, A9s:50, KQs:75, KJs:75, KTs:50, QJs, QTs:50, JTs, T9s:75, 98s:50, AQo:50, AKo:25'],
       ['3bet', 'QQ:75, KK+, AKs, AQs:25, A5s-A4s:75, KQs:25, KTs:25, AKo:75, AQo:50, KQo:25'],
     ]),
   },
+
+  // ==================== 6-MAX 50 BB ====================
+  {
+    id: 'gto_6max_50bb_utg_rfi',
+    isBuiltin: true,
+    tableSize: '6max',
+    name: '6-Max 50BB • UTG Open (RFI)',
+    category: 'rfi',
+    position: 'UTG',
+    stackDepth: 50,
+    spotLabel: '6-Max Cash • 50 BB • Unopened to UTG',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '66+, ATs+, A5s:75, KJs+, QJs, JTs, T9s:75, AQo+, KQo:75, AJo:25'],
+    ]),
+  },
+  {
+    id: 'gto_6max_50bb_co_rfi',
+    isBuiltin: true,
+    tableSize: '6max',
+    name: '6-Max 50BB • CO Open (RFI)',
+    category: 'rfi',
+    position: 'CO',
+    stackDepth: 50,
+    spotLabel: '6-Max Cash • 50 BB • Folded to Cutoff',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '33+, A2s+, K8s+, Q9s+, J9s+, T8s+, 98s, 87s:75, 76s:50, ATo+, KJo+, QJo:75'],
+    ]),
+  },
+  {
+    id: 'gto_6max_50bb_btn_rfi',
+    isBuiltin: true,
+    tableSize: '6max',
+    name: '6-Max 50BB • BTN Open (RFI)',
+    category: 'rfi',
+    position: 'BTN',
+    stackDepth: 50,
+    spotLabel: '6-Max Cash • 50 BB • Folded to Button',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '22+, A2s+, K4s+, Q6s+, J7s+, T7s+, 97s+, 86s+, 75s+, 65s, 54s:75, A6o+, K9o+, Q9o+, J9o+, T9o:75'],
+    ]),
+  },
+  {
+    id: 'gto_6max_50bb_btn_vs_co',
+    isBuiltin: true,
+    tableSize: '6max',
+    name: '6-Max 50BB • BTN vs CO 2.2x Open',
+    category: 'vs_open',
+    position: 'BTN',
+    stackDepth: 50,
+    spotLabel: '6-Max 50 BB • CO opens 2.2 BB → Hero on BTN',
+    actions: getDefaultActionsForCategory('vs_open'),
+    grid: buildGridFromSpecs([
+      ['call', '44-88, AJs:50, ATs, A9s:50, KJs:50, KTs, QJs:50, QTs, JTs, T9s:75, 98s:50, AJo:50, KQo:50'],
+      ['3bet', '99+, AQs+, AJs:50, A5s-A4s:75, KQs, KJs:50, QJs:50, AKo, AQo:75, AJo:25, KQo:50, ATo:25'],
+    ]),
+  },
+  {
+    id: 'gto_6max_50bb_bb_vs_btn',
+    isBuiltin: true,
+    tableSize: '6max',
+    name: '6-Max 50BB • BB vs BTN 2.2x Open',
+    category: 'bb_defense',
+    position: 'BB',
+    stackDepth: 50,
+    spotLabel: '6-Max 50 BB • BTN opens 2.2 BB → Hero in BB',
+    actions: getDefaultActionsForCategory('bb_defense'),
+    grid: buildGridFromSpecs([
+      ['call', '22-99, A2s-A9s, ATs:50, K5s-KJs, Q7s-QJs, J8s-JTs, T8s-T9s, 97s+, 86s+, 75s+, 65s, 54s, A5o-AJo, K9o-KQo, QTo+, JTo, T9o:50'],
+      ['3bet', 'TT+, ATs:50, AJs+, A5s-A4s:75, KQs, KJs:50, QJs:50, K6s:25, Q8s:25, AQo+, AJo:25, KQo:25, A9o:25'],
+    ]),
+  },
+  {
+    id: 'gto_6max_50bb_co_vs_btn_3bet',
+    isBuiltin: true,
+    tableSize: '6max',
+    name: '6-Max 50BB • CO vs BTN 3-Bet',
+    category: 'vs_3bet',
+    position: 'CO',
+    stackDepth: 50,
+    spotLabel: '6-Max 50 BB • CO opens 2.2 BB, BTN 3-Bets 6.8 BB → Hero in CO',
+    actions: getDefaultActionsForCategory('vs_3bet'),
+    grid: buildGridFromSpecs([
+      ['call', '66-TT, JJ:50, AJs, ATs:75, KQs:75, KJs:50, QJs:75, JTs:75, T9s:50, AQo:50'],
+      ['3bet', 'JJ:50, QQ+, AKs, AQs, A5s:50, AKo, AQo:50'],
+    ]),
+  },
+
+  // ==================== 6-MAX 25 BB ====================
+  {
+    id: 'gto_6max_25bb_utg_rfi',
+    isBuiltin: true,
+    tableSize: '6max',
+    name: '6-Max 25BB • UTG Open (RFI)',
+    category: 'rfi',
+    position: 'UTG',
+    stackDepth: 25,
+    spotLabel: '6-Max • 25 BB • Unopened to UTG (Min-Raise)',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '77+, ATs+, A5s:50, KJs+, QJs, JTs:75, AQo+, KQo:75, AJo:25'],
+    ]),
+  },
+  {
+    id: 'gto_6max_25bb_co_rfi',
+    isBuiltin: true,
+    tableSize: '6max',
+    name: '6-Max 25BB • CO Open (RFI)',
+    category: 'rfi',
+    position: 'CO',
+    stackDepth: 25,
+    spotLabel: '6-Max • 25 BB • Folded to Cutoff (Min-Raise)',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '44+, A2s+, K9s+, Q9s+, J9s+, T8s+, 98s:75, 87s:50, ATo+, KJo+, QJo:75'],
+    ]),
+  },
+  {
+    id: 'gto_6max_25bb_btn_rfi',
+    isBuiltin: true,
+    tableSize: '6max',
+    name: '6-Max 25BB • BTN Open (RFI)',
+    category: 'rfi',
+    position: 'BTN',
+    stackDepth: 25,
+    spotLabel: '6-Max • 25 BB • Folded to Button (Min-Raise)',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '22+, A2s+, K5s+, Q7s+, J8s+, T8s+, 97s+, 87s, 76s:75, 65s:50, A7o+, K9o+, QTo+, JTo'],
+    ]),
+  },
+  {
+    id: 'gto_6max_25bb_btn_vs_co',
+    isBuiltin: true,
+    tableSize: '6max',
+    name: '6-Max 25BB • BTN vs CO 2x Open',
+    category: 'vs_open',
+    position: 'BTN',
+    stackDepth: 25,
+    spotLabel: '6-Max 25 BB • CO min-opens 2 BB → Hero on BTN',
+    actions: getDefaultActionsForCategory('vs_open'),
+    grid: buildGridFromSpecs([
+      ['call', '44-77, A9s-ATs, KTs-KJs, QTs-QJs, JTs, T9s:50, AJo:50, KQo:50'],
+      ['3bet', '88+, AJs+, A5s:50, KQs, AKo, AQo, AJo:50, KQo:50, KJo:25'],
+    ]),
+  },
+  {
+    id: 'gto_6max_25bb_bb_vs_btn',
+    isBuiltin: true,
+    tableSize: '6max',
+    name: '6-Max 25BB • BB vs BTN 2x Open',
+    category: 'bb_defense',
+    position: 'BB',
+    stackDepth: 25,
+    spotLabel: '6-Max 25 BB • BTN min-opens 2 BB → Hero in BB',
+    actions: getDefaultActionsForCategory('bb_defense'),
+    grid: buildGridFromSpecs([
+      ['call', '22-66, A2s-A8s, K5s-KJs, Q7s-QJs, J8s-JTs, T8s-T9s, 97s+, 87s, 76s, 65s, A3o-ATo, K9o-KJo, QTo+, JTo'],
+      ['3bet', '77+, A9s+, KQs, KQo, AJo+, A5s-A4s:50, K9s:25, Q9s:25'],
+    ]),
+  },
+  {
+    id: 'gto_6max_25bb_co_vs_btn_3bet',
+    isBuiltin: true,
+    tableSize: '6max',
+    name: '6-Max 25BB • CO vs BTN 3-Bet',
+    category: 'vs_3bet',
+    position: 'CO',
+    stackDepth: 25,
+    spotLabel: '6-Max 25 BB • CO opens 2 BB, BTN 3-Bets 5.5 BB → Hero in CO',
+    actions: getDefaultActionsForCategory('vs_3bet'),
+    grid: buildGridFromSpecs([
+      ['call', '77-99, AJs:50, ATs:50, KQs:50, KJs:25, QJs:50, JTs:50, AQo:25'],
+      ['3bet', 'TT+, AKs, AQs, AJs:50, KQs:50, AKo, AQo:75'],
+    ]),
+  },
+
+  // ==================== HEADS-UP 100 BB ====================
+  {
+    id: 'gto_hu_100bb_btn_rfi',
+    isBuiltin: true,
+    tableSize: 'hu',
+    name: 'Heads-Up 100BB • BTN (SB) Open',
+    category: 'rfi',
+    position: 'BTN',
+    stackDepth: 100,
+    spotLabel: 'Heads-Up Cash • 100 BB • BTN (SB) First to Act vs BB',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '22+, A2s+, K2s+, Q2s+, J2s+, T2s+, 93s+, 84s+, 74s+, 63s+, 53s+, 43s, A2o+, K2o+, Q4o+, J6o+, T7o+, 97o+, 86o+, 76o, 65o:50'],
+    ]),
+  },
+  {
+    id: 'gto_hu_100bb_bb_vs_btn',
+    isBuiltin: true,
+    tableSize: 'hu',
+    name: 'Heads-Up 100BB • BB vs BTN 2.2x Open',
+    category: 'bb_defense',
+    position: 'BB',
+    stackDepth: 100,
+    spotLabel: 'Heads-Up 100 BB • BTN opens 2.2 BB → Hero in BB',
+    actions: getDefaultActionsForCategory('bb_defense'),
+    grid: buildGridFromSpecs([
+      ['call', '22-66, A2s-A7s, K2s-K9s, Q2s-Q9s, J4s-J9s, T5s-T9s, 95s-98s, 84s-87s, 74s-76s, 63s+, 53s+, 43s, A2o-A9o, K4o-KJo, Q7o-QJo, J7o+, T7o+, 97o+, 87o'],
+      ['3bet', '77+, A8s+, KTs+, QTs+, JTs, K5s:25, Q6s:25, 96s:25, ATo+, KQo, KJo:25, QJo:25, K8o:25, Q9o:25'],
+    ]),
+  },
+  {
+    id: 'gto_hu_100bb_bb_vs_btn_3x',
+    isBuiltin: true,
+    tableSize: 'hu',
+    name: 'Heads-Up 100BB • BB vs BTN 3x Open',
+    category: 'vs_open',
+    position: 'BB',
+    stackDepth: 100,
+    spotLabel: 'Heads-Up 100 BB • BTN opens 3 BB → Hero in BB',
+    actions: getDefaultActionsForCategory('vs_open'),
+    grid: buildGridFromSpecs([
+      ['call', '22-77, A2s-A8s, K4s-KTs, Q6s-QTs, J7s-JTs, T7s-T9s, 96s+, 86s+, 75s+, 64s+, 54s, A3o-ATo, K8o-KJo, Q9o-QJo, J9o+, T9o'],
+      ['3bet', '88+, A9s+, A5s-A3s:50, KJs+, QJs, K6s:25, AJo+, KQo, A9o:25, K9o:25'],
+    ]),
+  },
+  {
+    id: 'gto_hu_100bb_btn_vs_bb_3bet',
+    isBuiltin: true,
+    tableSize: 'hu',
+    name: 'Heads-Up 100BB • BTN vs BB 3-Bet',
+    category: 'vs_3bet',
+    position: 'BTN',
+    stackDepth: 100,
+    spotLabel: 'Heads-Up 100 BB • BTN opens 2.2 BB, BB 3-Bets 8 BB → Hero on BTN',
+    actions: getDefaultActionsForCategory('vs_3bet'),
+    grid: buildGridFromSpecs([
+      ['call', '33-99, TT:50, A2s-A9s, ATs:50, K7s-KJs, Q8s-QJs, J8s-JTs, T8s-T9s, 97s+, 87s, 76s, 65s, 54s, A8o-AJo, KTo-KQo, QTo-QJo, JTo'],
+      ['3bet', 'TT:50, JJ+, ATs:50, AJs+, KQs, A5s-A3s:50, K6s:25, Q7s:25, AQo+, AJo:25, KQo:25'],
+    ]),
+  },
+
+  // ==================== HEADS-UP 50 BB ====================
+  {
+    id: 'gto_hu_50bb_btn_rfi',
+    isBuiltin: true,
+    tableSize: 'hu',
+    name: 'Heads-Up 50BB • BTN (SB) Open',
+    category: 'rfi',
+    position: 'BTN',
+    stackDepth: 50,
+    spotLabel: 'Heads-Up • 50 BB • BTN (SB) Min-Opens 2 BB vs BB',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '22+, A2s+, K2s+, Q2s+, J2s+, T3s+, 94s+, 84s+, 74s+, 64s+, 53s+, 43s, A2o+, K2o+, Q5o+, J7o+, T7o+, 97o+, 87o'],
+    ]),
+  },
+  {
+    id: 'gto_hu_50bb_bb_vs_btn',
+    isBuiltin: true,
+    tableSize: 'hu',
+    name: 'Heads-Up 50BB • BB vs BTN 2x Open',
+    category: 'bb_defense',
+    position: 'BB',
+    stackDepth: 50,
+    spotLabel: 'Heads-Up 50 BB • BTN opens 2 BB → Hero in BB',
+    actions: getDefaultActionsForCategory('bb_defense'),
+    grid: buildGridFromSpecs([
+      ['call', '22-66, A2s-A7s, K2s-K9s, Q3s-Q9s, J5s-J9s, T6s-T9s, 96s-98s, 85s-87s, 75s-76s, 64s+, 53s+, A2o-A9o, K5o-KJo, Q8o-QJo, J8o+, T8o+, 98o'],
+      ['3bet', '77+, A8s+, KTs+, QTs+, JTs, A5s-A3s:25, ATo+, KQo, KJo:25, A9o:25'],
+    ]),
+  },
+  {
+    id: 'gto_hu_50bb_bb_vs_btn_25x',
+    isBuiltin: true,
+    tableSize: 'hu',
+    name: 'Heads-Up 50BB • BB vs BTN 2.5x Open',
+    category: 'vs_open',
+    position: 'BB',
+    stackDepth: 50,
+    spotLabel: 'Heads-Up 50 BB • BTN opens 2.5 BB → Hero in BB',
+    actions: getDefaultActionsForCategory('vs_open'),
+    grid: buildGridFromSpecs([
+      ['call', '22-77, A2s-A8s, K4s-KTs, Q6s-QTs, J7s-JTs, T7s-T9s, 96s+, 86s+, 75s+, 65s, 54s, A3o-ATo, K8o-KJo, Q9o-QJo, J9o+, T9o'],
+      ['3bet', '88+, A9s+, KJs+, QJs, AJo+, KQo, K9o:25, A9o:25'],
+    ]),
+  },
+  {
+    id: 'gto_hu_50bb_btn_vs_bb_3bet',
+    isBuiltin: true,
+    tableSize: 'hu',
+    name: 'Heads-Up 50BB • BTN vs BB 3-Bet',
+    category: 'vs_3bet',
+    position: 'BTN',
+    stackDepth: 50,
+    spotLabel: 'Heads-Up 50 BB • BTN opens 2 BB, BB 3-Bets 7 BB → Hero on BTN',
+    actions: getDefaultActionsForCategory('vs_3bet'),
+    grid: buildGridFromSpecs([
+      ['call', '33-88, 99:50, A2s-A9s, K8s-KJs, Q9s-QJs, J9s-JTs, T8s-T9s, 98s, 87s, 76s, A9o-AJo, KJo-KQo, QJo'],
+      ['3bet', '99:50, TT+, ATs+, KQs, A5s:50, AQo+, AJo:25, KQo:25'],
+    ]),
+  },
+
+  // ==================== HEADS-UP 25 BB ====================
+  {
+    id: 'gto_hu_25bb_btn_rfi',
+    isBuiltin: true,
+    tableSize: 'hu',
+    name: 'Heads-Up 25BB • BTN (SB) Open',
+    category: 'rfi',
+    position: 'BTN',
+    stackDepth: 25,
+    spotLabel: 'Heads-Up • 25 BB • BTN (SB) Min-Opens 2 BB vs BB',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '22+, A2s+, K2s+, Q2s+, J3s+, T4s+, 95s+, 85s+, 75s+, 64s+, 54s, A2o+, K3o+, Q6o+, J7o+, T8o+, 98o'],
+    ]),
+  },
+  {
+    id: 'gto_hu_25bb_bb_vs_btn',
+    isBuiltin: true,
+    tableSize: 'hu',
+    name: 'Heads-Up 25BB • BB vs BTN 2x Open',
+    category: 'bb_defense',
+    position: 'BB',
+    stackDepth: 25,
+    spotLabel: 'Heads-Up 25 BB • BTN min-opens 2 BB → Hero in BB',
+    actions: getDefaultActionsForCategory('bb_defense'),
+    grid: buildGridFromSpecs([
+      ['call', '22-55, A2s-A6s, K2s-K9s, Q4s-Q9s, J6s-J9s, T6s-T9s, 96s+, 86s+, 75s+, 65s, 54s, A2o-A8o, K5o-KJo, Q8o-QJo, J8o+, T8o+, 98o'],
+      ['3bet', '66+, A7s+, KTs+, QTs+, JTs, A9o+, KQo, KJo:25'],
+    ]),
+  },
+  {
+    id: 'gto_hu_25bb_bb_vs_btn_25x',
+    isBuiltin: true,
+    tableSize: 'hu',
+    name: 'Heads-Up 25BB • BB vs BTN 2.5x Open',
+    category: 'vs_open',
+    position: 'BB',
+    stackDepth: 25,
+    spotLabel: 'Heads-Up 25 BB • BTN opens 2.5 BB → Hero in BB',
+    actions: getDefaultActionsForCategory('vs_open'),
+    grid: buildGridFromSpecs([
+      ['call', '22-66, A2s-A7s, K4s-KTs, Q6s-QTs, J7s-JTs, T7s-T9s, 97s+, 86s+, 76s, A3o-A9o, K8o-KJo, Q9o-QJo, J9o+'],
+      ['3bet', '77+, A8s+, KJs+, QJs, ATo+, KQo'],
+    ]),
+  },
+  {
+    id: 'gto_hu_25bb_btn_vs_bb_3bet',
+    isBuiltin: true,
+    tableSize: 'hu',
+    name: 'Heads-Up 25BB • BTN vs BB 3-Bet',
+    category: 'vs_3bet',
+    position: 'BTN',
+    stackDepth: 25,
+    spotLabel: 'Heads-Up 25 BB • BTN opens 2 BB, BB 3-Bets 6 BB → Hero on BTN',
+    actions: getDefaultActionsForCategory('vs_3bet'),
+    grid: buildGridFromSpecs([
+      ['call', '22-66, A2s-A8s, K8s-KJs, Q9s-QJs, J9s-JTs, T9s, 98s, A9o-ATo, KJo-KQo:50'],
+      ['3bet', '77+, A9s+, KQs, AJo+, KQo:50'],
+    ]),
+  },
+
+  // ==================== 9-MAX 100 BB ====================
+  {
+    id: 'gto_9max_utg_rfi',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 100BB • UTG Open (RFI)',
+    category: 'rfi',
+    position: 'UTG',
+    stackDepth: 100,
+    spotLabel: '9-Max Cash • 100 BB • First to Act UTG',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '77+, 66:50, ATs+, A5s:50, KJs+, QJs, JTs, T9s:25, AQo+, KQo:25'],
+    ]),
+  },
+  {
+    id: 'gto_9max_utg1_rfi',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 100BB • UTG+1 Open (RFI)',
+    category: 'rfi',
+    position: 'UTG+1',
+    stackDepth: 100,
+    spotLabel: '9-Max Cash • 100 BB • Unopened to UTG+1',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '66+, ATs+, A5s:75, A4s:25, KTs+, QJs, QTs:50, JTs, T9s:50, AQo+, AJo:25, KQo:50'],
+    ]),
+  },
+  {
+    id: 'gto_9max_utg2_rfi',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 100BB • UTG+2 Open (RFI)',
+    category: 'rfi',
+    position: 'UTG+2',
+    stackDepth: 100,
+    spotLabel: '9-Max Cash • 100 BB • Unopened to UTG+2',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '55+, A9s+, A5s-A4s:75, KTs+, QTs+, JTs, T9s, 98s:50, AQo+, AJo:50, KQo:75'],
+    ]),
+  },
+  {
+    id: 'gto_9max_lj_rfi',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 100BB • LJ Open (RFI)',
+    category: 'rfi',
+    position: 'LJ',
+    stackDepth: 100,
+    spotLabel: '9-Max Cash • 100 BB • Unopened to Lojack',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '55+, A8s+, A5s-A3s, KTs+, QTs+, J9s+, T9s, 98s:75, 87s:25, AJo+, KQo, KJo:25, ATo:25'],
+    ]),
+  },
+  {
+    id: 'gto_9max_hj_rfi',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 100BB • HJ Open (RFI)',
+    category: 'rfi',
+    position: 'HJ',
+    stackDepth: 100,
+    spotLabel: '9-Max Cash • 100 BB • Unopened to Hijack',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '44+, A4s+, K9s+, Q9s+, J9s+, T8s+, 98s, 87s:50, 76s:25, AJo+, KQo, KJo:50, ATo:50'],
+    ]),
+  },
+  {
+    id: 'gto_9max_co_rfi',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 100BB • CO Open (RFI)',
+    category: 'rfi',
+    position: 'CO',
+    stackDepth: 100,
+    spotLabel: '9-Max Cash • 100 BB • Folded to Cutoff',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '22+, A2s+, K7s+, Q8s+, J8s+, T8s+, 97s+, 86s+, 76s, 65s:50, A9o+, KTo+, QTo+, JTo:50'],
+    ]),
+  },
+  {
+    id: 'gto_9max_btn_rfi',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 100BB • BTN Open (RFI)',
+    category: 'rfi',
+    position: 'BTN',
+    stackDepth: 100,
+    spotLabel: '9-Max Cash • 100 BB • Folded to Button',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '22+, A2s+, K3s+, Q5s+, J7s+, T6s+, 96s+, 86s+, 75s+, 64s+, 54s, 53s:50, A5o+, K9o+, Q9o+, J9o+, T9o:75'],
+    ]),
+  },
+  {
+    id: 'gto_9max_sb_rfi',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 100BB • SB Open vs BB',
+    category: 'rfi',
+    position: 'SB',
+    stackDepth: 100,
+    spotLabel: '9-Max Cash • 100 BB • Folded to Small Blind',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '22+, A2s+, K2s+, Q4s+, J6s+, T6s+, 96s+, 85s+, 75s+, 64s+, 53s+, A4o+, K8o+, Q9o+, J9o+, T8o+, 98o:50'],
+    ]),
+  },
+  {
+    id: 'gto_9max_hj_vs_utg',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 100BB • HJ vs UTG Open',
+    category: 'vs_open',
+    position: 'HJ',
+    stackDepth: 100,
+    spotLabel: '9-Max 100 BB • UTG opens 2.5 BB → Hero in HJ',
+    actions: getDefaultActionsForCategory('vs_open'),
+    grid: buildGridFromSpecs([
+      ['call', '66-99, TT:50, AQs:50, AJs:50, KQs:50, QJs:25, JTs:50, T9s:25, AQo:25'],
+      ['3bet', 'TT:50, JJ+, AKs, AQs:50, A5s:50, KQs:50, AKo, AQo:50'],
+    ]),
+  },
+  {
+    id: 'gto_9max_btn_vs_co',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 100BB • BTN vs CO Open',
+    category: 'vs_open',
+    position: 'BTN',
+    stackDepth: 100,
+    spotLabel: '9-Max 100 BB • CO opens 2.3 BB → Hero on BTN',
+    actions: getDefaultActionsForCategory('vs_open'),
+    grid: buildGridFromSpecs([
+      ['call', '44-88, 99:50, AJs:25, ATs, A9s:50, KQs:25, KJs:50, KTs, QJs:50, QTs, JTs, T9s, 98s:75, 87s:50, AQo:25, AJo:50, KQo:50'],
+      ['3bet', '99:50, TT+, AQs+, AJs:75, A5s-A4s, KQs:75, KJs:50, QJs:50, 65s:25, 54s:25, AKo, AQo:75, KQo:50'],
+    ]),
+  },
+  {
+    id: 'gto_9max_bb_vs_utg',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 100BB • BB vs UTG 2.5x Open',
+    category: 'bb_defense',
+    position: 'BB',
+    stackDepth: 100,
+    spotLabel: '9-Max 100 BB • UTG opens 2.5 BB → Hero in BB',
+    actions: getDefaultActionsForCategory('bb_defense'),
+    grid: buildGridFromSpecs([
+      ['call', '22-TT, A9s-AJs, A5s-A2s, KTs-KQs, QTs-QJs, J9s+, T8s+, 98s, 87s, 76s, 65s:50, AQo, AJo:50, KQo:50'],
+      ['3bet', 'JJ+, AKs, AQs:50, A5s:50, KQs:25, QJs:25, AKo, AQo:25'],
+    ]),
+  },
+  {
+    id: 'gto_9max_bb_vs_btn',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 100BB • BB vs BTN 2.5x Open',
+    category: 'bb_defense',
+    position: 'BB',
+    stackDepth: 100,
+    spotLabel: '9-Max 100 BB • BTN opens 2.5 BB → Hero in BB',
+    actions: getDefaultActionsForCategory('bb_defense'),
+    grid: buildGridFromSpecs([
+      ['call', '22-99, A2s-A9s, ATs:50, K4s-KJs, Q6s-QJs, J7s-JTs, T7s-T9s, 96s-98s, 86s+, 75s+, 64s+, 54s, A4o-AJo, K9o-KQo, Q9o-QJo, J9o+, T9o'],
+      ['3bet', 'TT+, ATs:50, AJs+, A5s-A3s:75, KQs, KJs:50, QJs:50, AQo+, AJo:25, KQo:25'],
+    ]),
+  },
+  {
+    id: 'gto_9max_utg_vs_btn_3bet',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 100BB • UTG vs BTN 3-Bet',
+    category: 'vs_3bet',
+    position: 'UTG',
+    stackDepth: 100,
+    spotLabel: '9-Max 100 BB • UTG opens 2.5 BB, BTN 3-Bets 8 BB → Hero in UTG',
+    actions: getDefaultActionsForCategory('vs_3bet'),
+    grid: buildGridFromSpecs([
+      ['call', '88-QQ, AQs, AJs:75, KQs, KJs:50, QJs:50, JTs:50, AKo:50, AQo:50'],
+      ['3bet', 'KK+, AKs, A5s:50, AKo:50'],
+    ]),
+  },
+  {
+    id: 'gto_9max_co_vs_btn_3bet',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 100BB • CO vs BTN 3-Bet',
+    category: 'vs_3bet',
+    position: 'CO',
+    stackDepth: 100,
+    spotLabel: '9-Max 100 BB • CO opens 2.3 BB, BTN 3-Bets 7.5 BB → Hero in CO',
+    actions: getDefaultActionsForCategory('vs_3bet'),
+    grid: buildGridFromSpecs([
+      ['call', '66-JJ, QQ:25, AQs:75, AJs, ATs, KQs:75, KJs:75, KTs:50, QJs, JTs, T9s:50, AQo:50, AKo:25'],
+      ['3bet', 'QQ:75, KK+, AKs, AQs:25, A5s-A4s:75, AKo:75, AQo:50'],
+    ]),
+  },
+
+  // ==================== 9-MAX 50 BB ====================
+  {
+    id: 'gto_9max_50bb_utg_rfi',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 50BB • UTG Open (RFI)',
+    category: 'rfi',
+    position: 'UTG',
+    stackDepth: 50,
+    spotLabel: '9-Max • 50 BB • First to Act UTG',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '77+, ATs+, A5s:25, KJs+, QJs, JTs:75, AQo+'],
+    ]),
+  },
+  {
+    id: 'gto_9max_50bb_lj_rfi',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 50BB • LJ Open (RFI)',
+    category: 'rfi',
+    position: 'LJ',
+    stackDepth: 50,
+    spotLabel: '9-Max • 50 BB • Folded to Lojack',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '55+, A9s+, A5s-A4s, KTs+, QTs+, JTs, T9s:75, AJo+, KQo:75'],
+    ]),
+  },
+  {
+    id: 'gto_9max_50bb_co_rfi',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 50BB • CO Open (RFI)',
+    category: 'rfi',
+    position: 'CO',
+    stackDepth: 50,
+    spotLabel: '9-Max • 50 BB • Folded to Cutoff',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '33+, A2s+, K8s+, Q9s+, J9s+, T8s+, 98s:75, 87s:50, ATo+, KJo+, QJo:75'],
+    ]),
+  },
+  {
+    id: 'gto_9max_50bb_btn_rfi',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 50BB • BTN Open (RFI)',
+    category: 'rfi',
+    position: 'BTN',
+    stackDepth: 50,
+    spotLabel: '9-Max • 50 BB • Folded to Button',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '22+, A2s+, K4s+, Q6s+, J8s+, T7s+, 97s+, 86s+, 76s, 65s:50, A7o+, K9o+, QTo+, JTo'],
+    ]),
+  },
+  {
+    id: 'gto_9max_50bb_btn_vs_co',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 50BB • BTN vs CO Open',
+    category: 'vs_open',
+    position: 'BTN',
+    stackDepth: 50,
+    spotLabel: '9-Max 50 BB • CO opens 2.2 BB → Hero on BTN',
+    actions: getDefaultActionsForCategory('vs_open'),
+    grid: buildGridFromSpecs([
+      ['call', '55-88, AJs:50, ATs, KJs:50, KTs, QJs:50, QTs, JTs, T9s:50, AJo:25, KQo:50'],
+      ['3bet', '99+, AQs+, AJs:50, A5s:50, KQs, AKo, AQo:75, KQo:25'],
+    ]),
+  },
+  {
+    id: 'gto_9max_50bb_bb_vs_btn',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 50BB • BB vs BTN 2.2x Open',
+    category: 'bb_defense',
+    position: 'BB',
+    stackDepth: 50,
+    spotLabel: '9-Max 50 BB • BTN opens 2.2 BB → Hero in BB',
+    actions: getDefaultActionsForCategory('bb_defense'),
+    grid: buildGridFromSpecs([
+      ['call', '22-99, A2s-A9s, ATs:50, K5s-KJs, Q7s-QJs, J8s-JTs, T8s-T9s, 97s+, 86s+, 76s, 65s, A5o-AJo, K9o-KQo, QTo+, JTo'],
+      ['3bet', 'TT+, ATs:50, AJs+, A5s-A4s:50, KQs, KJs:50, QJs:50, AQo+, KQo:25'],
+    ]),
+  },
+  {
+    id: 'gto_9max_50bb_co_vs_btn_3bet',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 50BB • CO vs BTN 3-Bet',
+    category: 'vs_3bet',
+    position: 'CO',
+    stackDepth: 50,
+    spotLabel: '9-Max 50 BB • CO opens 2.2 BB, BTN 3-Bets 6.8 BB → Hero in CO',
+    actions: getDefaultActionsForCategory('vs_3bet'),
+    grid: buildGridFromSpecs([
+      ['call', '77-TT, JJ:50, AJs, ATs:50, KQs:75, KJs:50, QJs:50, JTs:50, AQo:50'],
+      ['3bet', 'JJ:50, QQ+, AKs, AQs, A5s:50, AKo, AQo:50'],
+    ]),
+  },
+
+  // ==================== 9-MAX 25 BB ====================
+  {
+    id: 'gto_9max_25bb_utg_rfi',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 25BB • UTG Open (RFI)',
+    category: 'rfi',
+    position: 'UTG',
+    stackDepth: 25,
+    spotLabel: '9-Max • 25 BB • First to Act UTG (Min-Raise)',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '88+, ATs+, KQs, KJs:50, QJs:50, AQo+'],
+    ]),
+  },
+  {
+    id: 'gto_9max_25bb_lj_rfi',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 25BB • LJ Open (RFI)',
+    category: 'rfi',
+    position: 'LJ',
+    stackDepth: 25,
+    spotLabel: '9-Max • 25 BB • Folded to Lojack (Min-Raise)',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '66+, A9s+, A5s:50, KTs+, QTs+, JTs, AJo+, KQo'],
+    ]),
+  },
+  {
+    id: 'gto_9max_25bb_co_rfi',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 25BB • CO Open (RFI)',
+    category: 'rfi',
+    position: 'CO',
+    stackDepth: 25,
+    spotLabel: '9-Max • 25 BB • Folded to Cutoff (Min-Raise)',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '44+, A2s+, K9s+, Q9s+, J9s+, T9s, 98s:50, ATo+, KJo+, QJo:50'],
+    ]),
+  },
+  {
+    id: 'gto_9max_25bb_btn_rfi',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 25BB • BTN Open (RFI)',
+    category: 'rfi',
+    position: 'BTN',
+    stackDepth: 25,
+    spotLabel: '9-Max • 25 BB • Folded to Button (Min-Raise)',
+    actions: getDefaultActionsForCategory('rfi'),
+    grid: buildGridFromSpecs([
+      ['raise', '22+, A2s+, K5s+, Q7s+, J8s+, T8s+, 97s+, 87s, 76s:50, A8o+, KTo+, QTo+, JTo'],
+    ]),
+  },
+  {
+    id: 'gto_9max_25bb_btn_vs_co',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 25BB • BTN vs CO 2x Open',
+    category: 'vs_open',
+    position: 'BTN',
+    stackDepth: 25,
+    spotLabel: '9-Max 25 BB • CO min-opens 2 BB → Hero on BTN',
+    actions: getDefaultActionsForCategory('vs_open'),
+    grid: buildGridFromSpecs([
+      ['call', '55-77, A9s-ATs, KTs-KJs, QTs-QJs, JTs, AJo:50, KQo:50'],
+      ['3bet', '88+, AJs+, KQs, AKo, AQo, AJo:50, KQo:50'],
+    ]),
+  },
+  {
+    id: 'gto_9max_25bb_bb_vs_btn',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 25BB • BB vs BTN 2x Open',
+    category: 'bb_defense',
+    position: 'BB',
+    stackDepth: 25,
+    spotLabel: '9-Max 25 BB • BTN min-opens 2 BB → Hero in BB',
+    actions: getDefaultActionsForCategory('bb_defense'),
+    grid: buildGridFromSpecs([
+      ['call', '22-66, A2s-A8s, K5s-KJs, Q7s-QJs, J8s-JTs, T8s-T9s, 97s+, 87s, 76s, 65s, A4o-ATo, K9o-KJo, QTo+, JTo'],
+      ['3bet', '77+, A9s+, KQs, KQo, AJo+, A5s-A4s:50'],
+    ]),
+  },
+  {
+    id: 'gto_9max_25bb_co_vs_btn_3bet',
+    isBuiltin: true,
+    tableSize: '9max',
+    name: '9-Max 25BB • CO vs BTN 3-Bet',
+    category: 'vs_3bet',
+    position: 'CO',
+    stackDepth: 25,
+    spotLabel: '9-Max 25 BB • CO opens 2 BB, BTN 3-Bets 5.5 BB → Hero in CO',
+    actions: getDefaultActionsForCategory('vs_3bet'),
+    grid: buildGridFromSpecs([
+      ['call', '77-99, AJs:50, ATs:50, KQs:50, QJs:50, JTs:25, AQo:25'],
+      ['3bet', 'TT+, AKs, AQs, AJs:50, KQs:50, AKo, AQo:75'],
+    ]),
+  },
+
+  // ==================== MTT / ICM & SHORT DECK ====================
   {
     id: 'gto_mtt_20bb_btn_icm',
     isBuiltin: true,
+    tableSize: '9max',
     name: 'MTT 20BB Final Table • BTN vs Blinds',
     category: 'icm',
     position: 'BTN',
@@ -465,6 +1256,7 @@ export const BUILTIN_GTO_CHARTS = [
   {
     id: 'gto_mtt_40bb_lj_rfi',
     isBuiltin: true,
+    tableSize: '9max',
     name: 'MTT 40BB Ante • LJ Open (RFI)',
     category: 'icm',
     position: 'LJ',
@@ -478,6 +1270,7 @@ export const BUILTIN_GTO_CHARTS = [
   {
     id: 'gto_mtt_15bb_bb_vs_btn_shove',
     isBuiltin: true,
+    tableSize: '9max',
     name: 'MTT 15BB • BB Call vs BTN Shove',
     category: 'icm',
     position: 'BB',
@@ -494,6 +1287,7 @@ export const BUILTIN_GTO_CHARTS = [
   {
     id: 'gto_mtt_bubble_btn_icm',
     isBuiltin: true,
+    tableSize: '9max',
     name: 'MTT Stone Bubble ICM • BTN Open Pressure',
     category: 'icm',
     position: 'BTN',
@@ -507,6 +1301,7 @@ export const BUILTIN_GTO_CHARTS = [
   {
     id: 'gto_sd_btn_ante_open',
     isBuiltin: true,
+    tableSize: '6max',
     shortDeck: true,
     name: 'Short Deck (6+) • BTN Ante Open / Raise',
     category: 'short_deck',
@@ -523,6 +1318,7 @@ export const BUILTIN_GTO_CHARTS = [
   {
     id: 'gto_sd_co_strategy',
     isBuiltin: true,
+    tableSize: '6max',
     shortDeck: true,
     name: 'Short Deck (6+) • CO First-In Strategy',
     category: 'short_deck',
@@ -744,8 +1540,21 @@ export function dealHoleCardsForHand(hand) {
 function buildScenarioContext(chart) {
   const pos = chart.position || 'BTN';
   const stack = chart.stackDepth || 100;
+  const tableSize = chart.tableSize || '6max';
   if (chart.category === 'rfi') {
-    const order = ['UTG', 'HJ', 'CO', 'BTN', 'SB'];
+    if (tableSize === 'hu') {
+      return {
+        heroPos: 'BTN',
+        potBb: 1.5,
+        stackBb: stack,
+        actionLine: chart.spotLabel || `Heads-Up (${stack} BB) • BTN (SB) first to act vs BB`,
+        villainPos: 'BB',
+      };
+    }
+    const order =
+      tableSize === '9max'
+        ? ['UTG', 'UTG+1', 'UTG+2', 'LJ', 'HJ', 'CO', 'BTN', 'SB']
+        : ['UTG', 'HJ', 'CO', 'BTN', 'SB'];
     const idx = order.indexOf(pos);
     const prev = idx > 0 ? order.slice(0, idx).map((p) => `${p} folds`).join(' → ') : 'First to act';
     return {
@@ -759,7 +1568,7 @@ function buildScenarioContext(chart) {
   if (chart.category === 'bb_defense') {
     return {
       heroPos: 'BB',
-      potBb: 4.0,
+      potBb: tableSize === 'hu' ? 3.5 : 4.0,
       stackBb: stack,
       actionLine: chart.spotLabel || 'BTN opens 2.5 BB → SB folds → Hero in BB',
       villainPos: 'BTN',
@@ -768,10 +1577,10 @@ function buildScenarioContext(chart) {
   if (chart.category === 'vs_3bet') {
     return {
       heroPos: pos,
-      potBb: 11.5,
+      potBb: stack <= 25 ? 8.5 : 11.5,
       stackBb: stack,
-      actionLine: chart.spotLabel || `${pos} opens 2.3 BB → BTN 3-Bets 7.5 BB → Action on Hero`,
-      villainPos: 'BTN',
+      actionLine: chart.spotLabel || `${pos} opens → 3-Bet → Action on Hero (${pos})`,
+      villainPos: tableSize === 'hu' ? 'BB' : 'BTN',
     };
   }
   if (chart.category === 'icm') {
@@ -788,7 +1597,7 @@ function buildScenarioContext(chart) {
     potBb: 3.8,
     stackBb: stack,
     actionLine: chart.spotLabel || `Action on Hero (${pos})`,
-    villainPos: 'CO',
+    villainPos: tableSize === 'hu' ? 'BTN' : 'CO',
   };
 }
 

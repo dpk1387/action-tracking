@@ -3,7 +3,7 @@
  * app works with no network after the first visit (iOS home screen, Android,
  * desktop). Navigations fall back to the cached shell, which keeps deep links
  * such as /bots working offline. */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `poker-action-tracker-${VERSION}`;
 const SHELL = '/index.html';
 
@@ -80,6 +80,13 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
+  // Never serve stale cached responses for live API routes, WebSockets, or Firebase traffic
+  if (
+    url.origin === self.location.origin &&
+    (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws') || url.pathname === '/sw.js')
+  ) {
+    return;
+  }
   if (request.mode === 'navigate') {
     event.respondWith(networkFirst(request));
     return;

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import BetKeypadGrid from '@/components/poker/BetKeypadGrid';
 import { Maximize2, Undo2, Clock, ArrowRight, Zap, CheckCircle2, RotateCcw } from 'lucide-react';
 import MississippiStraddlePicker from '@/components/poker/MississippiStraddlePicker';
-import { bettingFrozen, calculateAllInOuts, effectiveHoleSize, evaluateWinners, formatBetAmount, formatBlinds, formatPlayerTagAmount, formatPotAmount, formatPotOutcome, formatSessionName, hasSoleDeepestStack, holeCardsComplete, isPotLimitVariant, mandatoryCallBlocker, money, normalizeStraddleType, parseAmount, positionForSeat, potLimitMaxRaiseTo, potTotal, RANKS, STREET_LABEL, SUITS, variantRanks } from '@/lib/poker';
+import { bettingFrozen, calculateAllInOuts, effectiveHoleSize, evaluateWinners, formatBetAmount, formatBlinds, formatPlayerTagAmount, formatPotAmount, formatPotOutcome, formatSessionName, hasSoleDeepestStack, holeCardsComplete, INDIAN_POKER_SHORT_20_RANKS, INDIAN_POKER_SHORT_20_SUITS, indianPokerRankDisplay, isIndianPokerVariant, isNoBoardVariant, isPotLimitVariant, mandatoryCallBlocker, money, normalizeIndianPokerConfig, normalizeStraddleType, parseAmount, positionForSeat, potLimitMaxRaiseTo, potTotal, rankDisplay, RANKS, STREET_LABEL, SUIT_SYMBOL, suitColorClass, SUITS, variantRanks } from '@/lib/poker';
 import {
   levelTimerState,
   formatTimer,
@@ -92,12 +92,19 @@ export default function CompactModeView({
   const isPL = gt === 'pl' || gt === 'pot_limit' || isPotLimitVariant(hand.variant);
   const isFL = gt === 'fl' || gt === 'fixed_limit';
   const isCash = hand.mode === 'cash';
+  const isIndianPoker = isIndianPokerVariant(hand?.variant);
+  const noBoardGame = isNoBoardVariant(hand?.variant);
+  const ipCfg = isIndianPoker ? normalizeIndianPokerConfig(hand?.indianPokerConfig) : null;
+  const hasSuitTiebreaker = isIndianPoker && ipCfg?.deckType === 'standard_52' && ipCfg?.tieBreaker === 'suit_rank';
+  const isRankOnly = isIndianPoker && !hasSuitTiebreaker;
   const is321 = hand?.variant === 'three_two_one';
   const isOcean = hand?.variant === 'ocean';
   const isRedRiver = hand?.variant === 'red_river';
   const targetBoardLen = (is321 || isOcean) ? 6 : 5;
-  // Short deck has no 2-5; the pickers show only the ranks in play.
-  const variantRankRow = [...variantRanks(hand?.variant || 'nlh')].reverse();
+  // Short deck / Indian Poker short 20: pickers show only the ranks in play.
+  const variantRankRow = (isIndianPoker && ipCfg?.deckType === 'short_20')
+    ? [...INDIAN_POKER_SHORT_20_RANKS].reverse()
+    : [...variantRanks(hand?.variant || 'nlh')].reverse();
 
   useEffect(() => {
     setRaiseAmount('');
@@ -130,6 +137,7 @@ export default function CompactModeView({
   const mandatoryBlock = mandatoryCallBlocker(hand);
   const disableCall = canCheck || mustAllinToCall || !!mandatoryBlock;
 
+  const isIndian = isIndianPokerVariant(hand.variant);
   const effectiveLiveBlind = (hand.street === 'preflop')
     ? (hand.anteType === 'four_blinds'
         ? (Number(hand.fourthBlind) || (hand.bigBlind * 4))
@@ -137,12 +145,14 @@ export default function CompactModeView({
         ? (Number(hand.thirdBlind) || (hand.bigBlind * 2))
         : hand.bigBlind)
     : (hand.bigBlind || hand.bombAmount || hand.anteAmount || 1);
-
+  const minOpenBet = isIndian
+    ? (hand.gameType === 'fl' ? (Number(hand.smallBet) || Number(hand.anteAmount) || 1) : (Number(hand.anteAmount) || 1))
+    : effectiveLiveBlind;
   const minRaise = hand.currentBet === 0
-    ? (hand.bigBlind || hand.bombAmount || hand.anteAmount || 1)
-    : (hand.street === 'preflop' && (!hand.raiseLevel || hand.raiseLevel <= 1))
-    ? Math.max(hand.currentBet * 2, hand.currentBet + (hand.lastRaiseAmount || effectiveLiveBlind))
-    : (hand.currentBet + Math.max(hand.lastRaiseAmount || 0, hand.bigBlind || hand.bombAmount || hand.anteAmount || 1));
+    ? minOpenBet
+    : (hand.street === 'preflop' && !isIndian && (!hand.raiseLevel || hand.raiseLevel <= 1))
+    ? Math.max(hand.currentBet * 2, hand.currentBet + (hand.lastRaiseAmount || minOpenBet))
+    : (hand.currentBet + Math.max(hand.lastRaiseAmount || 0, minOpenBet));
   const isBet = hand.currentBet === 0;
 
   const potNow = potTotal(hand);
@@ -425,44 +435,55 @@ export default function CompactModeView({
     const winnings = {};
     const variant = hand.variant || 'nlh';
     const hs = effectiveHoleSize(hand);
+    const evalOpts = isIndianPoker ? { indianPokerConfig: ipCfg } : undefined;
 
     if (cardsA.length >= targetBoardLen) {
-      const wa = evaluateWinners(eligiblePids, holeCards, cardsA, variant, hs);
+      const wa = evaluateWinners(eligiblePids, holeCards, cardsA, variant, hs, evalOpts);
       if (wa && wa.length > 0) {
         const share = Math.round((boardShare / wa.length) * 100) / 100;
         wa.forEach((id) => { winnings[id] = (winnings[id] || 0) + share; });
       }
     }
     if (cardsB.length >= targetBoardLen) {
-      const wb = evaluateWinners(eligiblePids, holeCards, cardsB, variant, hs);
+      const wb = evaluateWinners(eligiblePids, holeCards, cardsB, variant, hs, evalOpts);
       if (wb && wb.length > 0) {
         const share = Math.round((boardShare / wb.length) * 100) / 100;
         wb.forEach((id) => { winnings[id] = (winnings[id] || 0) + share; });
       }
     }
     if (numBoards >= 3 && cardsC.length >= targetBoardLen) {
-      const wc = evaluateWinners(eligiblePids, holeCards, cardsC, variant, hs);
+      const wc = evaluateWinners(eligiblePids, holeCards, cardsC, variant, hs, evalOpts);
       if (wc && wc.length > 0) {
         const share = Math.round((boardShare / wc.length) * 100) / 100;
         wc.forEach((id) => { winnings[id] = (winnings[id] || 0) + share; });
       }
     }
     return winnings;
-  }, [numBoards, hand, nonFolded, holeCards, targetBoardLen]);
+  }, [numBoards, hand, nonFolded, holeCards, targetBoardLen, isIndianPoker, ipCfg]);
 
-  const allInOuts = useMemo(() => {
-    return calculateAllInOuts(hand, holeCards);
-  }, [hand, holeCards]);
+  const activeBoardLenCompact = useMemo(() => {
+    if (!hand || noBoardGame) return 0;
+    const a = (hand.communityCards || []).filter((c) => c && !c.hidden).length;
+    if (numBoards <= 1 || a < targetBoardLen) return a;
+    const b = (hand.boardB || []).filter((c) => c && !c.hidden).length;
+    if (numBoards === 2 || b < targetBoardLen) return b;
+    return (hand.boardC || []).filter((c) => c && !c.hidden).length;
+  }, [hand, noBoardGame, numBoards, targetBoardLen]);
 
   const outsByPlayerId = useMemo(() => {
-    const map = {};
-    if (allInOuts && allInOuts.length) {
-      allInOuts.forEach((entry) => {
-        map[entry.player.id] = entry;
+    if (!hand || !holeCards || noBoardGame || hand.phase === 'awarded') return {};
+    if (activeBoardLenCompact < 3 || activeBoardLenCompact >= targetBoardLen) return {};
+    try {
+      const list = calculateAllInOuts(hand, holeCards) || [];
+      const map = {};
+      list.forEach((entry) => {
+        if (entry?.player?.id != null) map[entry.player.id] = entry;
       });
+      return map;
+    } catch {
+      return {};
     }
-    return map;
-  }, [allInOuts]);
+  }, [hand, holeCards, noBoardGame, activeBoardLenCompact, targetBoardLen]);
 
   // Ordered slots sequence for card entry:
   // First player card 1, first player card 2, second player card 1, etc., then community cards!
@@ -487,6 +508,7 @@ export default function CompactModeView({
     });
 
     // 2. Community board cards in order
+    if (!noBoardGame) {
     for (let b = 1; b <= numBoards; b++) {
       const bCards = (b === 1 ? hand.communityCards : b === 2 ? hand.boardB : hand.boardC) || [];
       const realLen = bCards.filter((c) => c && !c.hidden).length;
@@ -565,8 +587,9 @@ export default function CompactModeView({
         });
       }
     }
+    }
     return slots;
-  }, [nonFolded, holeCards, holeSize, numBoards, hand.communityCards, hand.boardB, hand.boardC, is321, isOcean, isRedRiver, hand?.phase]);
+  }, [nonFolded, holeCards, holeSize, numBoards, noBoardGame, hand.communityCards, hand.boardB, hand.boardC, is321, isOcean, isRedRiver, hand?.phase]);
 
   // Determine active slot
   const currentSlot = useMemo(() => {
@@ -630,7 +653,7 @@ export default function CompactModeView({
       setCompactVoiceMsg("No card caught — say e.g. 'ace of spades, king of diamonds'");
       return;
     }
-    const allowed = variantRanks(hand.variant);
+    const allowed = variantRanks(hand.variant, ipCfg);
     const used = new Set(usedCardsSet);
     const holeLocal = {};
     const boardLocal = {};
@@ -643,15 +666,15 @@ export default function CompactModeView({
     const changedHoles = new Set();
     const changedBoards = new Set();
     for (const cardStr of cards) {
-      const c = { rank: cardStr[0], suit: cardStr[1] };
-      const key = cardStr;
+      const c = { rank: cardStr[0], suit: isRankOnly ? '' : cardStr[1] };
+      const key = isRankOnly ? cardStr[0] : cardStr;
       while (ptr < orderedSlots.length) {
         const sl = orderedSlots[ptr];
         const cur = sl.type === 'hole' ? getHole(sl.playerId)[sl.cardIdx] : getBoard(sl.boardIndex)[sl.cardIdx];
         if (!cur) break;
         ptr += 1;
       }
-      if (!allowed.includes(c.rank) || used.has(key) || ptr >= orderedSlots.length) { skipped.push(key); continue; }
+      if (!allowed.includes(c.rank) || (!isRankOnly && used.has(cardStr)) || ptr >= orderedSlots.length) { skipped.push(key); continue; }
       const sl = orderedSlots[ptr];
       if (sl.type === 'hole') {
         getHole(sl.playerId)[sl.cardIdx] = { rank: c.rank, suit: c.suit };
@@ -660,7 +683,7 @@ export default function CompactModeView({
         getBoard(sl.boardIndex)[sl.cardIdx] = { rank: c.rank, suit: c.suit };
         changedBoards.add(sl.boardIndex);
       }
-      used.add(key);
+      if (!isRankOnly) used.add(cardStr);
       added += 1;
       ptr += 1;
     }
@@ -730,9 +753,10 @@ export default function CompactModeView({
     try { compactVoiceRecRef.current?.stop(); } catch { /* noop */ }
   }, []);
 
-  // Used cards set to prevent duplicates
+  // Used cards set to prevent duplicates (disabled in rank-only Indian Poker)
   const usedCardsSet = useMemo(() => {
     const set = new Set();
+    if (isRankOnly) return set;
     Object.values(holeCards || {}).forEach((cards) => {
       (cards || []).forEach((c) => { if (c) set.add(c.rank + c.suit); });
     });
@@ -740,7 +764,7 @@ export default function CompactModeView({
     (hand.boardB || []).forEach((c) => { if (c && !c.hidden) set.add(c.rank + c.suit); });
     (hand.boardC || []).forEach((c) => { if (c && !c.hidden) set.add(c.rank + c.suit); });
     return set;
-  }, [holeCards, hand.communityCards, hand.boardB, hand.boardC]);
+  }, [holeCards, hand.communityCards, hand.boardB, hand.boardC, isRankOnly]);
 
   return (
     <div className={`w-full ${holeSize >= 4 ? 'max-w-3xl' : 'max-w-xl'} mx-auto flex flex-col gap-3 p-2 sm:p-4 select-none`}>
@@ -800,9 +824,9 @@ export default function CompactModeView({
       {/* 2. STREET BAR (Total pot display removed as requested) */}
       <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-[#11141b] border border-slate-800/90 text-xs shadow-md">
         <div className="flex items-center gap-2">
-          <span className="text-[10px] uppercase font-bold text-slate-400">Street</span>
+          <span className="text-[10px] uppercase font-bold text-slate-400">{isIndianPoker ? 'Round' : 'Street'}</span>
           <span className="px-2 py-0.5 rounded-md bg-emerald-950/80 border border-emerald-600/60 text-emerald-300 text-[11px] font-black uppercase">
-            {STREET_LABEL[hand.street] || 'Preflop'}
+            {isIndianPoker ? 'Forehead Betting' : (STREET_LABEL[hand.street] || 'Preflop')}
           </span>
           {Number(hand.runTimes) >= 2 && (
             <span className="px-2 py-0.5 rounded-md bg-purple-950/80 border border-purple-600/60 text-purple-300 text-[10px] font-extrabold">
@@ -857,7 +881,9 @@ export default function CompactModeView({
           <div>
             <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 flex items-center justify-between">
               <span>Hole Cards:</span>
-              <span className="text-[10px] text-amber-300 lowercase font-medium">select slot then pick rank + suit</span>
+              <span className="text-[10px] text-amber-300 lowercase font-medium">
+                {isRankOnly ? 'select slot then pick rank' : 'select slot then pick rank + suit'}
+              </span>
             </div>
             <div className="space-y-2">
               {nonFolded.map((p) => {
@@ -873,8 +899,8 @@ export default function CompactModeView({
                     : `Ante ${Number(p.antePaid || hand.anteAmount || 0).toLocaleString()}`)
                   : (isBtn ? 'BTN' : (posLabel || `S${p.seat}`));
                 const pPct = equity?.byId ? (equity.byId[p.id] ?? equity.byId[p.seat]) : null;
-                const myOuts = outsByPlayerId[p.id];
                 const wonAmt = compactBoardWinnings[p.id];
+                const myOuts = outsByPlayerId[p.id];
 
                 return (
                   <div key={p.id} className="flex items-center justify-between bg-[#19202b] rounded-xl px-2.5 py-1.5 border border-slate-700/80 gap-2">
@@ -908,28 +934,39 @@ export default function CompactModeView({
                       )}
                     </div>
 
-                    {/* Middle: Outs (in the space between stack and hole cards) */}
-                    {(() => {
-                      const outEntry = outsByPlayerId[p.id];
-                      if (!outEntry || (!outEntry.outs?.length && !outEntry.chopOuts?.length)) return null;
-                      const count = outEntry.isChopOnly ? (outEntry.chopOuts?.length || outEntry.outs?.length || 0) : (outEntry.winOuts?.length || outEntry.outs.length);
-                      return (
-                        <div className="flex items-center gap-1 shrink-0 px-1">
-                          <span className={`px-2 py-0.5 rounded-md font-mono text-[10px] font-bold shadow-sm whitespace-nowrap border ${
-                            outEntry.isChopOnly
-                              ? 'bg-amber-950/90 border-amber-500/70 text-amber-300'
-                              : 'bg-blue-950/90 border-blue-500/70 text-blue-300'
+                    {/* Right: Outs, Equity, Hole cards */}
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                      {myOuts && myOuts.outs && myOuts.outs.length > 0 && (
+                        <div className="flex items-center gap-1 bg-black/35 border border-slate-700/70 rounded-lg px-1.5 py-0.5">
+                          <span className={`text-[10px] font-extrabold uppercase tracking-tight ${
+                            myOuts.isChopOnly ? 'text-amber-300' : 'text-emerald-300'
                           }`}>
-                            {outEntry.isChopOnly
-                              ? `${count} chop out${count > 1 ? 's' : ''}`
-                              : `${count} out${count > 1 ? 's' : ''}`}
+                            {myOuts.outs.length} {myOuts.isChopOnly ? 'chop' : myOuts.outs.length === 1 ? 'out' : 'outs'}
                           </span>
+                          <div className="hidden sm:flex items-center gap-0.5">
+                            {myOuts.outs.slice(0, 6).map((oc, oi) => {
+                              const oSym = SUIT_SYMBOL[oc.suit] || oc.suit;
+                              const oCol = oc.isChop ? 'text-amber-200' : suitColorClass(oc.suit, suitColors);
+                              return (
+                                <span
+                                  key={`${oc.rank}${oc.suit}-${oi}`}
+                                  className={`inline-flex items-center px-0.5 h-4 rounded text-[9px] font-bold leading-none border ${
+                                    oc.isChop
+                                      ? 'bg-amber-950/90 border-amber-500/70 text-amber-200'
+                                      : 'bg-white border-slate-300'
+                                  }`}
+                                >
+                                  <span className={oCol}>{rankDisplay(oc.rank)}</span>
+                                  <span className={oc.isChop ? 'text-amber-300' : oCol}>{oSym}</span>
+                                </span>
+                              );
+                            })}
+                            {myOuts.outs.length > 6 && (
+                              <span className="text-[9px] font-bold text-slate-300">+{myOuts.outs.length - 6}</span>
+                            )}
+                          </div>
                         </div>
-                      );
-                    })()}
-
-                    {/* Right: Equity, Hole cards */}
-                    <div className="flex items-center gap-2 shrink-0">
+                      )}
                       {pPct != null && (
                         <span className="px-2 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/80 text-emerald-300 font-mono text-xs font-black shadow-sm">
                           {Math.round(pPct)}%
@@ -957,8 +994,10 @@ export default function CompactModeView({
                             >
                               {card ? (
                                 <>
-                                  <span className="leading-none text-white text-[11px] font-black font-bold"><strong className="font-bold">{card.rank === 'T' ? '10' : card.rank}</strong></span>
-                                  <span className={`leading-none text-sm font-extrabold ${getSuitDisplayColor(card.suit, suitColors)}`}>{sInfo?.symbol}</span>
+                                  <span className={`leading-none text-white ${card.suit ? 'text-[11px]' : 'text-sm'} font-black font-bold`}><strong className="font-bold">{isIndianPoker ? indianPokerRankDisplay(card.rank, hand) : (card.rank === 'T' ? '10' : card.rank)}</strong></span>
+                                  {card.suit ? (
+                                    <span className={`leading-none text-sm font-extrabold ${card.suit === 'r' ? 'text-rose-400' : card.suit === 'b' ? 'text-slate-200' : getSuitDisplayColor(card.suit, suitColors)}`}>{sInfo?.symbol || SUIT_SYMBOL[card.suit] || card.suit}</span>
+                                  ) : null}
                                 </>
                               ) : (
                                 <span className="text-[10px] font-bold text-slate-500">#{k + 1}</span>
@@ -975,6 +1014,7 @@ export default function CompactModeView({
           </div>
 
           {/* Step 2: Community Cards */}
+          {!noBoardGame && (
           <div className="border-t border-slate-800/80 pt-2">
             <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 flex items-center justify-between">
               <span>Community Cards</span>
@@ -1050,6 +1090,7 @@ export default function CompactModeView({
               })}
             </div>
           </div>
+          )}
 
           {/* Step 3: Card Selection Keyboard OR Pots Awarded Outcome (In-place!) */}
           {hand.phase === 'awarded' ? (
@@ -1117,31 +1158,84 @@ export default function CompactModeView({
 
               {compactVoiceMsg && <div className="text-[11px] text-amber-300">{compactVoiceMsg}</div>}
 
-              {/* Full 52-card grid: one tap picks rank+suit together */}
-              <div className="space-y-1.5">
-                {Object.entries(SUIT_INFO).map(([suitKey, info]) => (
-                  <div key={suitKey} className="flex items-center gap-1.5">
-                    <span className={`w-4 shrink-0 text-center text-sm font-black ${info.color}`}>{info.symbol}</span>
-                    <div className="grid gap-1 flex-1" style={{ gridTemplateColumns: `repeat(${variantRankRow.length}, minmax(0, 1fr))` }}>
-                      {variantRankRow.map((r) => {
-                        const cardKey = r + suitKey;
-                        const isUsed = usedCardsSet.has(cardKey);
-                        return (
-                          <button
-                            key={r}
-                            type="button"
-                            disabled={isUsed}
-                            onClick={() => handlePickCard({ rank: r, suit: suitKey })}
-                            className={`py-1.5 rounded-md font-black text-xs transition-all cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed hover:brightness-125 ${info.bg} ${info.color}`}
-                          >
-                            {r === 'T' ? '10' : r}
-                          </button>
-                        );
-                      })}
-                    </div>
+              {/* Card grid: rank-only in Indian Poker without suit tiebreaker, otherwise rank+suit */}
+              {isRankOnly ? (
+                <div className="space-y-1.5">
+                  <div className={`grid ${variantRankRow.length <= 10 ? 'grid-cols-5 sm:grid-cols-10' : 'grid-cols-7 sm:grid-cols-[repeat(13,minmax(0,1fr))]'} gap-1`}>
+                    {variantRankRow.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => handlePickCard({ rank: r, suit: '' })}
+                        className="py-2 rounded-md font-black text-xs transition-all cursor-pointer border bg-slate-800 border-slate-600 text-white hover:brightness-125"
+                      >
+                        {indianPokerRankDisplay(r, hand)}
+                      </button>
+                    ))}
                   </div>
-                ))}
-              </div>
+                  {ipCfg?.jokers !== 'off' && (
+                    <div className="pt-1 border-t border-slate-800/80">
+                      <button
+                        type="button"
+                        onClick={() => handlePickCard({ rank: 'JK', suit: '' })}
+                        className="w-full py-1.5 rounded-md font-black text-xs transition-all cursor-pointer border bg-amber-950/70 border-amber-500/60 text-amber-300 hover:brightness-125"
+                      >
+                        Joker ({ipCfg.jokers === 'highest' ? 'Highest' : 'Lowest (0)'})
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {Object.entries(SUIT_INFO)
+                    .filter(([suitKey]) => !(isIndianPoker && ipCfg?.deckType === 'short_20') || INDIAN_POKER_SHORT_20_SUITS.includes(suitKey))
+                    .map(([suitKey, info]) => (
+                      <div key={suitKey} className="flex items-center gap-1.5">
+                        <span className={`w-4 shrink-0 text-center text-xs font-black ${info.color}`}>
+                          {isIndianPoker && ipCfg?.deckType === 'short_20' ? (suitKey === 's' ? 'S1' : 'S2') : info.symbol}
+                        </span>
+                        <div className="grid gap-1 flex-1" style={{ gridTemplateColumns: `repeat(${variantRankRow.length}, minmax(0, 1fr))` }}>
+                          {variantRankRow.map((r) => {
+                            const cardKey = r + suitKey;
+                            const isUsed = usedCardsSet.has(cardKey);
+                            return (
+                              <button
+                                key={r}
+                                type="button"
+                                disabled={isUsed}
+                                onClick={() => handlePickCard({ rank: r, suit: suitKey })}
+                                className={`py-1.5 rounded-md font-black text-xs transition-all cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed hover:brightness-125 ${info.bg} ${info.color}`}
+                              >
+                                {isIndianPoker ? indianPokerRankDisplay(r, hand) : (r === 'T' ? '10' : r)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  {isIndianPoker && ipCfg?.jokers !== 'off' && (
+                    <div className="flex items-center gap-1.5 pt-1 border-t border-slate-800/80">
+                      <span className="w-4 shrink-0 text-center text-[10px] font-black text-amber-300">JK</span>
+                      <div className="grid grid-cols-2 gap-1.5 flex-1">
+                        {[
+                          { suit: 'r', label: 'Joker ★ (Red)', cls: 'bg-rose-950/80 border-rose-600 text-rose-300' },
+                          { suit: 'b', label: 'Joker ☆ (Black)', cls: 'bg-slate-800 border-slate-600 text-slate-200' },
+                        ].map((jk) => (
+                          <button
+                            key={jk.suit}
+                            type="button"
+                            disabled={usedCardsSet.has('JK' + jk.suit)}
+                            onClick={() => handlePickCard({ rank: 'JK', suit: jk.suit })}
+                            className={`py-1.5 rounded-md font-black text-xs transition-all cursor-pointer border disabled:opacity-25 disabled:cursor-not-allowed hover:brightness-125 ${jk.cls}`}
+                          >
+                            {jk.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -1217,7 +1311,7 @@ export default function CompactModeView({
         const boardCount = Number(hand.bombBoards) || (Number(hand.runTimes) >= 3 ? 3 : hand.doubleBoard ? 2 : 1);
         const perBoardNeeded = nextStreet === 'flop' ? 3 : (nextStreet === 'turn' && is321) ? 2 : 1;
         const totalNeeded = nextStreet ? perBoardNeeded * boardCount : 0;
-        const needsNextStreet = hand.phase === 'playing' && nonFolded.length >= 2 && nextStreet && onDeal && !frozen;
+        const needsNextStreet = hand.phase === 'playing' && nonFolded.length >= 2 && nextStreet && onDeal && !frozen && !noBoardGame;
         const streetUsedSet = new Set(usedCardsSet);
         streetCards.forEach((c) => { if (c) streetUsedSet.add(c.rank + c.suit); });
 

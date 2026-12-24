@@ -1,8 +1,23 @@
 import React, { useState, useEffect } from 'react';
-import { money, parseCards, evaluateWinners, variantRanks, effectiveHoleSize, holeCardsComplete } from '@/lib/poker';
+import {
+  money,
+  parseCards,
+  evaluateWinners,
+  variantRanks,
+  effectiveHoleSize,
+  holeCardsComplete,
+  isIndianPokerVariant,
+  normalizeIndianPokerConfig,
+  INDIAN_POKER_SHORT_20_SUITS,
+} from '@/lib/poker';
 
 export default function EndHandDialog({ hand, pots, holeCards, onHoleChange, onAward, onClose }) {
   const variant = hand.variant || 'nlh';
+  const isIndianPoker = isIndianPokerVariant(variant);
+  const ipCfg = isIndianPoker ? normalizeIndianPokerConfig(hand.indianPokerConfig) : null;
+  const hasSuitTiebreaker = isIndianPoker && ipCfg?.deckType === 'standard_52' && ipCfg?.tieBreaker === 'suit_rank';
+  const isRankOnly = isIndianPoker && !hasSuitTiebreaker;
+  const evalOpts = isIndianPoker ? { indianPokerConfig: ipCfg } : undefined;
   const holeSize = effectiveHoleSize(hand);
   const nonFolded = hand.players.filter((p) => p.status !== 'folded');
   const isTriple = (Number(hand.bombBoards) >= 3) || (hand.boardC && hand.boardC.length > 0) || (Number(hand.runTimes) >= 3);
@@ -12,7 +27,7 @@ export default function EndHandDialog({ hand, pots, holeCards, onHoleChange, onA
   const [text, setText] = useState(() => {
     const init = {};
     nonFolded.forEach((p) => {
-      if (holeCards[p.id]) init[p.id] = holeCards[p.id].map((c) => c.rank + c.suit).join(' ');
+      if (holeCards[p.id]) init[p.id] = holeCards[p.id].map((c) => c.rank + (c.suit || '')).join(' ');
     });
     return init;
   });
@@ -25,7 +40,7 @@ export default function EndHandDialog({ hand, pots, holeCards, onHoleChange, onA
       const next = {};
       pots.forEach((pot, i) => {
         if (pot.eligible.length === 1) { next[i] = [pot.eligible[0]]; return; }
-        const auto = evaluateWinners(pot.eligible, holeCards, hand.communityCards, variant, holeSize);
+        const auto = evaluateWinners(pot.eligible, holeCards, hand.communityCards, variant, holeSize, evalOpts);
         if (auto) next[i] = auto;
         else if (prev[i] && prev[i].length) next[i] = prev[i];
       });
@@ -36,7 +51,7 @@ export default function EndHandDialog({ hand, pots, holeCards, onHoleChange, onA
         const next = {};
         pots.forEach((pot, i) => {
           if (pot.eligible.length === 1) { next[i] = [pot.eligible[0]]; return; }
-          const auto = evaluateWinners(pot.eligible, holeCards, boardB, variant, holeSize);
+          const auto = evaluateWinners(pot.eligible, holeCards, boardB, variant, holeSize, evalOpts);
           if (auto) next[i] = auto;
           else if (prev[i] && prev[i].length) next[i] = prev[i];
         });
@@ -48,7 +63,7 @@ export default function EndHandDialog({ hand, pots, holeCards, onHoleChange, onA
         const next = {};
         pots.forEach((pot, i) => {
           if (pot.eligible.length === 1) { next[i] = [pot.eligible[0]]; return; }
-          const auto = evaluateWinners(pot.eligible, holeCards, boardC, variant, holeSize);
+          const auto = evaluateWinners(pot.eligible, holeCards, boardC, variant, holeSize, evalOpts);
           if (auto) next[i] = auto;
           else if (prev[i] && prev[i].length) next[i] = prev[i];
         });
@@ -59,10 +74,28 @@ export default function EndHandDialog({ hand, pots, holeCards, onHoleChange, onA
 
   const onText = (pid, val) => {
     setText((prev) => ({ ...prev, [pid]: val }));
-    const parsed = parseCards(val, variantRanks(variant));
+    const parseOpts = isIndianPoker
+      ? {
+          allowJokers: ipCfg.jokers !== 'off',
+          oneAsAce: ipCfg.deckType === 'short_20',
+          allowRankOnly: isRankOnly,
+          allowedSuits: (!isRankOnly && ipCfg.deckType === 'short_20') ? INDIAN_POKER_SHORT_20_SUITS : undefined,
+        }
+      : undefined;
+    const parsed = parseCards(val, variantRanks(variant, ipCfg), parseOpts);
     if (!parsed.error && holeCardsComplete(hand, parsed.cards)) onHoleChange(pid, parsed.cards);
     else onHoleChange(pid, null);
   };
+
+  const rollOverPots = {};
+  if (isIndianPoker && ipCfg?.tieBreaker === 'rollover') {
+    pots.forEach((_, i) => {
+      if ((winnersA[i]?.length || 0) > 1) {
+        rollOverPots[i] = true;
+      }
+    });
+  }
+  const hasRollover = Object.keys(rollOverPots).length > 0;
 
   const canAward = pots.every((_, i) =>
     (winnersA[i] && winnersA[i].length > 0) &&
@@ -79,10 +112,14 @@ export default function EndHandDialog({ hand, pots, holeCards, onHoleChange, onA
     });
   };
 
-  const placeholder = 'e.g. ' + ['As', 'Kd', 'Qh', '2c', '3s', '4d'].slice(0, Math.max(2, holeSize)).join(' ');
+  const placeholder = isIndianPoker
+    ? (isRankOnly
+        ? (ipCfg?.deckType === 'short_20' ? 'e.g. 10 or 1' : 'e.g. A or K')
+        : 'e.g. As')
+    : ('e.g. ' + ['As', 'Kd', 'Qh', '2c', '3s', '4d'].slice(0, Math.max(2, holeSize)).join(' '));
 
   const renderEligible = (pot, i, which, board) => {
-    const auto = pot.eligible.length > 1 && evaluateWinners(pot.eligible, holeCards, board, variant, holeSize);
+    const auto = pot.eligible.length > 1 && evaluateWinners(pot.eligible, holeCards, board, variant, holeSize, evalOpts);
     const sel = (which === 'a' ? winnersA : which === 'b' ? winnersB : winnersC)[i] || [];
     const label = which === 'a' ? 'Board A' : which === 'b' ? 'Board B' : 'Board C';
     return (
@@ -108,7 +145,11 @@ export default function EndHandDialog({ hand, pots, holeCards, onHoleChange, onA
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
       <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-[#2a2f37] bg-[#1e2227] p-6 shadow-2xl">
         <h2 className="text-xl font-semibold text-white mb-1">Award pots – Hand #{hand.handNumber}</h2>
-        <div className="text-xs text-slate-400 mb-4">Select the winning player(s) for each pot below. Hole cards entry is optional (used to auto-evaluate winners).</div>
+        <div className="text-xs text-slate-400 mb-4">
+          {isIndianPoker
+            ? 'Enter each player’s single forehead card or tap the winning player(s) below.'
+            : 'Select the winning player(s) for each pot below. Hole cards entry is optional (used to auto-evaluate winners).'}
+        </div>
         <div className="space-y-2 mb-4">
           {nonFolded.map((p) => (
             <div key={p.id} className="flex items-center gap-2">
@@ -132,6 +173,11 @@ export default function EndHandDialog({ hand, pots, holeCards, onHoleChange, onA
                 {doubleBoard && renderEligible(pot, i, 'b', boardB)}
                 {isTriple && renderEligible(pot, i, 'c', boardC)}
               </div>
+              {rollOverPots[i] && (
+                <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-950/35 px-2.5 py-1.5 text-[11px] font-medium text-amber-200">
+                  Tie detected — pot will roll over to the next hand.
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -142,11 +188,12 @@ export default function EndHandDialog({ hand, pots, holeCards, onHoleChange, onA
               winnersB: doubleBoard ? winnersB : undefined,
               winnersC: isTriple ? winnersC : undefined,
               holeCards,
+              rollOverPots: hasRollover ? rollOverPots : undefined,
             })}
             disabled={!canAward}
             className="flex-1 rounded-lg bg-[#4a5a4a] hover:bg-[#5a6a5a] text-white text-sm py-2.5 disabled:opacity-30 cursor-pointer"
           >
-            Award pots
+            {hasRollover ? 'Roll over tied pot' : 'Award pots'}
           </button>
         </div>
       </div>

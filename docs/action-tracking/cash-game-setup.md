@@ -2,7 +2,7 @@
 
 **Structure setup → Cash** configures seats, variants, blinds, antes, straddles, bomb pots and starting stacks.
 
-1. **Start Poker → Action Tracker Mode**.
+1. Under **Live Table Host** on the home screen, select **Action Tracker**.
 2. Select **Cash** at the top of **Structure setup**.
 3. Optionally name the session.
 

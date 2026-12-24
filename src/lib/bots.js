@@ -1,5 +1,6 @@
 import { decideBotAction as decideFromRanges } from '@/lib/botStrategy';
 import { minChipForBlinds } from '@/lib/tableRules';
+import { getCustomBot, customBotToEngineProfile } from '@/lib/customBotsStore';
 
 export const BOT_DIFFICULTIES = [
   { id: 'easy', label: 'Easy', desc: 'Ignores position and pot odds, overvalues weak pairs, erratic sizing.' },
@@ -341,6 +342,25 @@ function applyPloProfileOverlay(nlhProfile, styleId) {
   const nlhBase = STYLE_PROFILES[styleId] || STYLE_PROFILES.tag;
   const ploBase = PLO_STYLE_PROFILES[styleId] || PLO_STYLE_PROFILES.tag;
   if (!nlhProfile) return { ...ploBase };
+  if (nlhProfile.custom) {
+    return {
+      ...ploBase,
+      openPct: clamp((nlhProfile.openPct ?? ploBase.openPct) * 1.12, 0.05, 0.85),
+      limpPct: clamp(nlhProfile.limpPct ?? ploBase.limpPct, 0, 0.72),
+      threeBetPct: clamp((nlhProfile.threeBetPct ?? ploBase.threeBetPct) * 0.82, 0.005, 0.28),
+      coldCallPct: clamp((nlhProfile.coldCallPct ?? ploBase.coldCallPct) * 1.08, 0.03, 0.72),
+      fourBetPct: clamp((nlhProfile.fourBetPct ?? ploBase.fourBetPct) * 0.8, 0.002, 0.12),
+      betLine: clamp((nlhProfile.betLine ?? ploBase.betLine) + 0.03, 0.38, 0.76),
+      raiseGuard: nlhProfile.raiseGuard ?? ploBase.raiseGuard,
+      bluff: clamp(nlhProfile.bluff ?? ploBase.bluff, 0, 0.42),
+      size: nlhProfile.size ?? ploBase.size,
+      callBonus: nlhProfile.callBonus ?? ploBase.callBonus,
+      aggro: nlhProfile.aggro ?? ploBase.aggro,
+      maxRaises: nlhProfile.maxRaises ?? ploBase.maxRaises,
+      reRaiseStep: nlhProfile.reRaiseStep ?? ploBase.reRaiseStep,
+      custom: true,
+    };
+  }
   // Preserve per-bot jitter ratio from the selected profile relative to NLH base.
   const ratio = (key) => {
     const b = Number(nlhBase[key]);
@@ -415,6 +435,19 @@ export function allBotProfiles() {
 
 export function findBotProfile(profileId) {
   if (!profileId) return null;
+  if (String(profileId).startsWith('custom:')) {
+    const custom = getCustomBot(profileId);
+    if (!custom) return null;
+    return {
+      id: `custom:${custom.id}`,
+      styleId: `custom:${custom.id}`,
+      name: custom.name,
+      shortLabel: custom.shortLabel,
+      color: custom.color,
+      custom: true,
+      profile: customBotToEngineProfile(custom),
+    };
+  }
   const styleId = String(profileId).replace(/-\d+$/, '');
   return botProfilesForStyle(styleId).find((p) => p.id === profileId) || null;
 }
@@ -426,6 +459,20 @@ export function findBotProfile(profileId) {
 export function assignProfiles(styleIds, rng = Math.random) {
   const used = {};
   return (styleIds || []).map((styleId) => {
+    if (String(styleId || '').startsWith('custom:')) {
+      const custom = getCustomBot(styleId);
+      if (custom) {
+        return {
+          id: `custom:${custom.id}`,
+          styleId: `custom:${custom.id}`,
+          name: custom.name,
+          shortLabel: custom.shortLabel,
+          color: custom.color,
+          custom: true,
+          profile: customBotToEngineProfile(custom),
+        };
+      }
+    }
     const profiles = botProfilesForStyle(resolveStyle(styleId, rng));
     const taken = used[profiles[0].styleId] || new Set();
     let candidates = profiles.filter((p) => !taken.has(p.id));
@@ -490,6 +537,9 @@ export function difficultyTuning(id) {
 }
 
 export function resolveStyle(styleId, rng = Math.random) {
+  if (styleId && String(styleId).startsWith('custom:')) {
+    if (getCustomBot(styleId)) return styleId;
+  }
   if (styleId && styleId !== 'random' && STYLE_PROFILES[styleId]) return styleId;
   const ids = Object.keys(STYLE_PROFILES);
   return ids[Math.floor(rng() * ids.length)];

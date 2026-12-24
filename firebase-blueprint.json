@@ -49,6 +49,56 @@
         "updatedAt": { "type": "number" }
       },
       "required": ["id", "userId", "name", "category", "position", "stackDepth", "actionsJson", "gridJson", "updatedAt"]
+    },
+    "BankrollEntry": {
+      "title": "BankrollEntry",
+      "description": "Unified cross-device poker bankroll ledger entry for live, club, MTT, bot, or manual sessions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "source": { "type": "string", "enum": ["live_cash", "live_tourney", "club_mtt", "club_cash", "bots", "manual"] },
+        "buyIn": { "type": "number" },
+        "cashOut": { "type": "number" },
+        "net": { "type": "number" },
+        "playedAt": { "type": "number" },
+        "durationMins": { "type": "number" },
+        "finishRank": { "type": "number" },
+        "fieldSize": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "externalKey": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "title", "source", "buyIn", "cashOut", "net", "playedAt", "createdAt", "updatedAt"]
+    },
+    "CustomBotProfile": {
+      "title": "CustomBotProfile",
+      "description": "User-built custom poker bot personality synced across devices",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "shortLabel": { "type": "string", "maxLength": 8 },
+        "color": { "type": "string", "maxLength": 20 },
+        "sourcePlayer": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 220 },
+        "vpip": { "type": "number" },
+        "pfr": { "type": "number" },
+        "threeBet": { "type": "number" },
+        "cbet": { "type": "number" },
+        "aggression": { "type": "number" },
+        "bluffFreq": { "type": "number" },
+        "foldToCbet": { "type": "number" },
+        "callDown": { "type": "number" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "name", "vpip", "pfr", "threeBet", "cbet", "aggression", "bluffFreq", "foldToCbet", "callDown", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -63,6 +113,14 @@
     "/custom_ranges/{rangeId}": {
       "schema": "CustomRange",
       "description": "User-authored mixed-frequency preflop poker ranges synced across devices"
+    },
+    "/bankroll_entries/{entryId}": {
+      "schema": "BankrollEntry",
+      "description": "Owner-only bankroll and ROI ledger entries across live, club, MTT, bot, and manual sessions"
+    },
+    "/custom_bots/{botId}": {
+      "schema": "CustomBotProfile",
+      "description": "Owner-only custom bot personalities synced across devices"
     }
   }
 }
